@@ -5,4 +5,4 @@ def greet(name):
    else:
       return "Hello, " + name
 
-result = greet("Creator")
+result = greet("Rose")
