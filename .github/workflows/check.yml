@@ -1,0 +1,40 @@
+name: Inquisition Check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: inquisition-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Inquisition
+        run: cargo build --release
+
+      - name: Test valid example (must pass)
+        run: |
+          if [ -f examples/hello.inq ]; then
+            ./target/release/inquisition examples/hello.inq
+          else
+            echo "examples/hello.inq not added yet — skipping."
+          fi
+
+      - name: Test broken example (must halt with errors)
+        run: |
+          if [ -f examples/broken.inq ]; then
+            if ./target/release/inquisition examples/broken.inq; then
+              echo "FAIL: broken.inq should have halted with errors!"
+              exit 1
+            else
+              echo "OK: Inquisition caught errors and halted as expected."
+            fi
+          else
+            echo "examples/broken.inq not added yet — skipping."
+          fi
