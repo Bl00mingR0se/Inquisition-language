@@ -1,0 +1,9 @@
+# Deliberately broken Inquisition test file
+def broken(a b):
+   if a = 1:
+      x = [1, 2, 3
+      y = {"name": "Rose";
+      z = foo(1,, 2)
+   else
+      return "done"
+      
