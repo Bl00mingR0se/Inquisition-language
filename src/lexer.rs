@@ -16,6 +16,7 @@ pub enum TokenKind {
     RParen,
     LBracket,
     RBracket,
+    Semicolon,
     Colon,
     Comma,
     Eq,
@@ -120,6 +121,7 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
                 ':' => { tokens.push(Token { kind: TokenKind::Colon, line: line_no, col }); i += 1; }
                 ',' => { tokens.push(Token { kind: TokenKind::Comma, line: line_no, col }); i += 1; }
                 '+' => { tokens.push(Token { kind: TokenKind::Plus, line: line_no, col }); i += 1; }
+                ';' => { tokens.push(Token { kind: TokenKind::Semicolon, line: line_no, col }); i += 1; }
                 '=' => {
                     if i + 1 < chars.len() && chars[i + 1] == '=' {
                         tokens.push(Token { kind: TokenKind::EqEq, line: line_no, col });
