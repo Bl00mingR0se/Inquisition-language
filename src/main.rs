@@ -1,3 +1,4 @@
+mod checker;
 mod lexer;
 
 use std::env;
@@ -20,8 +21,20 @@ fn main() {
         }
     };
 
-    match lexer::tokenize(&source) {
-        Ok(tokens) => println!("OK: {} tokens from '{}'", tokens.len(), path),
+        match lexer::tokenize(&source) {
+        Ok(tokens) => {
+            let errs = checker::check(&tokens);
+            if errs.is_empty() {
+                println!("OK: {} tokens, 0 errors in '{}'", tokens.len(), path);
+            } else {
+                for e in &errs {
+                    eprintln!("Inquisition halt! {}:{}:{} — {}", path, e.line, e.col, e.message);
+                    eprintln!("  Hint: {}", e.hint);
+                }
+                eprintln!("{} error(s) found. Fix and retry.", errs.len());
+                process::exit(1);
+            }
+        }
         Err(e) => {
             eprintln!("Inquisition halt! {}:{}:{} — {}", path, e.line, e.col, e.message);
             eprintln!("  Hint: {}", e.hint);
