@@ -1,0 +1,8 @@
+# First valid Inquisition program (3-space indent)
+def greet(name):
+   if name == "Rose":
+      return "Nobody expects the Inquisition, " + name
+   else:
+      return "Hello, " + name
+
+result = greet("Creator")
