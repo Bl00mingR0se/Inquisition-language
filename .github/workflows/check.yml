@@ -13,7 +13,9 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        env:
+          GIT_DEFAULT_HASH: sha256
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
