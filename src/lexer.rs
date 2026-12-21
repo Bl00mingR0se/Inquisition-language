@@ -14,8 +14,8 @@ pub enum TokenKind {
     // Punctuation
     LParen,
     RParen,
-    LBracket,
-    RBracket,
+    LBrace,
+    RBrace,
     Semicolon,
     Colon,
     Comma,
@@ -116,8 +116,8 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
                 '#' => break,
                 '(' => { tokens.push(Token { kind: TokenKind::LParen, line: line_no, col }); i += 1; }
                 ')' => { tokens.push(Token { kind: TokenKind::RParen, line: line_no, col }); i += 1; }
-                '[' => { tokens.push(Token { kind: TokenKind::LBracket, line: line_no, col }); i += 1; }
-                ']' => { tokens.push(Token { kind: TokenKind::RBracket, line: line_no, col }); i += 1; }
+                '[' => { tokens.push(Token { kind: TokenKind::LBrace, line: line_no, col }); i += 1; }
+                ']' => { tokens.push(Token { kind: TokenKind::RBrace, line: line_no, col }); i += 1; }
                 ':' => { tokens.push(Token { kind: TokenKind::Colon, line: line_no, col }); i += 1; }
                 ',' => { tokens.push(Token { kind: TokenKind::Comma, line: line_no, col }); i += 1; }
                 '+' => { tokens.push(Token { kind: TokenKind::Plus, line: line_no, col }); i += 1; }
