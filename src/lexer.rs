@@ -7,11 +7,14 @@ pub enum TokenKind {
     Def,
     If,
     Else,
+    While,
+    Break,
+    Continue,
     Return,
     True,
     False,
     None,
-    // Punctuation
+    // Punctuation & operators
     LParen,
     RParen,
     LBracket,
@@ -23,7 +26,21 @@ pub enum TokenKind {
     Comma,
     Eq,
     EqEq,
+    NotEq,
+    Lt,
+    Gt,
+    LtEq,
+    GtEq,
     Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Amp,
+    Pipe,
+    Caret,
+    Shl,
+    Shr,
     // Structure
     Newline,
     Indent,
@@ -107,35 +124,66 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
                 });
             }
         }
-
         let chars: Vec<char> = trimmed.chars().collect();
         let mut i = 0;
         while i < chars.len() {
             let col = spaces + i + 1;
             let c = chars[i];
-            match c {
-                ' ' => { i += 1; }
-                '#' => break,
-                '(' => { tokens.push(Token { kind: TokenKind::LParen, line: line_no, col }); i += 1; }
-                ')' => { tokens.push(Token { kind: TokenKind::RParen, line: line_no, col }); i += 1; }
-                '[' => { tokens.push(Token { kind: TokenKind::LBracket, line: line_no, col }); i += 1; }
-                ']' => { tokens.push(Token { kind: TokenKind::RBracket, line: line_no, col }); i += 1; }
-                '{' => { tokens.push(Token { kind: TokenKind::LBrace, line: line_no, col }); i += 1; }
-                '}' => { tokens.push(Token { kind: TokenKind::RBrace, line: line_no, col }); i += 1; }
-                ':' => { tokens.push(Token { kind: TokenKind::Colon, line: line_no, col }); i += 1; }
-                ',' => { tokens.push(Token { kind: TokenKind::Comma, line: line_no, col }); i += 1; }
-                '+' => { tokens.push(Token { kind: TokenKind::Plus, line: line_no, col }); i += 1; }
-                ';' => { tokens.push(Token { kind: TokenKind::Semicolon, line: line_no, col }); i += 1; }
-                '=' => {
-                    if i + 1 < chars.len() && chars[i + 1] == '=' {
-                        tokens.push(Token { kind: TokenKind::EqEq, line: line_no, col });
-                        i += 2;
-                    } else {
-                        tokens.push(Token { kind: TokenKind::Eq, line: line_no, col });
-                        i += 1;
-                    }
+            let next = chars.get(i + 1).copied();
+
+            if c == ' ' {
+                i += 1;
+                continue;
+            }
+            if c == '#' {
+                break;
+            }
+
+            let simple = match c {
+                '(' => Some(TokenKind::LParen),
+                ')' => Some(TokenKind::RParen),
+                '[' => Some(TokenKind::LBracket),
+                ']' => Some(TokenKind::RBracket),
+                '{' => Some(TokenKind::LBrace),
+                '}' => Some(TokenKind::RBrace),
+                ':' => Some(TokenKind::Colon),
+                ',' => Some(TokenKind::Comma),
+                '+' => Some(TokenKind::Plus),
+                '-' => Some(TokenKind::Minus),
+                '*' => Some(TokenKind::Star),
+                '/' => Some(TokenKind::Slash),
+                '%' => Some(TokenKind::Percent),
+                '&' => Some(TokenKind::Amp),
+                '|' => Some(TokenKind::Pipe),
+                '^' => Some(TokenKind::Caret),
+                ';' => Some(TokenKind::Semicolon),
+                _ => None,
+            };
+            if let Some(kind) = simple {
+                tokens.push(Token { kind, line: line_no, col });
+                i += 1;
+                continue;
+            }
+
+            match (c, next) {
+                ('=', Some('=')) => { tokens.push(Token { kind: TokenKind::EqEq, line: line_no, col }); i += 2; }
+                ('=', _) => { tokens.push(Token { kind: TokenKind::Eq, line: line_no, col }); i += 1; }
+                ('!', Some('=')) => { tokens.push(Token { kind: TokenKind::NotEq, line: line_no, col }); i += 2; }
+                ('<', Some('<')) => { tokens.push(Token { kind: TokenKind::Shl, line: line_no, col }); i += 2; }
+                ('<', Some('=')) => { tokens.push(Token { kind: TokenKind::LtEq, line: line_no, col }); i += 2; }
+                ('<', _) => { tokens.push(Token { kind: TokenKind::Lt, line: line_no, col }); i += 1; }
+                ('>', Some('>')) => { tokens.push(Token { kind: TokenKind::Shr, line: line_no, col }); i += 2; }
+                ('>', Some('=')) => { tokens.push(Token { kind: TokenKind::GtEq, line: line_no, col }); i += 2; }
+                ('>', _) => { tokens.push(Token { kind: TokenKind::Gt, line: line_no, col }); i += 1; }
+                ('!', _) => {
+                    return Err(LexError {
+                        line: line_no,
+                        col,
+                        message: "Unexpected '!'.".into(),
+                        hint: "Use '!=' to compare inequality.".into(),
+                    });
                 }
-                '"' | '\'' => {
+                ('"' | '\'', _) => {
                     let quote = c;
                     i += 1;
                     let mut s = String::new();
@@ -159,7 +207,30 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
                     }
                     tokens.push(Token { kind: TokenKind::StringLit(s), line: line_no, col });
                 }
-                d if d.is_ascii_digit() => {
+                ('0', Some('x' | 'X')) => {
+                    i += 2;
+                    let mut hex = String::new();
+                    while i < chars.len() && chars[i].is_ascii_hexdigit() {
+                        hex.push(chars[i]);
+                        i += 1;
+                    }
+                    if hex.is_empty() {
+                        return Err(LexError {
+                            line: line_no,
+                            col,
+                            message: "Incomplete hex literal.".into(),
+                            hint: "Add at least one hex digit after '0x' (e.g. 0xFF).".into(),
+                        });
+                    }
+                    let val = u64::from_str_radix(&hex, 16).map_err(|_| LexError {
+                        line: line_no,
+                        col,
+                        message: format!("Hex literal '0x{}' is too large.", hex),
+                        hint: "Keep hex literals within 64 bits.".into(),
+                    })?;
+                    tokens.push(Token { kind: TokenKind::Number(val.to_string()), line: line_no, col });
+                }
+                (d, _) if d.is_ascii_digit() => {
                     let mut n = String::new();
                     while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
                         n.push(chars[i]);
@@ -167,7 +238,7 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
                     }
                     tokens.push(Token { kind: TokenKind::Number(n), line: line_no, col });
                 }
-                a if a.is_ascii_alphabetic() || a == '_' => {
+                (a, _) if a.is_ascii_alphabetic() || a == '_' => {
                     let mut word = String::new();
                     while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
                         word.push(chars[i]);
@@ -177,6 +248,9 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
                         "def" => TokenKind::Def,
                         "if" => TokenKind::If,
                         "else" => TokenKind::Else,
+                        "while" => TokenKind::While,
+                        "break" => TokenKind::Break,
+                        "continue" => TokenKind::Continue,
                         "return" => TokenKind::Return,
                         "True" => TokenKind::True,
                         "False" => TokenKind::False,
@@ -185,7 +259,7 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
                     };
                     tokens.push(Token { kind, line: line_no, col });
                 }
-                other => {
+                (other, _) => {
                     return Err(LexError {
                         line: line_no,
                         col,
