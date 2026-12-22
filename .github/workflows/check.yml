@@ -225,4 +225,23 @@ jobs:
           set +e; /tmp/out.bin; rc=$?; set -e
           echo "C-Bridge exit=$rc"; test "$rc" -eq 42
           echo "P-Roar C-Bridge smoke test OK"
+      - name: Test P-Roar C pipeline V6 (all 7 passes)
+        run: |
+          ./target/release/inquisition --emit-elf bootstrap/p_roar_c_part_a_pp.inq /tmp/pr_a
+          ./target/release/inquisition --emit-elf bootstrap/p_roar_c_part_b_types.inq /tmp/pr_b0
+          ./target/release/inquisition --emit-elf bootstrap/p_roar_c_part_b_cc.inq /tmp/pr_b
+          ./target/release/inquisition --emit-elf bootstrap/p_roar_c_part_c_opt.inq /tmp/pr_c
+          ./target/release/inquisition --emit-elf bootstrap/p_roar_c_part_d_sym.inq /tmp/pr_d
+          ./target/release/inquisition --emit-elf bootstrap/p_roar_c_part_e_libc.inq /tmp/pr_e
+          ./target/release/inquisition --emit-elf bootstrap/p_roar_c_part_e_obj.inq /tmp/pr_obj
+          printf '#define DOUBLE(x) ((x) * 2)\nint main() {\n   int arr[4];\n   arr[0] = 10;\n   arr[1] = 11;\n   int acc = 0;\n   int i = 0;\n   while (i < 10) {\n      if (i == 2) { break; }\n      acc += arr[i];\n      i++;\n   }\n   return fadd(DOUBLE(acc), 0);\n}\n' > /tmp/in.c
+          (cd /tmp && ./pr_a && cp stage_a.i in.c && ./pr_b0 && ./pr_b && ./pr_c && ./pr_d && ./pr_e && ./pr_obj)
+          chmod +x /tmp/out_dbg.bin
+          set +e; /tmp/out_dbg.bin; rc=$?; set -e
+          echo "Pipeline V6 exit=$rc"; test "$rc" -eq 42
+          nm /tmp/out_dbg.bin
+          readelf --debug-dump=decodedline /tmp/out_dbg.bin
+          readelf -h /tmp/out.o | grep Type
+          echo "layout=$(wc -c < /tmp/layout.tmp)B text=$(wc -c < /tmp/text.tmp)B libc_mini=$(wc -c < /tmp/libc_mini.bin)B out.o=$(wc -c < /tmp/out.o)B"
+
           
