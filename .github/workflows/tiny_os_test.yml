@@ -36,15 +36,12 @@ jobs:
       - name: Compile Tiny OS kernel and emit tinyos.img
         run: |
           INQ="$PWD/target/release/inquisition"
+          SRC="$PWD/livetest/os"
           rm -rf /tmp/tinyos_work
           mkdir -p /tmp/tinyos_work
+          cp "$SRC/tinyos.h" /tmp/tinyos_work/tinyos.h
+          cp "$SRC/kernel.c" /tmp/tinyos_work/in.c
           cd /tmp/tinyos_work
-                    printf '#define BOOT_MAGIC 40\n' > in.c
-          printf '#define BOOT_OK 2\n' >> in.c
-          printf 'struct BootInfo { int magic; int pages; };\n' >> in.c
-          printf 'int checksum(int base, int count) { int s = base; for (int i = 0; i < count; i++) { switch (i) { case 0: s = s + 1; break; case 1: s = s + 1; break; default: break; } } return s; }\n' >> in.c
-          printf 'int kmain(int magic, int pages) { return checksum(magic, pages); }\n' >> in.c
-          printf 'int main() { return kmain(BOOT_MAGIC, BOOT_OK); }\n' >> in.c
           /tmp/pr_a
           cp stage_a.i in.c
           /tmp/pr_b0
@@ -69,7 +66,7 @@ jobs:
           "$INQ" --emit-img flat out_opt.bin libc_mini.bin /tmp/tinyos.img
           ls -lh /tmp/tinyos.img
           sha256sum /tmp/tinyos.img
-
+          
       - name: Compress tinyos.img with zstd
         run: |
           zstd -19 -T0 -f /tmp/tinyos.img -o /tmp/tinyos.img.zst
