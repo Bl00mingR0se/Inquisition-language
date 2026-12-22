@@ -208,6 +208,8 @@ impl Evaluator {
     pub(crate) fn eval_binop(op: BinOp, lv: Value, rv: Value) -> Result<Value, String> {
         match op {
             BinOp::Eq => Ok(Value::Bool(lv == rv)),
+            BinOp::And => Ok(Value::Bool(lv.is_truthy() && rv.is_truthy())),
+            BinOp::Or => Ok(Value::Bool(lv.is_truthy() || rv.is_truthy())),
             BinOp::NotEq => Ok(Value::Bool(lv != rv)),
             BinOp::Add => match (lv, rv) {
                 (Value::Num(x), Value::Num(y)) => Ok(Value::Num(x + y)),
@@ -678,6 +680,26 @@ impl Evaluator {
                         .ok_or_else(|| format!("String index {} out of bounds (len {}).", idx, s.chars().count())),
                     other => Err(format!("Cannot index into '{}'.", other.display())),
                 }
+            }
+            Expr::Not(inner) => {
+                let v = self.eval_expr(inner, locals)?;
+                Ok(Value::Bool(!v.is_truthy()))
+            }
+            Expr::Binary { op: BinOp::And, left, right } => {
+                let lv = self.eval_expr(left, locals)?;
+                if !lv.is_truthy() {
+                    return Ok(Value::Bool(false));
+                }
+                let rv = self.eval_expr(right, locals)?;
+                Ok(Value::Bool(rv.is_truthy()))
+            }
+            Expr::Binary { op: BinOp::Or, left, right } => {
+                let lv = self.eval_expr(left, locals)?;
+                if lv.is_truthy() {
+                    return Ok(Value::Bool(true));
+                }
+                let rv = self.eval_expr(right, locals)?;
+                Ok(Value::Bool(rv.is_truthy()))
             }
             Expr::Binary { op, left, right } => {
                 let lv = self.eval_expr(left, locals)?;

@@ -14,6 +14,9 @@ pub enum TokenKind {
     True,
     False,
     None,
+    And,
+    Or,
+    Not,
     // Punctuation & operators
     LParen,
     RParen,
@@ -255,6 +258,9 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
                         "true" => TokenKind::True,
                         "false" => TokenKind::False,
                         "none" => TokenKind::None,
+                        "and" => TokenKind::And,
+                        "or" => TokenKind::Or,
+                        "not" => TokenKind::Not,
                         _ => TokenKind::Ident(word),
                     };
                     tokens.push(Token { kind, line: line_no, col });

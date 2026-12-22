@@ -13,10 +13,12 @@ enum Op {
     GetIndex,
     SetIndexGlobal(usize),
     SetIndexLocal(usize),
+    Not,
     Binary(BinOp),
     Call { name: String, argc: usize },
     Jump(usize),
     JumpIfFalse(usize),
+    JumpIfTrue(usize),
     Pop,
     Return,
     Halt,
@@ -226,6 +228,32 @@ impl Compiler {
                 self.compile_expr(index, locals, code)?;
                 code.push(Op::GetIndex);
             }
+            Expr::Not(inner) => {
+                self.compile_expr(inner, locals, code)?;
+                code.push(Op::Not);
+            }
+            Expr::Binary { op: BinOp::And, left, right } => {
+                self.compile_expr(left, locals, code)?;
+                let jf = code.len();
+                code.push(Op::JumpIfFalse(0));
+                self.compile_expr(right, locals, code)?;
+                let jend = code.len();
+                code.push(Op::Jump(0));
+                code[jf] = Op::JumpIfFalse(code.len());
+                code.push(Op::Const(Value::Bool(false)));
+                code[jend] = Op::Jump(code.len());
+            }
+            Expr::Binary { op: BinOp::Or, left, right } => {
+                self.compile_expr(left, locals, code)?;
+                let jt = code.len();
+                code.push(Op::JumpIfTrue(0));
+                self.compile_expr(right, locals, code)?;
+                let jend = code.len();
+                code.push(Op::Jump(0));
+                code[jt] = Op::JumpIfTrue(code.len());
+                code.push(Op::Const(Value::Bool(true)));
+                code[jend] = Op::Jump(code.len());
+            }
             Expr::Binary { op, left, right } => {
                 self.compile_expr(left, locals, code)?;
                 self.compile_expr(right, locals, code)?;
@@ -330,6 +358,10 @@ fn exec(
                 let idx = stack.pop().unwrap_or(Value::None);
                 set_index(&mut locals[*s], idx, val)?;
             }
+            Op::Not => {
+                let v = stack.pop().unwrap_or(Value::None);
+                stack.push(Value::Bool(!is_truthy(&v)));
+            }
             Op::Binary(bin) => {
                 let rv = stack.pop().unwrap_or(Value::None);
                 let lv = stack.pop().unwrap_or(Value::None);
@@ -363,6 +395,12 @@ fn exec(
             Op::JumpIfFalse(target) => {
                 let cond = stack.pop().unwrap_or(Value::None);
                 if !is_truthy(&cond) {
+                    ip = *target;
+                }
+            }
+            Op::JumpIfTrue(target) => {
+                let cond = stack.pop().unwrap_or(Value::None);
+                if is_truthy(&cond) {
                     ip = *target;
                 }
             }

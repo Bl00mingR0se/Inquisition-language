@@ -47,6 +47,8 @@ pub enum BinOp {
     Gt,
     LtEq,
     GtEq,
+    And,
+    Or,
 }
 
 #[derive(Debug, Clone)]
@@ -65,6 +67,7 @@ pub enum Expr {
         callee: String,
         args: Vec<Expr>,
     },
+    Not(Box<Expr>),
     Binary {
         op: BinOp,
         left: Box<Expr>,

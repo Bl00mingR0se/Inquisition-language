@@ -179,7 +179,24 @@ impl<'a> Parser<'a> {
         Ok(expr)
     }
 
-    fn parse_expr(&mut self) -> Result<Expr, ParseError> { self.parse_cmp() }
+    fn parse_expr(&mut self) -> Result<Expr, ParseError> { self.parse_or() }
+
+    fn parse_or(&mut self) -> Result<Expr, ParseError> {
+        self.parse_bin(Self::parse_and, &[(TokenKind::Or, BinOp::Or)])
+    }
+
+    fn parse_and(&mut self) -> Result<Expr, ParseError> {
+        self.parse_bin(Self::parse_not, &[(TokenKind::And, BinOp::And)])
+    }
+
+    fn parse_not(&mut self) -> Result<Expr, ParseError> {
+        if self.peek().kind == TokenKind::Not {
+            self.advance();
+            let inner = self.parse_not()?;
+            return Ok(Expr::Not(Box::new(inner)));
+        }
+        self.parse_cmp()
+    }
 
     fn parse_cmp(&mut self) -> Result<Expr, ParseError> {
         self.parse_bin(Self::parse_bitor, &[
