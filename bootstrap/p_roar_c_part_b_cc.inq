@@ -567,7 +567,7 @@ fun c_atom(st):
       if peek(st) == 39:
          adv(st)
       emit_push_imm(st, ch)
-      return 0
+   return 0
    if c == 38:
       adv(st)
       skip_ws(st)
