@@ -77,6 +77,34 @@ impl Evaluator {
         let mut last = Value::None;
         for stmt in stmts {
             match self.exec_stmt(stmt, None)? {
+                Flow::Next(v) => last = v,
+                Flow::Return(v) => return Ok(v),
+                Flow::Break => return Err("'stop' used outside a loop.".into()),
+                Flow::Continue => return Err("'skip' used outside a loop.".into()),
+            }
+        }
+        Ok(last)
+    }
+
+    fn exec_block(
+        &mut self,
+        stmts: &[Stmt],
+        mut locals: Option<&mut HashMap<String, Value>>,
+    ) -> Result<Flow, String> {
+        let mut last = Value::None;
+        for stmt in stmts {
+            let flow = match locals.as_deref_mut() {
+                Some(l) => self.exec_stmt(stmt, Some(l))?,
+                None => self.exec_stmt(stmt, None)?,
+            };
+            match flow {
+                Flow::Next(v) => last = v,
+                other => return Ok(other),
+            }
+        }
+        Ok(Flow::Next(last))
+    }
+
     fn exec_stmt(
         &mut self,
         stmt: &Stmt,
