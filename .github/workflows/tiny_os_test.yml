@@ -36,7 +36,7 @@ jobs:
       - name: Compile Tiny OS kernel and emit tinyos.img
         run: |
           INQ="$PWD/target/release/inquisition"
-          SRC="$PWD/livetest/os"
+          SRC="$PWD/test/os"
           rm -rf /tmp/tinyos_work
           mkdir -p /tmp/tinyos_work
           cp "$SRC/tinyos.h" /tmp/tinyos_work/tinyos.h
