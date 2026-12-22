@@ -15,6 +15,26 @@ use std::process;
 fn main() {
     let args: Vec<String> = env::args().collect();
             let mode = args.get(1).map(|s| s.as_str()).unwrap_or("");
+        if mode == "--check-dir" {
+        if args.len() < 3 {
+            eprintln!("Inquisition — usage: inquisition --check-dir <dir>");
+            process::exit(1);
+        }
+        match checker::check_dir(&args[2]) {
+            Ok((files, 0)) => {
+                println!("OK: {} file(s) checked, 0 errors in '{}'", files, args[2]);
+                process::exit(0);
+            }
+            Ok((files, errs)) => {
+                eprintln!("{} error(s) across {} file(s) in '{}'.", errs, files, args[2]);
+                process::exit(1);
+            }
+            Err(e) => {
+                eprintln!("Inquisition scan error: {}", e);
+                process::exit(1);
+            }
+        }
+    }
     let emit_elf = mode == "--emit-elf";
     let emit_arm64 = mode == "--emit-arm64";
     let is_emit = emit_elf || emit_arm64;
@@ -40,7 +60,7 @@ fn main() {
                 println!("OK: {} tokens, 0 errors in '{}'", tokens.len(), path);
                 match parser::parse(&tokens) {
                     Ok(stmts) => {
-                                                if let Some(out) = out_path {
+                        if let Some(out) = out_path {
                             let mut lines = Vec::new();
                             for stmt in &stmts {
                                 if let ast::Stmt::Expr(ast::Expr::Call { callee, args }) = stmt {
