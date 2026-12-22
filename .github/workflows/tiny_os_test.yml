@@ -21,7 +21,7 @@ jobs:
           fi
           zstd --version
 
-            - name: Build P-Roar C pipeline (V6)
+      - name: Build P-Roar C pipeline (V6)
         run: |
           mkdir -p /tmp
           INQ=./target/release/inquisition
