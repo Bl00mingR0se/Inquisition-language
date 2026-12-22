@@ -909,17 +909,53 @@ fun c_stmt(st):
    if c == 42:
       adv(st)
       skip_ws(st)
-      ps = load64(st + 16)
-      cyc is_alnum(peek(st)):
+      if peek(st) == 40:
          adv(st)
-      plen = load64(st + 16) - ps
-      pptr = load64(st + 0) + ps
-      slot = sym_find(st, pptr, plen)
-      if slot == 0:
-         slot = sym_add(st, pptr, plen)
-      emit_load_slot(st, slot)
+         c_cmp(st)
+         skip_ws(st)
+         if peek(st) == 41:
+            adv(st)
+      else:
+         ps = load64(st + 16)
+         cyc is_alnum(peek(st)):
+            adv(st)
+         plen = load64(st + 16) - ps
+         pptr = load64(st + 0) + ps
+         slot = sym_find(st, pptr, plen)
+         if slot == 0:
+            slot = sym_add(st, pptr, plen)
+         emit_load_slot(st, slot)
+         skip_ws(st)
+         is_inc = 0
+         if peek(st) == 43 and peek_at(st, 1) == 43:
+            is_inc = 1
+            store64(st + 16, load64(st + 16) + 2)
+         if peek(st) == 45 and peek_at(st, 1) == 45:
+            is_inc = 2
+            store64(st + 16, load64(st + 16) + 2)
+         if is_inc > 0:
+            emit_load_slot(st, slot)
+            emit_push_imm(st, 1)
+            if is_inc == 1:
+               emit_bin_alu(st, 43)
+            else:
+               emit_bin_alu(st, 45)
+            emit_store_slot(st, slot)
       skip_ws(st)
-      is_inc = 0
+      if peek(st) == 61:
+         adv(st)
+         c_cmp(st)
+         emit_u8(st, 88)
+         emit_u8(st, 89)
+         emit_u8(st, 72)
+         emit_u8(st, 137)
+         emit_u8(st, 1)
+      else:
+         emit_u8(st, 88)
+      skip_ws(st)
+      if peek(st) == 59:
+         adv(st)
+      return 0
       if peek(st) == 43 and peek_at(st, 1) == 43:
          is_inc = 1
          store64(st + 16, load64(st + 16) + 2)
