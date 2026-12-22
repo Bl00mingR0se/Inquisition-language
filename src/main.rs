@@ -31,7 +31,7 @@ fn main() {
                 println!("OK: {} tokens, 0 errors in '{}'", tokens.len(), path);
                 match parser::parse(&tokens) {
                     Ok(stmts) => {
-                        let mut ev = eval::Evaluator::new();
+                        let mut ev = crate::vm::run(&stmts);
                         match ev.run(&stmts) {
                             Ok(val) => {
                                 if val != eval::Value::None {
