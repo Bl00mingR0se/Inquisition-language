@@ -1,12 +1,14 @@
 mod ast;
 mod checker;
-mod eval;
-mod vm;
-mod sha256;
-mod elf_x64;
 mod elf_arm64;
+mod elf_x64;
+mod eval;
+mod journal;
 mod lexer;
 mod parser;
+mod runner;
+mod sha256;
+mod vm;
 
 use std::env;
 use std::fs;
@@ -14,8 +16,9 @@ use std::process;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-            let mode = args.get(1).map(|s| s.as_str()).unwrap_or("");
-        if mode == "--check-dir" {
+    let mode = args.get(1).map(|s| s.as_str()).unwrap_or("");
+
+    if mode == "--check-dir" {
         if args.len() < 3 {
             eprintln!("Inquisition — usage: inquisition --check-dir <dir>");
             process::exit(1);
@@ -35,11 +38,53 @@ fn main() {
             }
         }
     }
+
+    if mode == "--stage" {
+        if args.len() < 9 {
+            eprintln!(
+                "Inquisition — usage: inquisition --stage <journal> <manifest> <budget_secs> <name> <out_src> <out_dst> <program> [args...]"
+            );
+            process::exit(1);
+        }
+        let budget_secs: u64 = match args[4].parse() {
+            Ok(n) => n,
+            Err(_) => {
+                eprintln!("Inquisition stage error: invalid budget_secs '{}'", args[4]);
+                process::exit(1);
+            }
+        };
+        let cmd_args: Vec<&str> = args[9..].iter().map(|s| s.as_str()).collect();
+        let stage = runner::Stage {
+            name: &args[5],
+            program: &args[8],
+            args: &cmd_args,
+            output_src: &args[6],
+            output_dst: &args[7],
+            temp_dir: None,
+        };
+        match runner::run_stages(&args[2], &args[3], budget_secs, &[stage]) {
+            Ok(runner::RunOutcome::Complete { ran, skipped }) => {
+                println!("OK: stage complete (ran={}, skipped={})", ran, skipped);
+                process::exit(0);
+            }
+            Ok(runner::RunOutcome::Yielded { ran, skipped, next_stage }) => {
+                println!("YIELD: ran={}, skipped={}, next={}", ran, skipped, next_stage);
+                process::exit(0);
+            }
+            Err(e) => {
+                eprintln!("Inquisition stage error: {}", e);
+                process::exit(1);
+            }
+        }
+    }
+
     let emit_elf = mode == "--emit-elf";
     let emit_arm64 = mode == "--emit-arm64";
     let is_emit = emit_elf || emit_arm64;
     if (is_emit && args.len() < 4) || (!is_emit && args.len() < 2) {
-        eprintln!("Inquisition v0.2.0 — usage: inquisition <file.inq> | inquisition --emit-elf|--emit-arm64 <file.inq> <out>");
+        eprintln!(
+            "Inquisition v0.2.0 — usage: inquisition <file.inq> | inquisition --emit-elf|--emit-arm64 <file.inq> <out> | inquisition --check-dir <dir> | inquisition --stage ..."
+        );
         process::exit(1);
     }
 
@@ -87,8 +132,12 @@ fn main() {
                                 process::exit(1);
                             }
                             let arch = if emit_arm64 { "ARM64" } else { "x86_64" };
-                            println!("OK: emitted native {} ELF64 binary '{}' ({} line(s))", arch, out, lines.len());
-
+                            println!(
+                                "OK: emitted native {} ELF64 binary '{}' ({} line(s))",
+                                arch,
+                                out,
+                                lines.len()
+                            );
                         } else {
                             match crate::vm::run(&stmts) {
                                 Ok(val) => {
@@ -104,7 +153,10 @@ fn main() {
                         }
                     }
                     Err(e) => {
-                        eprintln!("Inquisition parse halt! {}:{}:{} — {}", path, e.line, e.col, e.message);
+                        eprintln!(
+                            "Inquisition parse halt! {}:{}:{} — {}",
+                            path, e.line, e.col, e.message
+                        );
                         process::exit(1);
                     }
                 }

@@ -205,7 +205,7 @@ impl Evaluator {
             Stmt::Expr(e) => Ok(Flow::Next(self.eval_expr(e, locals.as_deref())?)),
         }
     }
-        pub(crate) fn eval_binop(op: BinOp, lv: Value, rv: Value) -> Result<Value, String> {
+    pub(crate) fn eval_binop(op: BinOp, lv: Value, rv: Value) -> Result<Value, String> {
         match op {
             BinOp::Eq => Ok(Value::Bool(lv == rv)),
             BinOp::NotEq => Ok(Value::Bool(lv != rv)),
@@ -242,7 +242,7 @@ impl Evaluator {
         }
     }
 
-        pub(crate) fn eval_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, String> {
+    pub(crate) fn eval_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, String> {
         let out = match name {
             "len" => {
                 let n = match args.first() {
@@ -352,7 +352,7 @@ impl Evaluator {
                 }
                     Value::Num((!crc) as f64)
             }
-                        "sha256" => {
+            "sha256" => {
                 let hex = match args.first() {
                     Some(Value::Bytes(b)) => crate::sha256::sha256_bytes(b),
                     Some(Value::Str(s)) => crate::sha256::sha256_bytes(s.as_bytes()),
@@ -597,7 +597,38 @@ impl Evaluator {
                     .map_err(|e| format!("exec('{}') failed: {}.", prog, e))?;
                 Value::Num(status.code().unwrap_or(-1) as f64)
             }
-            
+            "read_text" => {
+                let path = match args.first() {
+                    Some(Value::Str(p)) => p,
+                    _ => return Err("read_text() expects a path string.".into()),
+                };
+                let s = fs::read_to_string(path)
+                    .map_err(|e| format!("read_text('{}') failed: {}.", path, e))?;
+                Value::Str(s)
+            }
+            "write_text" => {
+                let (path, content) = match (args.first(), args.get(1)) {
+                    (Some(Value::Str(p)), Some(Value::Str(s))) => (p, s),
+                    _ => return Err("write_text() expects (path, str).".into()),
+                };
+                fs::write(path, content)
+                    .map_err(|e| format!("write_text('{}') failed: {}.", path, e))?;
+                Value::None
+            }
+            "append_text" => {
+                let (path, content) = match (args.first(), args.get(1)) {
+                    (Some(Value::Str(p)), Some(Value::Str(s))) => (p, s),
+                    _ => return Err("append_text() expects (path, str).".into()),
+                };
+                let mut f = OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+                    .map_err(|e| format!("append_text('{}') open failed: {}.", path, e))?;
+                f.write_all(content.as_bytes())
+                    .map_err(|e| format!("append_text('{}') write failed: {}.", path, e))?;
+                Value::None
+            }
             _ => return Ok(None),
         };
         Ok(Some(out))
