@@ -1,0 +1,374 @@
+# P-Roar ARM64 (AArch64) Native Compiler Twin
+# Flat 128 KiB mmap arena | Zero Rust | Zero libc | Zero external linker
+# Compiles 'in.inq' -> atomic 'out.bin.part' -> 'out.bin' (ARM64 ELF64 or '# freestanding')
+# Uses Linux AArch64 syscalls: read=63, write=64, close=57, mmap=222, openat=56, renameat=38, exit=93
+
+fun emit_insn(st, insn):
+   cl = load64(st + 32)
+   if cl >= 49148:
+      store64(st + 136, 10)
+      return 0
+   cp = load64(st + 24)
+   store8(cp + cl, insn & 255)
+   store8(cp + cl + 1, (insn >> 8) & 255)
+   store8(cp + cl + 2, (insn >> 16) & 255)
+   store8(cp + cl + 3, (insn >> 24) & 255)
+   store64(st + 32, cl + 4)
+   return cl
+
+fun movz(rd, imm16, hw):
+   return 3531603968 | (hw << 21) | ((imm16 & 65535) << 5) | (rd & 31)
+
+fun movk(rd, imm16, hw):
+   return 4068474880 | (hw << 21) | ((imm16 & 65535) << 5) | (rd & 31)
+
+fun emit_u64_imm(st, rd, val):
+   emit_insn(st, movz(rd, val & 65535, 0))
+   emit_insn(st, movk(rd, (val >> 16) & 65535, 1))
+   emit_insn(st, movk(rd, (val >> 32) & 65535, 2))
+   emit_insn(st, movk(rd, (val >> 48) & 65535, 3))
+   return 0
+
+fun emit_push_x9(st):
+   return emit_insn(st, 4162785257)
+
+fun emit_pop_x9(st):
+   return emit_insn(st, 4165011433)
+
+fun emit_pop_x10(st):
+   return emit_insn(st, 4165011434)
+
+fun emit_pop_x0(st):
+   return emit_insn(st, 4165011424)
+
+fun stur_fp(rt, neg_off):
+   imm9 = neg_off & 511
+   return 4160750496 | (imm9 << 12) | (rt & 31)
+
+fun ldur_fp(rt, neg_off):
+   imm9 = neg_off & 511
+   return 4164944800 | (imm9 << 12) | (rt & 31)
+
+fun hdr_u8(hp, pos, v):
+   store8(hp + pos, v & 255)
+   return pos + 1
+
+fun hdr_u16(hp, pos, v):
+   p = hdr_u8(hp, pos, v & 255)
+   return hdr_u8(hp, p, (v >> 8) & 255)
+
+fun hdr_u32(hp, pos, v):
+   p = hdr_u16(hp, pos, v & 65535)
+   return hdr_u16(hp, p, (v >> 16) & 65535)
+
+fun hdr_u64(hp, pos, v):
+   p = hdr_u32(hp, pos, v & 4294967295)
+   return hdr_u32(hp, p, (v >> 32) & 4294967295)
+
+fun build_arm64_elf_hdr(st, total_size):
+   hp = load64(st + 120)
+   p = 0
+   p = hdr_u8(hp, p, 127)
+   p = hdr_u8(hp, p, 69)
+   p = hdr_u8(hp, p, 76)
+   p = hdr_u8(hp, p, 70)
+   p = hdr_u8(hp, p, 2)
+   p = hdr_u8(hp, p, 1)
+   p = hdr_u8(hp, p, 1)
+   i = 0
+   cyc i < 9:
+      p = hdr_u8(hp, p, 0)
+      i = i + 1
+   p = hdr_u16(hp, p, 2)
+   p = hdr_u16(hp, p, 183)
+   p = hdr_u32(hp, p, 1)
+   p = hdr_u64(hp, p, 4194424)
+   p = hdr_u64(hp, p, 64)
+   p = hdr_u64(hp, p, 0)
+   p = hdr_u32(hp, p, 0)
+   p = hdr_u16(hp, p, 64)
+   p = hdr_u16(hp, p, 56)
+   p = hdr_u16(hp, p, 1)
+   p = hdr_u16(hp, p, 0)
+   p = hdr_u16(hp, p, 0)
+   p = hdr_u16(hp, p, 0)
+   p = hdr_u32(hp, p, 1)
+   p = hdr_u32(hp, p, 5)
+   p = hdr_u64(hp, p, 0)
+   p = hdr_u64(hp, p, 4194304)
+   p = hdr_u64(hp, p, 4194304)
+   p = hdr_u64(hp, p, total_size)
+   p = hdr_u64(hp, p, total_size)
+   p = hdr_u64(hp, p, 4096)
+   return p
+
+fun is_alpha(c):
+   return (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95
+
+fun is_digit(c):
+   return c >= 48 and c <= 57
+
+fun is_alnum(c):
+   return is_alpha(c) or is_digit(c)
+
+fun peek(st):
+   p = load64(st + 16)
+   if p >= load64(st + 8):
+      return 0
+   return load8(load64(st + 0) + p)
+
+fun skip_hws(st):
+   done = 0
+   cyc done == 0:
+      c = peek(st)
+      if c == 32 or c == 9 or c == 13:
+         store64(st + 16, load64(st + 16) + 1)
+      else:
+         done = 1
+   return 0
+
+fun match_kw(p, n, kw):
+   i = 0
+   cyc i < n:
+      if load8(kw + i) == 0 or load8(p + i) != load8(kw + i):
+         return 0
+      i = i + 1
+   return load8(kw + n) == 0
+
+fun copy_z(dst, src, n):
+   i = 0
+   cyc i < n:
+      store8(dst + i, load8(src + i))
+      i = i + 1
+   store8(dst + n, 0)
+   return 0
+
+fun eq_z(a, b, n):
+   i = 0
+   cyc i < n:
+      if load8(a + i) != load8(b + i):
+         return 0
+      i = i + 1
+   return load8(a + n) == 0
+
+fun sym_find(st, nptr, nlen):
+   sp = load64(st + 56)
+   sc = load64(st + 64)
+   i = 0
+   cyc i < sc:
+      base = sp + i * 32
+      if eq_z(base, nptr, nlen):
+         return load64(base + 24)
+      i = i + 1
+   return 0
+
+fun sym_add(st, nptr, nlen):
+   ex = sym_find(st, nptr, nlen)
+   if ex > 0:
+      return ex
+   sc = load64(st + 64)
+   if sc >= 32 or nlen > 23:
+      store64(st + 136, 11)
+      return 1
+   slot = sc + 1
+   base = load64(st + 56) + sc * 32
+   copy_z(base, nptr, nlen)
+   store64(base + 24, slot)
+   store64(st + 64, slot)
+   return slot
+
+fun emit_prologue(st):
+   emit_insn(st, 2847898621)
+   emit_insn(st, 2432697341)
+   emit_insn(st, 3506701311)
+   return 0
+
+fun emit_epilogue_ret(st):
+   emit_insn(st, 2432697279)
+   emit_insn(st, 2831252477)
+   emit_insn(st, 3596551104)
+   return 0
+
+fun a64_atom(st):
+   skip_hws(st)
+   c = peek(st)
+   if c == 40:
+      store64(st + 16, load64(st + 16) + 1)
+      a64_add(st)
+      skip_hws(st)
+      if peek(st) == 41:
+         store64(st + 16, load64(st + 16) + 1)
+      return 0
+   if is_digit(c):
+      val = 0
+      cyc is_digit(peek(st)):
+         val = val * 10 + (peek(st) - 48)
+         store64(st + 16, load64(st + 16) + 1)
+      emit_u64_imm(st, 9, val)
+      emit_push_x9(st)
+      return 0
+   if is_alpha(c):
+      s = load64(st + 16)
+      cyc is_alnum(peek(st)):
+         store64(st + 16, load64(st + 16) + 1)
+      slot = sym_find(st, load64(st + 0) + s, load64(st + 16) - s)
+      if slot == 0:
+         store64(st + 136, 13)
+         return 0
+      emit_insn(st, ldur_fp(9, 0 - slot * 8))
+      emit_push_x9(st)
+      return 0
+   store64(st + 136, 14)
+   return 0
+
+fun a64_mul(st):
+   a64_atom(st)
+   done = 0
+   cyc done == 0 and load64(st + 136) == 0:
+      skip_hws(st)
+      op = peek(st)
+      if op == 42 or op == 47:
+         store64(st + 16, load64(st + 16) + 1)
+         a64_atom(st)
+         emit_pop_x10(st)
+         emit_pop_x9(st)
+         if op == 42:
+            emit_insn(st, 2601155881)
+         else:
+            emit_insn(st, 2596932905)
+         emit_push_x9(st)
+      else:
+         done = 1
+   return 0
+
+fun a64_add(st):
+   a64_mul(st)
+   done = 0
+   cyc done == 0 and load64(st + 136) == 0:
+      skip_hws(st)
+      op = peek(st)
+      if op == 43 or op == 45:
+         store64(st + 16, load64(st + 16) + 1)
+         a64_mul(st)
+         emit_pop_x10(st)
+         emit_pop_x9(st)
+         if op == 43:
+            emit_insn(st, 2332688681)
+         else:
+            emit_insn(st, 3406430505)
+         emit_push_x9(st)
+      else:
+         done = 1
+   return 0
+
+fun a64_line(st):
+   skip_hws(st)
+   c = peek(st)
+   if c == 0 or c == 10:
+      if c == 10:
+         store64(st + 16, load64(st + 16) + 1)
+      return 0
+   if c == 35:
+      cyc peek(st) != 10 and peek(st) != 0:
+         store64(st + 16, load64(st + 16) + 1)
+      if peek(st) == 10:
+         store64(st + 16, load64(st + 16) + 1)
+      return 0
+   if is_alpha(c):
+      s = load64(st + 16)
+      cyc is_alnum(peek(st)):
+         store64(st + 16, load64(st + 16) + 1)
+      nlen = load64(st + 16) - s
+      nptr = load64(st + 0) + s
+      if match_kw(nptr, nlen, "return"):
+         a64_add(st)
+         emit_pop_x0(st)
+         if load64(st + 144) == 1:
+            emit_epilogue_ret(st)
+         else:
+            emit_insn(st, movz(8, 93, 0))
+            emit_insn(st, 3556769793)
+      else:
+         skip_hws(st)
+         if peek(st) == 61:
+            store64(st + 16, load64(st + 16) + 1)
+            a64_add(st)
+            slot = sym_add(st, nptr, nlen)
+            emit_pop_x9(st)
+            emit_insn(st, stur_fp(9, 0 - slot * 8))
+      cyc peek(st) != 10 and peek(st) != 0:
+         store64(st + 16, load64(st + 16) + 1)
+      if peek(st) == 10:
+         store64(st + 16, load64(st + 16) + 1)
+      return 0
+   store64(st + 136, 31)
+   return 0
+
+# Main: ARM64 Linux syscalls (mmap=222, openat=56, read=63, write=64, close=57, renameat=38)
+arena = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+if arena == 0:
+   return 1
+st = arena + 102656
+store64(st + 0, arena)
+store64(st + 8, 0)
+store64(st + 16, 0)
+store64(st + 24, arena + 49152)
+store64(st + 32, 0)
+store64(st + 56, arena + 98304)
+store64(st + 64, 0)
+store64(st + 120, arena + 102400)
+store64(st + 136, 0)
+store64(st + 144, 0)
+
+fd_in = syscall(56, 0 - 100, "in.inq", 0, 0)
+if fd_in < 0:
+   return 2
+nread = syscall(63, fd_in, arena, 49151)
+syscall(57, fd_in)
+if nread < 0:
+   return 3
+store8(arena + nread, 0)
+store64(st + 8, nread)
+
+if nread >= 14 and match_kw(arena, 14, "# freestanding"):
+   store64(st + 144, 1)
+
+emit_prologue(st)
+cyc load64(st + 16) < nread and load64(st + 136) == 0:
+   a64_line(st)
+if load64(st + 136) != 0:
+   return load64(st + 136)
+
+if load64(st + 144) == 1:
+   emit_insn(st, movz(0, 0, 0))
+   emit_epilogue_ret(st)
+else:
+   emit_insn(st, movz(0, 0, 0))
+   emit_insn(st, movz(8, 93, 0))
+   emit_insn(st, 3556769793)
+
+code_len = load64(st + 32)
+hdr_len = 120
+if load64(st + 144) == 1:
+   hdr_len = 0
+total_size = hdr_len + code_len
+if hdr_len > 0:
+   build_arm64_elf_hdr(st, total_size)
+
+fd_out = syscall(56, 0 - 100, "out.bin.part", 577, 493)
+if fd_out < 0:
+   return 4
+w1 = 0
+if hdr_len > 0:
+   w1 = syscall(64, fd_out, load64(st + 120), hdr_len)
+w2 = syscall(64, fd_out, load64(st + 24), code_len)
+syscall(57, fd_out)
+if w1 + w2 != total_size:
+   return 5
+rc = syscall(38, 0 - 100, "out.bin.part", 0 - 100, "out.bin")
+if rc < 0:
+   return 6
+
+syscall(215, arena, 131072)
+say("P-Roar ARM64 native compile OK")
+return 0
