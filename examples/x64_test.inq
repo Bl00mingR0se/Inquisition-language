@@ -1,0 +1,2 @@
+say("Hello from native Inquisition x86_64 ELF64!")
+say("Zero clang. Zero gcc. Zero libc.")
