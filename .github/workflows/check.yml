@@ -44,3 +44,6 @@ jobs:
           else
             echo "examples/broken.inq not added yet — skipping."
           fi
+      - name: Test SHA-256 example
+        run: ./target/release/inquisition examples/sha256_test.inq
+        
