@@ -32,7 +32,7 @@ jobs:
             echo "examples/hello.inq not added yet — skipping."
           fi
 
-      - name: Test broken example (must halt with errors)
+            - name: Test broken example (must halt with errors)
         run: |
           if [ -f examples/broken.inq ]; then
             if ./target/release/inquisition examples/broken.inq; then
@@ -41,23 +41,34 @@ jobs:
             else
               echo "OK: Inquisition caught errors and halted as expected."
             fi
+            if ./target/release/inquisition --check-dir examples; then
+              echo "FAIL: --check-dir examples should have caught broken.inq!"
+              exit 1
+            else
+              echo "OK: --check-dir scanned all examples and caught errors as expected."
+            fi
           else
             echo "examples/broken.inq not added yet — skipping."
           fi
+          
       - name: Test SHA-256 example
         run: ./target/release/inquisition examples/sha256_test.inq
+        
       - name: Test filesystem and exec example
         run: ./target/release/inquisition examples/fs_test.inq
+        
       - name: Emit and run native ELF64 binary
         run: |
           ./target/release/inquisition --emit-elf examples/hello.inq ./inq_native_test
           ./inq_native_test
           rm -f ./inq_native_test
+          
       - name: Emit and run native ELF64 binary
         run: |
           ./target/release/inquisition --emit-elf examples/x64_test.inq ./inq_x64_test
           ./inq_x64_test
           rm -f ./inq_x64_test
+          
       - name: Emit and verify native ARM64 ELF64 binary
         run: |
           ./target/release/inquisition --emit-arm64 examples/arm64_test.inq ./inq_arm64_test
