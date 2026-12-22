@@ -1,0 +1,46 @@
+name: P-Roar Sections V2 Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  sections-v2-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Build Inquisition
+        run: cargo build --release
+
+      - name: Build P-Roar pipeline with B-Data V2 and Obj V4
+        run: |
+          mkdir -p /tmp
+          INQ=./target/release/inquisition
+          $INQ --emit-elf bootstrap/p_roar_c_part_a_pp.inq /tmp/pr_a$INQ --emit-elf bootstrap/p_roar_c_part_b_types.inq /tmp/pr_b0
+          $INQ --emit-elf bootstrap/p_roar_c_part_b_cc.inq /tmp/pr_b$INQ --emit-elf bootstrap/p_roar_c_part_b_data.inq /tmp/pr_bdata
+          $INQ --emit-elf bootstrap/p_roar_c_part_c_opt.inq /tmp/pr_c$INQ --emit-elf bootstrap/p_roar_c_part_e_obj.inq /tmp/pr_obj
+          $INQ --emit-elf bootstrap/p_roar_chain_link.inq /tmp/pr_clink$INQ --emit-elf bootstrap/p_roar_chain_emit.inq /tmp/pr_cemit
+
+      - name: Test .rodata .data .bss and chained link
+        run: |
+          rm -rf /tmp/sec_work
+          mkdir -p /tmp/sec_work
+          cd /tmp/sec_work
+
+          # File 1: real globals (.rodata, .data, .bss, static, const, hex array)
+          printf 'const unsigned char magic[4] = {0x7f, 0x45, 0x4c, 0x46};\nstatic int local_g = 7;\nint pub_g = 42;\nint bss_buf[16];\nint add_val(int x) { return x + 2; }\n' > in.c
+          /tmp/pr_bdata
+          /tmp/pr_a
+          cp stage_a.i in.c
+          /tmp/pr_b0
+          /tmp/pr_b
+          /tmp/pr_c
+          /tmp/pr_obj
+          echo "=== helper out.o ==="
+          readelf -S -s out.o
+          /tmp/pr_clink
+          rm -f in.c stage_a.i rodata.tmp data.tmp dsym.tmp dbg.tmp rel.tmp out_opt.bin out.o
+
+          # File 2: main.c calls add_val(40) -> 42
+          printf 'int add_val(
