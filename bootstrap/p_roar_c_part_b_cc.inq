@@ -329,8 +329,6 @@ fun patch_all_calls(st):
             patch_rel32(st, poff, load64(fbase + 24))
             found = 1
          j = j + 1
-      if found == 0:
-         store64(st + 136, 17)
          return 0
       i = i + 1
    return 0
