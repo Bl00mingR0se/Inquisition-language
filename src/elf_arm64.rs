@@ -10,10 +10,11 @@ const ENTRY_OFFSET: usize = ELF_HEADER_SIZE + PROG_HEADER_SIZE; // 0x78
 const MAX_LOCALS: usize = 32; // 32 * 8 = 256 bytes (fits 9-bit signed unscaled offset)
 const MAX_ARGS: usize = 6;    // AAPCS64: x0..x5
 
-const PUSH_X9: u32 = 0xF81F_0FE9; // str x9, [sp, #-16]!
-const POP_X9: u32 = 0xF841_07E9;  // ldr x9, [sp], #16
-const POP_X10: u32 = 0xF841_07EA; // ldr x10, [sp], #16
-const POP_X0: u32 = 0xF841_07E0;  // ldr x0, [sp], #16
+const PUSH_X9: u32 = 0xF81F_0FE9;  // str x9, [sp, #-16]!
+const PUSH_X10: u32 = 0xF81F_0FEA; // str x10, [sp, #-16]!
+const POP_X9: u32 = 0xF841_07E9;   // ldr x9, [sp], #16
+const POP_X10: u32 = 0xF841_07EA;  // ldr x10, [sp], #16
+const POP_X0: u32 = 0xF841_07E0;   // ldr x0, [sp], #16
 
 #[inline]
 fn movz(rd: u32, imm16: u16, hw: u32) -> u32 {
@@ -69,7 +70,7 @@ fn push_u64_imm(code: &mut Vec<u32>, rd: u32, val: u64) {
 struct Arm64Ctx {
     insns: Vec<u32>,
     data: Vec<u8>,
-    str_patches: Vec<(usize, usize)>,
+    str_patches: Vec<(usize, usize, u32)>, // (patch_idx, data_off, rd)
     call_patches: Vec<(usize, String)>,
     fn_offsets: HashMap<String, usize>,
     locals: HashMap<String, i32>,
@@ -118,6 +119,13 @@ impl Arm64Ctx {
         self.insns.push(0xD65F_03C0);
     }
 
+    fn add_data_cstr(&mut self, s: &str) -> usize {
+        let off = self.data.len();
+        self.data.extend_from_slice(s.as_bytes());
+        self.data.push(0);
+        off
+    }
+
     fn emit_write_str(&mut self, s: &str) {
         let off = self.data.len();
         self.data.extend_from_slice(s.as_bytes());
@@ -125,12 +133,12 @@ impl Arm64Ctx {
         let len = self.data.len() - off;
 
         self.insns.push(movz(8, 64, 0)); // SYS_write
-        self.insns.push(movz(0, 1, 0)); // stdout
+        self.insns.push(movz(0, 1, 0));  // stdout
         let patch_idx = self.insns.len();
         push_u64_imm(&mut self.insns, 1, 0);
         push_u64_imm(&mut self.insns, 2, len as u64);
         self.insns.push(0xD400_0001); // svc #0
-        self.str_patches.push((patch_idx, off));
+        self.str_patches.push((patch_idx, off, 1));
     }
 
     fn emit_expr(&mut self, expr: &Expr) -> Result<(), String> {
@@ -147,6 +155,14 @@ impl Arm64Ctx {
                 self.insns.push(PUSH_X9);
                 Ok(())
             }
+            Expr::Str(s) => {
+                let off = self.add_data_cstr(s);
+                let patch_idx = self.insns.len();
+                push_u64_imm(&mut self.insns, 9, 0);
+                self.insns.push(PUSH_X9);
+                self.str_patches.push((patch_idx, off, 9));
+                Ok(())
+            }
             Expr::Ident(name) => {
                 let off = *self
                     .locals
@@ -154,6 +170,69 @@ impl Arm64Ctx {
                     .ok_or_else(|| format!("undefined variable '{}' in native ARM64 codegen", name))?;
                 self.insns.push(ldur_fp(9, off));
                 self.insns.push(PUSH_X9);
+                Ok(())
+            }
+            Expr::Call { callee, args } if callee == "load8" => {
+                if args.len() != 1 {
+                    return Err("load8 expects 1 argument (addr)".to_string());
+                }
+                self.emit_expr(&args[0])?;
+                self.insns.push(POP_X9);
+                self.insns.push(0x3940_0129); // ldrb w9, [x9]
+                self.insns.push(PUSH_X9);
+                Ok(())
+            }
+            Expr::Call { callee, args } if callee == "store8" => {
+                if args.len() != 2 {
+                    return Err("store8 expects 2 arguments (addr, val)".to_string());
+                }
+                self.emit_expr(&args[0])?;
+                self.emit_expr(&args[1])?;
+                self.insns.push(POP_X10); // val
+                self.insns.push(POP_X9);  // addr
+                self.insns.push(0x3900_012A); // strb w10, [x9]
+                self.insns.push(PUSH_X10);
+                Ok(())
+            }
+            Expr::Call { callee, args } if callee == "load64" => {
+                if args.len() != 1 {
+                    return Err("load64 expects 1 argument (addr)".to_string());
+                }
+                self.emit_expr(&args[0])?;
+                self.insns.push(POP_X9);
+                self.insns.push(0xF940_0129); // ldr x9, [x9]
+                self.insns.push(PUSH_X9);
+                Ok(())
+            }
+            Expr::Call { callee, args } if callee == "store64" => {
+                if args.len() != 2 {
+                    return Err("store64 expects 2 arguments (addr, val)".to_string());
+                }
+                self.emit_expr(&args[0])?;
+                self.emit_expr(&args[1])?;
+                self.insns.push(POP_X10); // val
+                self.insns.push(POP_X9);  // addr
+                self.insns.push(0xF900_012A); // str x10, [x9]
+                self.insns.push(PUSH_X10);
+                Ok(())
+            }
+            Expr::Call { callee, args } if callee == "syscall" => {
+                if args.is_empty() || args.len() > 7 {
+                    return Err(format!(
+                        "native ARM64 syscall expects 1..7 args (num, a1..a6), got {}",
+                        args.len()
+                    ));
+                }
+                for arg in args {
+                    self.emit_expr(arg)?;
+                }
+                // Linux AArch64 syscall ABI: x8=num, x0..x5=args
+                for i in (0..args.len()).rev() {
+                    let reg: u32 = if i == 0 { 8 } else { (i - 1) as u32 };
+                    self.insns.push(0xF841_07E0 | reg); // ldr x<reg>, [sp], #16
+                }
+                self.insns.push(0xD400_0001); // svc #0
+                self.insns.push(0xF81F_0FE0); // str x0, [sp, #-16]!
                 Ok(())
             }
             Expr::Call { callee, args } => {
@@ -454,12 +533,12 @@ pub fn emit_program(stmts: &[Stmt], out_path: &str) -> io::Result<()> {
 
     let code_bytes_len = ctx.insns.len() * 4;
     let data_vaddr = BASE_VADDR + (ENTRY_OFFSET + code_bytes_len) as u64;
-    for (patch_idx, off) in ctx.str_patches {
+    for (patch_idx, off, rd) in ctx.str_patches {
         let addr = data_vaddr + off as u64;
-        ctx.insns[patch_idx] = movz(1, (addr & 0xFFFF) as u16, 0);
-        ctx.insns[patch_idx + 1] = movk(1, ((addr >> 16) & 0xFFFF) as u16, 1);
-        ctx.insns[patch_idx + 2] = movk(1, ((addr >> 32) & 0xFFFF) as u16, 2);
-        ctx.insns[patch_idx + 3] = movk(1, ((addr >> 48) & 0xFFFF) as u16, 3);
+        ctx.insns[patch_idx] = movz(rd, (addr & 0xFFFF) as u16, 0);
+        ctx.insns[patch_idx + 1] = movk(rd, ((addr >> 16) & 0xFFFF) as u16, 1);
+        ctx.insns[patch_idx + 2] = movk(rd, ((addr >> 32) & 0xFFFF) as u16, 2);
+        ctx.insns[patch_idx + 3] = movk(rd, ((addr >> 48) & 0xFFFF) as u16, 3);
     }
 
     let total_size = (ENTRY_OFFSET + code_bytes_len + ctx.data.len()) as u64;

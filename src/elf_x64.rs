@@ -71,14 +71,35 @@ impl X64Ctx {
 
     fn emit_pop_arg_reg(&mut self, idx: usize) {
         match idx {
-            0 => self.code.push(0x5F),                   // pop rdi
-            1 => self.code.push(0x5E),                   // pop rsi
-            2 => self.code.push(0x5A),                   // pop rdx
-            3 => self.code.push(0x59),                   // pop rcx
+            0 => self.code.push(0x5F),                       // pop rdi
+            1 => self.code.push(0x5E),                       // pop rsi
+            2 => self.code.push(0x5A),                       // pop rdx
+            3 => self.code.push(0x59),                       // pop rcx
             4 => self.code.extend_from_slice(&[0x41, 0x58]), // pop r8
             5 => self.code.extend_from_slice(&[0x41, 0x59]), // pop r9
             _ => unreachable!(),
         }
+    }
+
+    fn emit_pop_syscall_reg(&mut self, idx: usize) {
+        // Linux x86_64 syscall ABI: rax=num, rdi, rsi, rdx, r10, r8, r9
+        match idx {
+            0 => self.code.push(0x58),                       // pop rax
+            1 => self.code.push(0x5F),                       // pop rdi
+            2 => self.code.push(0x5E),                       // pop rsi
+            3 => self.code.push(0x5A),                       // pop rdx
+            4 => self.code.extend_from_slice(&[0x41, 0x5A]), // pop r10
+            5 => self.code.extend_from_slice(&[0x41, 0x58]), // pop r8
+            6 => self.code.extend_from_slice(&[0x41, 0x59]), // pop r9
+            _ => unreachable!(),
+        }
+    }
+
+    fn add_data_cstr(&mut self, s: &str) -> usize {
+        let off = self.data.len();
+        self.data.extend_from_slice(s.as_bytes());
+        self.data.push(0);
+        off
     }
 
     fn emit_write_str(&mut self, s: &str) {
@@ -119,6 +140,15 @@ impl X64Ctx {
                 self.code.push(0x50);
                 Ok(())
             }
+            Expr::Str(s) => {
+                let off = self.add_data_cstr(s);
+                self.code.extend_from_slice(&[0x48, 0xB8]); // movabs rax, vaddr
+                let patch_pos = self.code.len();
+                self.code.extend_from_slice(&0u64.to_le_bytes());
+                self.code.push(0x50); // push rax
+                self.str_patches.push((patch_pos, off));
+                Ok(())
+            }
             Expr::Ident(name) => {
                 let off = *self
                     .locals
@@ -127,6 +157,67 @@ impl X64Ctx {
                 self.code.extend_from_slice(&[0x48, 0x8B, 0x85]); // mov rax, [rbp + disp32]
                 self.code.extend_from_slice(&off.to_le_bytes());
                 self.code.push(0x50);
+                Ok(())
+            }
+            Expr::Call { callee, args } if callee == "load8" => {
+                if args.len() != 1 {
+                    return Err("load8 expects 1 argument (addr)".to_string());
+                }
+                self.emit_expr(&args[0])?;
+                self.code.push(0x58); // pop rax
+                self.code.extend_from_slice(&[0x48, 0x0F, 0xB6, 0x00]); // movzx rax, byte ptr [rax]
+                self.code.push(0x50); // push rax
+                Ok(())
+            }
+            Expr::Call { callee, args } if callee == "store8" => {
+                if args.len() != 2 {
+                    return Err("store8 expects 2 arguments (addr, val)".to_string());
+                }
+                self.emit_expr(&args[0])?;
+                self.emit_expr(&args[1])?;
+                self.code.push(0x59); // pop rcx (val)
+                self.code.push(0x58); // pop rax (addr)
+                self.code.extend_from_slice(&[0x88, 0x08]); // mov byte ptr [rax], cl
+                self.code.push(0x51); // push rcx
+                Ok(())
+            }
+            Expr::Call { callee, args } if callee == "load64" => {
+                if args.len() != 1 {
+                    return Err("load64 expects 1 argument (addr)".to_string());
+                }
+                self.emit_expr(&args[0])?;
+                self.code.push(0x58); // pop rax
+                self.code.extend_from_slice(&[0x48, 0x8B, 0x00]); // mov rax, qword ptr [rax]
+                self.code.push(0x50); // push rax
+                Ok(())
+            }
+            Expr::Call { callee, args } if callee == "store64" => {
+                if args.len() != 2 {
+                    return Err("store64 expects 2 arguments (addr, val)".to_string());
+                }
+                self.emit_expr(&args[0])?;
+                self.emit_expr(&args[1])?;
+                self.code.push(0x59); // pop rcx (val)
+                self.code.push(0x58); // pop rax (addr)
+                self.code.extend_from_slice(&[0x48, 0x89, 0x08]); // mov qword ptr [rax], rcx
+                self.code.push(0x51); // push rcx
+                Ok(())
+            }
+            Expr::Call { callee, args } if callee == "syscall" => {
+                if args.is_empty() || args.len() > 7 {
+                    return Err(format!(
+                        "native x86_64 syscall expects 1..7 args (num, a1..a6), got {}",
+                        args.len()
+                    ));
+                }
+                for arg in args {
+                    self.emit_expr(arg)?;
+                }
+                for i in (0..args.len()).rev() {
+                    self.emit_pop_syscall_reg(i);
+                }
+                self.code.extend_from_slice(&[0x0F, 0x05]); // syscall
+                self.code.push(0x50); // push rax (return value)
                 Ok(())
             }
             Expr::Call { callee, args } => {
