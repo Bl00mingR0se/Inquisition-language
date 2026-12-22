@@ -753,7 +753,7 @@ fun c_atom(st):
          emit_u32(st, 0 - (slot * 8) + foff)
          emit_u8(st, 80)
          return 0
-            emit_load_slot(st, slot)
+      emit_load_slot(st, slot)
       if peek(st) == 43 and peek_at(st, 1) == 43:
          store64(st + 16, load64(st + 16) + 2)
          emit_load_slot(st, slot)
