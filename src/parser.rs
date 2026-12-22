@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Stmt};
+use crate::ast::{BinOp, Expr, Stmt};
 use crate::lexer::{Token, TokenKind};
 
 #[derive(Debug, Clone)]
@@ -118,21 +118,27 @@ impl<'a> Parser<'a> {
                 };
                 Ok(Stmt::If { cond, then_body, else_body })
             }
+            TokenKind::While => {
+                self.advance();
+                let cond = self.parse_expr()?;
+                let body = self.parse_block()?;
+                Ok(Stmt::While { cond, body })
+            }
+            TokenKind::Break => { self.advance(); Ok(Stmt::Break) }
+            TokenKind::Continue => { self.advance(); Ok(Stmt::Continue) }
             TokenKind::Return => {
                 self.advance();
                 if matches!(self.peek().kind, TokenKind::Newline | TokenKind::Eof | TokenKind::Dedent) {
                     Ok(Stmt::Return(None))
                 } else {
-                    let value = self.parse_expr()?;
-                    Ok(Stmt::Return(Some(value)))
+                    Ok(Stmt::Return(Some(self.parse_expr()?)))
                 }
             }
             TokenKind::Ident(name) => {
                 if self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::Eq) {
-                    self.advance(); // ident
-                    self.advance(); // =
-                    let value = self.parse_expr()?;
-                    Ok(Stmt::Assign { name, value })
+                    self.advance();
+                    self.advance();
+                    Ok(Stmt::Assign { name, value: self.parse_expr()? })
                 } else {
                     Ok(Stmt::Expr(self.parse_expr()?))
                 }
@@ -141,37 +147,72 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_expr(&mut self) -> Result<Expr, ParseError> {
-        self.parse_eq()
-    }
-
-    fn parse_eq(&mut self) -> Result<Expr, ParseError> {
-        let mut expr = self.parse_add()?;
-        while self.peek().kind == TokenKind::EqEq {
+    fn parse_bin<F>(&mut self, mut next: F, ops: &[(TokenKind, BinOp)]) -> Result<Expr, ParseError>
+    where
+        F: FnMut(&mut Self) -> Result<Expr, ParseError>,
+    {
+        let mut expr = next(self)?;
+        while let Some((_, op)) = ops.iter().find(|(k, _)| *k == self.peek().kind) {
+            let op = *op;
             self.advance();
-            let rhs = self.parse_add()?;
-            expr = Expr::Eq(Box::new(expr), Box::new(rhs));
+            let rhs = next(self)?;
+            expr = Expr::Binary { op, left: Box::new(expr), right: Box::new(rhs) };
         }
         Ok(expr)
+    }
+
+    fn parse_expr(&mut self) -> Result<Expr, ParseError> { self.parse_cmp() }
+
+    fn parse_cmp(&mut self) -> Result<Expr, ParseError> {
+        self.parse_bin(Self::parse_bitor, &[
+            (TokenKind::EqEq, BinOp::Eq),
+            (TokenKind::NotEq, BinOp::NotEq),
+            (TokenKind::Lt, BinOp::Lt),
+            (TokenKind::Gt, BinOp::Gt),
+            (TokenKind::LtEq, BinOp::LtEq),
+            (TokenKind::GtEq, BinOp::GtEq),
+        ])
+    }
+
+    fn parse_bitor(&mut self) -> Result<Expr, ParseError> {
+        self.parse_bin(Self::parse_bitxor, &[(TokenKind::Pipe, BinOp::BitOr)])
+    }
+
+    fn parse_bitxor(&mut self) -> Result<Expr, ParseError> {
+        self.parse_bin(Self::parse_bitand, &[(TokenKind::Caret, BinOp::BitXor)])
+    }
+
+    fn parse_bitand(&mut self) -> Result<Expr, ParseError> {
+        self.parse_bin(Self::parse_shift, &[(TokenKind::Amp, BinOp::BitAnd)])
+    }
+
+    fn parse_shift(&mut self) -> Result<Expr, ParseError> {
+        self.parse_bin(Self::parse_add, &[
+            (TokenKind::Shl, BinOp::Shl),
+            (TokenKind::Shr, BinOp::Shr),
+        ])
     }
 
     fn parse_add(&mut self) -> Result<Expr, ParseError> {
-        let mut expr = self.parse_primary()?;
-        while self.peek().kind == TokenKind::Plus {
-            self.advance();
-            let rhs = self.parse_primary()?;
-            expr = Expr::Add(Box::new(expr), Box::new(rhs));
-        }
-        Ok(expr)
+        self.parse_bin(Self::parse_mul, &[
+            (TokenKind::Plus, BinOp::Add),
+            (TokenKind::Minus, BinOp::Sub),
+        ])
     }
+
+    fn parse_mul(&mut self) -> Result<Expr, ParseError> {
+        self.parse_bin(Self::parse_primary, &[
+            (TokenKind::Star, BinOp::Mul),
+            (TokenKind::Slash, BinOp::Div),
+            (TokenKind::Percent, BinOp::Mod),
+        ])
+    }
+
     fn parse_primary(&mut self) -> Result<Expr, ParseError> {
         let tok = self.advance();
         match tok.kind {
             TokenKind::StringLit(s) => Ok(Expr::Str(s)),
-            TokenKind::Number(n) => {
-                let v = n.parse::<f64>().unwrap_or(0.0);
-                Ok(Expr::Num(v))
-            }
+            TokenKind::Number(n) => Ok(Expr::Num(n.parse::<f64>().unwrap_or(0.0))),
             TokenKind::True => Ok(Expr::Bool(true)),
             TokenKind::False => Ok(Expr::Bool(false)),
             TokenKind::None => Ok(Expr::None),
