@@ -1478,7 +1478,10 @@ fun c_stmt(st):
          if peek(st) == 59:
             adv(st)
          return 0
-   store64(st + 136, 31)
+      dump_at(st, 31)
+   return 0
+
+fun c_func(st):
    return 0
 
 fun c_func(st):
