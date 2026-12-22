@@ -35,22 +35,27 @@ jobs:
           
       - name: Compile Tiny OS kernel and emit tinyos.img
         run: |
-          printf 'int main() { int ok = 42; return ok; }\n' > /tmp/tinyos.c
-          /tmp/pr_a /tmp/tinyos.c /tmp/tinyos.pp.c
-          /tmp/pr_b0 /tmp/tinyos.pp.c /tmp/layout.tmp
-          /tmp/pr_b /tmp/tinyos.pp.c /tmp/tinyos.bin
-          /tmp/pr_c /tmp/tinyos.bin /tmp/tinyos_opt.bin
-          /tmp/pr_d /tmp/tinyos_opt.bin /tmp/tinyos_dbg.bin
-          /tmp/pr_e /tmp/libc_mini.bin
-          /tmp/pr_obj /tmp/tinyos_opt.bin /tmp/tinyos.o
-          chmod +x /tmp/tinyos_opt.bin
+          INQ="$PWD/target/release/inquisition"
+          rm -rf /tmp/tinyos_work
+          mkdir -p /tmp/tinyos_work
+          cd /tmp/tinyos_work
+          printf 'int main() { int ok = 42; return ok; }\n' > in.c
+          /tmp/pr_a
+          cp stage_a.i in.c
+          /tmp/pr_b0
+          /tmp/pr_b
+          /tmp/pr_c
+          /tmp/pr_d
+          /tmp/pr_e
+          /tmp/pr_obj
+          chmod +x out_opt.bin
           set +e
-          /tmp/tinyos_opt.bin
+          ./out_opt.bin
           RC=$?
           set -e
           echo "tinyos kernel exit=$RC"
           test "$RC" -eq 42
-          ./target/release/inquisition --emit-img flat /tmp/tinyos_opt.bin none /tmp/tinyos.img
+          "$INQ" --emit-img flat out_opt.bin none /tmp/tinyos.img
           ls -lh /tmp/tinyos.img
           sha256sum /tmp/tinyos.img
 
