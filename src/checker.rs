@@ -216,3 +216,54 @@ pub fn check(tokens: &[Token]) -> Vec<CheckError> {
 
     errors
 }
+const MAX_ERRORS_PER_FILE: usize = 50;
+
+pub fn check_dir(root: &str) -> Result<(usize, usize), String> {
+    let mut files = Vec::new();
+    collect_inq_files(std::path::Path::new(root), &mut files)?;
+    files.sort();
+
+    let mut total_errors = 0usize;
+    for path in &files {
+        let path_str = path.to_string_lossy();
+        let source = std::fs::read_to_string(path)
+            .map_err(|e| format!("Could not read '{}': {}", path_str, e))?;
+        match crate::lexer::tokenize(&source) {
+            Ok(tokens) => {
+                let errs = check(&tokens);
+                for e in errs.iter().take(MAX_ERRORS_PER_FILE) {
+                    eprintln!("Inquisition halt! {}:{}:{} — {}", path_str, e.line, e.col, e.message);
+                    eprintln!("  Hint: {}", e.hint);
+                }
+                if errs.len() > MAX_ERRORS_PER_FILE {
+                    eprintln!("  ...and {} more error(s) in '{}'.", errs.len() - MAX_ERRORS_PER_FILE, path_str);
+                }
+                total_errors += errs.len();
+            }
+            Err(e) => {
+                eprintln!("Inquisition halt! {}:{}:{} — {}", path_str, e.line, e.col, e.message);
+                eprintln!("  Hint: {}", e.hint);
+                total_errors += 1;
+            }
+        }
+    }
+    Ok((files.len(), total_errors))
+}
+fn collect_inq_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| format!("Could not scan '{}': {}", dir.display(), e))?;
+    for entry in entries {
+        let path = entry.map_err(|e| format!("Scan entry failed: {}", e))?.path();
+        if path.is_dir() {
+            let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            if matches!(name, ".git" | "target" | "out" | "node_modules") {
+                continue;
+            }
+            collect_inq_files(&path, out)?;
+        } else if path.extension().and_then(|s| s.to_str()) == Some("inq") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
