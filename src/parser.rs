@@ -160,6 +160,10 @@ impl<'a> Parser<'a> {
                     Ok(Stmt::Expr(self.parse_expr()?))
                 }
             }
+            _ => Ok(Stmt::Expr(self.parse_expr()?)),
+        }
+    }
+
 
     fn parse_bin<F>(&mut self, mut next: F, ops: &[(TokenKind, BinOp)]) -> Result<Expr, ParseError>
     where
