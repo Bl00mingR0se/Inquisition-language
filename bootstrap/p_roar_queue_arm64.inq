@@ -1,0 +1,197 @@
+# P-Roar Streaming Queue Driver V1-ARM64 (pure Inquisition, 128 KiB flat arena, Termux/aarch64)
+# Reads queue.txt (one source path per line), runs compiled .inq passes per file,
+# appends each out.o into queue.pka, and immediately unlinks source + temp files.
+# Arena layout (131072 bytes — zero growth):
+#        0 ..  49152 : queue.txt buffer (48 KiB)
+#    49152 ..  98304 : streaming copy buffer (48 KiB)
+#    98304 ..  98816 : current path buffer (512 B)
+#    98816 ..  99072 : argv/envp pointers & wait status
+#    99072 ..  99328 : archive header (name[64] + size[8])
+#    99328 ..  99584 : state struct st
+
+fun c_strlen(p):
+   i = 0
+   cyc load8(p + i) != 0:
+      i = i + 1
+   return i
+
+fun copy_mem(dst, src, n):
+   i = 0
+   cyc i < n:
+      store8(dst + i, load8(src + i))
+      i = i + 1
+   return 0
+
+fun zero_mem(dst, n):
+   i = 0
+   cyc i < n:
+      store8(dst + i, 0)
+      i = i + 1
+   return 0
+
+fun copy_file(src_path, dst_path, buf):
+   fd_in = syscall(56, 0 - 100, src_path, 0, 0)
+   if fd_in < 0:
+      return 0 - 1
+   fd_out = syscall(56, 0 - 100, dst_path, 577, 420)
+   if fd_out < 0:
+      syscall(57, fd_in)
+      return 0 - 2
+   total = 0
+   done = 0
+   cyc done == 0:
+      nr = syscall(63, fd_in, buf, 49152)
+      if nr <= 0:
+         done = 1
+      else:
+         nw = syscall(64, fd_out, buf, nr)
+         if nw != nr:
+            done = 1
+            total = 0 - 3
+         else:
+            total = total + nr
+   syscall(57, fd_in)
+   syscall(57, fd_out)
+   return total
+
+fun append_to_archive(fd_arc, obj_path, name_ptr, buf, hdr):
+   fd_in = syscall(56, 0 - 100, obj_path, 0, 0)
+   if fd_in < 0:
+      return 0 - 1
+   fsize = syscall(62, fd_in, 0, 2)
+   syscall(62, fd_in, 0, 0)
+   if fsize < 0:
+      syscall(57, fd_in)
+      return 0 - 2
+   zero_mem(hdr, 72)
+   nlen = c_strlen(name_ptr)
+   if nlen > 63:
+      nlen = 63
+   copy_mem(hdr, name_ptr, nlen)
+   store64(hdr + 64, fsize)
+   syscall(64, fd_arc, hdr, 72)
+   done = 0
+   cyc done == 0:
+      nr = syscall(63, fd_in, buf, 49152)
+      if nr <= 0:
+         done = 1
+      else:
+         syscall(64, fd_arc, buf, nr)
+   syscall(57, fd_in)
+   return fsize
+
+fun run_pass(bin_path, argv_ptr, envp_ptr, stat_ptr):
+   pid = syscall(220, 17, 0, 0, 0, 0)
+   if pid < 0:
+      return 0 - 1
+   if pid == 0:
+      store64(argv_ptr, bin_path)
+      store64(argv_ptr + 8, 0)
+      store64(envp_ptr, 0)
+      syscall(221, bin_path, argv_ptr, envp_ptr)
+      syscall(93, 127)
+   store64(stat_ptr, 0)
+   syscall(260, pid, stat_ptr, 0, 0)
+   st_val = load64(stat_ptr)
+   return (st_val >> 8) & 255
+
+fun drop_temps():
+   syscall(35, 0 - 100, "in.c", 0)
+   syscall(35, 0 - 100, "stage_a.i", 0)
+   syscall(35, 0 - 100, "layout.tmp", 0)
+   syscall(35, 0 - 100, "text.tmp", 0)
+   syscall(35, 0 - 100, "dbg.tmp", 0)
+   syscall(35, 0 - 100, "rel.tmp", 0)
+   syscall(35, 0 - 100, "out.bin", 0)
+   syscall(35, 0 - 100, "out_opt.bin", 0)
+   syscall(35, 0 - 100, "out.o", 0)
+   return 0
+
+fun log_line(fd_rep, prefix, name_ptr, nl_ptr):
+   syscall(64, fd_rep, prefix, c_strlen(prefix))
+   syscall(64, fd_rep, name_ptr, c_strlen(name_ptr))
+   syscall(64, fd_rep, nl_ptr, 1)
+   return 0
+
+arena = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+if arena == 0:
+   return 1
+
+qbuf = arena
+cbuf = arena + 49152
+pbuf = arena + 98304
+argvp = arena + 98816
+envpp = arena + 98848
+statp = arena + 98864
+nlbuf = arena + 98880
+hdrp = arena + 99072
+store8(nlbuf, 10)
+
+fd_q = syscall(56, 0 - 100, "queue.txt", 0, 0)
+if fd_q < 0:
+   say("ERR: missing queue.txt")
+   syscall(215, arena, 131072)
+   return 2
+qlen = syscall(63, fd_q, qbuf, 49151)
+syscall(57, fd_q)
+if qlen <= 0:
+   say("ERR: empty queue.txt")
+   syscall(215, arena, 131072)
+   return 3
+store8(qbuf + qlen, 0)
+
+fd_arc = syscall(56, 0 - 100, "queue.pka", 577, 420)
+if fd_arc < 0:
+   syscall(215, arena, 131072)
+   return 4
+fd_rep = syscall(56, 0 - 100, "queue_report.txt", 577, 420)
+if fd_rep < 0:
+   syscall(57, fd_arc)
+   syscall(215, arena, 131072)
+   return 5
+
+pos = 0
+passed = 0
+failed = 0
+cyc pos < qlen:
+   cyc pos < qlen and (load8(qbuf + pos) == 10 or load8(qbuf + pos) == 13 or load8(qbuf + pos) == 32):
+      pos = pos + 1
+   start = pos
+   cyc pos < qlen and load8(qbuf + pos) != 10 and load8(qbuf + pos) != 13:
+      pos = pos + 1
+   plen = pos - start
+   if plen > 0 and load8(qbuf + start) != 35:
+      if plen > 510:
+         plen = 510
+      copy_mem(pbuf, qbuf + start, plen)
+      store8(pbuf + plen, 0)
+      drop_temps()
+      cp_rc = copy_file(pbuf, "in.c", cbuf)
+      if cp_rc < 0:
+         log_line(fd_rep, "MISS ", pbuf, nlbuf)
+         failed = failed + 1
+      else:
+         rc = run_pass("/tmp/pr_a", argvp, envpp, statp)
+         if rc == 0:
+            copy_file("stage_a.i", "in.c", cbuf)
+            rc = run_pass("/tmp/pr_b0", argvp, envpp, statp)
+         if rc == 0:
+            rc = run_pass("/tmp/pr_b", argvp, envpp, statp)
+         if rc == 0:
+            rc = run_pass("/tmp/pr_c", argvp, envpp, statp)
+         if rc == 0:
+            rc = run_pass("/tmp/pr_obj", argvp, envpp, statp)
+         if rc == 0:
+            append_to_archive(fd_arc, "out.o", pbuf, cbuf, hdrp)
+            log_line(fd_rep, "PASS ", pbuf, nlbuf)
+            passed = passed + 1
+         else:
+            log_line(fd_rep, "FAIL ", pbuf, nlbuf)
+            failed = failed + 1
+         drop_temps()
+
+syscall(57, fd_arc)
+syscall(57, fd_rep)
+syscall(215, arena, 131072)
+say("P-Roar Queue Driver V1-ARM64 OK")
+return 0
