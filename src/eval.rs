@@ -7,6 +7,8 @@ pub enum Value {
     Num(f64),
     Bool(bool),
     None,
+    List(Vec<Value>),
+    Bytes(Vec<u8>),
 }
 
 impl Value {
@@ -22,9 +24,16 @@ impl Value {
             }
             Value::Bool(b) => if *b { "true".into() } else { "false".into() },
             Value::None => "none".into(),
+            Value::List(items) => {
+                let parts: Vec<String> = items.iter().map(|v| v.display()).collect();
+                format!("[{}]", parts.join(", "))
+            }
+            Value::Bytes(b) => {
+                let parts: Vec<String> = b.iter().map(|x| format!("{:02x}", x)).collect();
+                format!("bytes({})", parts.join(" "))
+            }
         }
     }
-
 
     fn is_truthy(&self) -> bool {
         match self {
@@ -32,6 +41,8 @@ impl Value {
             Value::None => false,
             Value::Num(n) => *n != 0.0,
             Value::Str(s) => !s.is_empty(),
+            Value::List(items) => !items.is_empty(),
+            Value::Bytes(b) => !b.is_empty(),
         }
     }
 }
@@ -66,33 +77,6 @@ impl Evaluator {
         let mut last = Value::None;
         for stmt in stmts {
             match self.exec_stmt(stmt, None)? {
-                Flow::Next(v) => last = v,
-                Flow::Return(v) => return Ok(v),
-                Flow::Break => return Err("'break' used outside a loop.".into()),
-                Flow::Continue => return Err("'continue' used outside a loop.".into()),
-            }
-        }
-        Ok(last)
-    }
-
-    fn exec_block(
-        &mut self,
-        stmts: &[Stmt],
-        mut locals: Option<&mut HashMap<String, Value>>,
-    ) -> Result<Flow, String> {
-        let mut last = Value::None;
-        for stmt in stmts {
-            let flow = match locals.as_deref_mut() {
-                Some(l) => self.exec_stmt(stmt, Some(l))?,
-                None => self.exec_stmt(stmt, None)?,
-            };
-            match flow {
-                Flow::Next(v) => last = v,
-                other => return Ok(other),
-            }
-        }
-        Ok(Flow::Next(last))
-    }
     fn exec_stmt(
         &mut self,
         stmt: &Stmt,
@@ -113,6 +97,39 @@ impl Evaluator {
                     None => { self.globals.insert(name.clone(), val.clone()); }
                 }
                 Ok(Flow::Next(val))
+            }
+            Stmt::IndexAssign { name, index, value } => {
+                let idx_val = self.eval_expr(index, locals.as_deref())?;
+                let new_val = self.eval_expr(value, locals.as_deref())?;
+                let idx = match idx_val {
+                    Value::Num(n) if n >= 0.0 && n.fract() == 0.0 => n as usize,
+                    _ => return Err(format!("Index must be a non-negative integer, got '{}'.", idx_val.display())),
+                };
+                let slot = locals
+                    .as_deref_mut()
+                    .and_then(|l| l.get_mut(name))
+                    .or_else(|| self.globals.get_mut(name))
+                    .ok_or_else(|| format!("Undefined variable '{}'.", name))?;
+                match slot {
+                    Value::List(items) => {
+                        if idx >= items.len() {
+                            return Err(format!("List index {} out of bounds (len {}).", idx, items.len()));
+                        }
+                        items[idx] = new_val.clone();
+                    }
+                    Value::Bytes(b) => {
+                        if idx >= b.len() {
+                            return Err(format!("Byte index {} out of bounds (len {}).", idx, b.len()));
+                        }
+                        let byte = match new_val {
+                            Value::Num(n) if (0.0..=255.0).contains(&n) && n.fract() == 0.0 => n as u8,
+                            _ => return Err(format!("Byte value must be 0..255, got '{}'.", new_val.display())),
+                        };
+                        b[idx] = byte;
+                    }
+                    other => return Err(format!("Cannot index-assign into '{}'.", other.display())),
+                }
+                Ok(Flow::Next(new_val))
             }
             Stmt::Return(expr_opt) => {
                 let v = match expr_opt {
@@ -148,7 +165,6 @@ impl Evaluator {
             Stmt::Expr(e) => Ok(Flow::Next(self.eval_expr(e, locals.as_deref())?)),
         }
     }
-
     fn eval_binop(op: BinOp, lv: Value, rv: Value) -> Result<Value, String> {
         match op {
             BinOp::Eq => Ok(Value::Bool(lv == rv)),
@@ -186,6 +202,56 @@ impl Evaluator {
         }
     }
 
+    fn eval_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, String> {
+        let out = match name {
+            "len" => {
+                let n = match args.first() {
+                    Some(Value::Str(s)) => s.chars().count(),
+                    Some(Value::List(l)) => l.len(),
+                    Some(Value::Bytes(b)) => b.len(),
+                    _ => return Err("len() expects a string, list, or bytes.".into()),
+                };
+                Value::Num(n as f64)
+            }
+            "bytes" => {
+                let n = match args.first() {
+                    Some(Value::Num(n)) if *n >= 0.0 && n.fract() == 0.0 => *n as usize,
+                    _ => return Err("bytes() expects a non-negative integer size.".into()),
+                };
+                Value::Bytes(vec![0u8; n])
+            }
+            "hex" => {
+                let n = match args.first() {
+                    Some(Value::Num(n)) => *n as u64,
+                    _ => return Err("hex() expects a number.".into()),
+                };
+                Value::Str(format!("0x{:x}", n))
+            }
+            "u32_le" | "u32_be" => {
+                let n = match args.first() {
+                    Some(Value::Num(n)) if *n >= 0.0 => *n as u32,
+                    _ => return Err(format!("{}() expects a non-negative integer.", name)),
+                };
+                let raw = if name == "u32_le" { n.to_le_bytes() } else { n.to_be_bytes() };
+                Value::Bytes(raw.to_vec())
+            }
+            "read_u32_le" | "read_u32_be" => {
+                let (b, off) = match (args.first(), args.get(1)) {
+                    (Some(Value::Bytes(b)), Some(Value::Num(n))) if *n >= 0.0 && n.fract() == 0.0 => (b, *n as usize),
+                    _ => return Err(format!("{}() expects (bytes, offset).", name)),
+                };
+                if off + 4 > b.len() {
+                    return Err(format!("{}() out of bounds at offset {} (len {}).", name, off, b.len()));
+                }
+                let arr = [b[off], b[off + 1], b[off + 2], b[off + 3]];
+                let val = if name == "read_u32_le" { u32::from_le_bytes(arr) } else { u32::from_be_bytes(arr) };
+                Value::Num(val as f64)
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(out))
+    }
+
     fn eval_expr(
         &mut self,
         expr: &Expr,
@@ -207,34 +273,60 @@ impl Evaluator {
                     .cloned()
                     .ok_or_else(|| format!("Undefined variable '{}'.", name))
             }
+            Expr::List(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for item in items {
+                    out.push(self.eval_expr(item, locals)?);
+                }
+                Ok(Value::List(out))
+            }
+            Expr::Index { target, index } => {
+                let tgt = self.eval_expr(target, locals)?;
+                let idx_val = self.eval_expr(index, locals)?;
+                let idx = match idx_val {
+                    Value::Num(n) if n >= 0.0 && n.fract() == 0.0 => n as usize,
+                    _ => return Err(format!("Index must be a non-negative integer, got '{}'.", idx_val.display())),
+                };
+                match tgt {
+                    Value::List(items) => items.get(idx).cloned()
+                        .ok_or_else(|| format!("List index {} out of bounds (len {}).", idx, items.len())),
+                    Value::Bytes(b) => b.get(idx).map(|x| Value::Num(*x as f64))
+                        .ok_or_else(|| format!("Byte index {} out of bounds (len {}).", idx, b.len())),
+                    Value::Str(s) => s.chars().nth(idx).map(|c| Value::Str(c.to_string()))
+                        .ok_or_else(|| format!("String index {} out of bounds (len {}).", idx, s.chars().count())),
+                    other => Err(format!("Cannot index into '{}'.", other.display())),
+                }
+            }
             Expr::Binary { op, left, right } => {
                 let lv = self.eval_expr(left, locals)?;
                 let rv = self.eval_expr(right, locals)?;
                 Self::eval_binop(*op, lv, rv)
             }
             Expr::Call { callee, args } => {
-                let mut evaluated = Vec::with_capacity(args.len());
+                let mut ev = Vec::with_capacity(args.len());
                 for arg in args {
-                    evaluated.push(self.eval_expr(arg, locals)?);
+                    ev.push(self.eval_expr(arg, locals)?);
                 }
                 if callee == "say" || callee == "show" || callee == "print" {
-                    let line = evaluated.iter().map(|v| v.display()).collect::<Vec<_>>().join(" ");
-                    println!("{}", line);
+                    println!("{}", ev.iter().map(|v| v.display()).collect::<Vec<_>>().join(" "));
                     return Ok(Value::None);
+                }
+                if let Some(res) = Self::eval_builtin(callee, &ev)? {
+                    return Ok(res);
                 }
                 let func = self.funcs.get(callee).cloned()
                     .ok_or_else(|| format!("Undefined function '{}'.", callee))?;
-                if func.params.len() != evaluated.len() {
-                    return Err(format!("Function '{}' expects {} arg(s), got {}.", callee, func.params.len(), evaluated.len()));
+                if func.params.len() != ev.len() {
+                    return Err(format!("Function '{}' expects {} arg(s), got {}.", callee, func.params.len(), ev.len()));
                 }
                 let mut fn_locals = HashMap::new();
-                for (p, v) in func.params.iter().zip(evaluated.into_iter()) {
+                for (p, v) in func.params.iter().zip(ev.into_iter()) {
                     fn_locals.insert(p.clone(), v);
                 }
                 match self.exec_block(&func.body, Some(&mut fn_locals))? {
                     Flow::Next(v) | Flow::Return(v) => Ok(v),
-                    Flow::Break => Err("'break' used outside a loop.".into()),
-                    Flow::Continue => Err("'continue' used outside a loop.".into()),
+                    Flow::Break => Err("'stop' used outside a loop.".into()),
+                    Flow::Continue => Err("'skip' used outside a loop.".into()),
                 }
             }
         }
