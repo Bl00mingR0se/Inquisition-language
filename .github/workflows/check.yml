@@ -58,7 +58,7 @@ jobs:
           ./target/release/inquisition --emit-elf examples/x64_test.inq ./inq_x64_test
           ./inq_x64_test
           rm -f ./inq_x64_test
-            - name: Emit and verify native ARM64 ELF64 binary
+      - name: Emit and verify native ARM64 ELF64 binary
         run: |
           ./target/release/inquisition --emit-arm64 examples/arm64_test.inq ./inq_arm64_test
           file ./inq_arm64_test
