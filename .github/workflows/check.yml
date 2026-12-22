@@ -32,7 +32,7 @@ jobs:
             echo "examples/hello.inq not added yet — skipping."
           fi
 
-            - name: Test broken example (must halt with errors)
+      - name: Test broken example (must halt with errors)
         run: |
           if [ -f examples/broken.inq ]; then
             if ./target/release/inquisition examples/broken.inq; then
