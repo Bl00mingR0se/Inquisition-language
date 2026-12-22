@@ -208,50 +208,67 @@ impl<'a> Parser<'a> {
         ])
     }
 
-    fn parse_primary(&mut self) -> Result<Expr, ParseError> {
+        fn parse_primary(&mut self) -> Result<Expr, ParseError> {
         let tok = self.advance();
-        match tok.kind {
-            TokenKind::StringLit(s) => Ok(Expr::Str(s)),
-            TokenKind::Number(n) => Ok(Expr::Num(n.parse::<f64>().unwrap_or(0.0))),
-            TokenKind::True => Ok(Expr::Bool(true)),
-            TokenKind::False => Ok(Expr::Bool(false)),
-            TokenKind::None => Ok(Expr::None),
-            TokenKind::Ident(name) => {
-                if self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::Eq) {
-                    self.advance();
-                    self.advance();
-                    Ok(Stmt::Assign { name, value: self.parse_expr()? })
-                } else if self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::LBracket) {
-                    let save = self.pos;
-                    self.advance(); // ident
-                    self.advance(); // [
-                    let index = self.parse_expr()?;
-                    if self.peek().kind == TokenKind::RBracket
-                        && self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::Eq)
-                    {
-                        self.advance(); // ]
-                        self.advance(); // =
-                        let value = self.parse_expr()?;
-                        Ok(Stmt::IndexAssign { name, index, value })
-                    } else {
-                        self.pos = save;
-                        Ok(Stmt::Expr(self.parse_expr()?))
+        let mut expr = match tok.kind {
+            TokenKind::StringLit(s) => Expr::Str(s),
+            TokenKind::Number(n) => Expr::Num(n.parse::<f64>().unwrap_or(0.0)),
+            TokenKind::True => Expr::Bool(true),
+            TokenKind::False => Expr::Bool(false),
+            TokenKind::None => Expr::None,
+            TokenKind::LBracket => {
+                let mut items = Vec::new();
+                if self.peek().kind != TokenKind::RBracket {
+                    loop {
+                        items.push(self.parse_expr()?);
+                        if self.peek().kind == TokenKind::Comma {
+                            self.advance();
+                        } else {
+                            break;
+                        }
                     }
+                }
+                self.expect(TokenKind::RBracket, "']'")?;
+                Expr::List(items)
+            }
+            TokenKind::Ident(name) => {
+                if self.peek().kind == TokenKind::LParen {
+                    self.advance();
+                    let mut args = Vec::new();
+                    if self.peek().kind != TokenKind::RParen {
+                        loop {
+                            args.push(self.parse_expr()?);
+                            if self.peek().kind == TokenKind::Comma {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect(TokenKind::RParen, "')'")?;
+                    Expr::Call { callee: name, args }
                 } else {
-                    Ok(Stmt::Expr(self.parse_expr()?))
+                    Expr::Ident(name)
                 }
             }
             TokenKind::LParen => {
-                let expr = self.parse_expr()?;
+                let inner = self.parse_expr()?;
                 self.expect(TokenKind::RParen, "')'")?;
-                Ok(expr)
+                inner
             }
-            _ => Err(ParseError {
+            _ => return Err(ParseError {
                 line: tok.line,
                 col: tok.col,
                 message: format!("Unexpected token {:?} in expression.", tok.kind),
             }),
+        };
+        while self.peek().kind == TokenKind::LBracket {
+            self.advance();
+            let index = self.parse_expr()?;
+            self.expect(TokenKind::RBracket, "']'")?;
+            expr = Expr::Index { target: Box::new(expr), index: Box::new(index) };
         }
+        Ok(expr)
     }
 }
 
