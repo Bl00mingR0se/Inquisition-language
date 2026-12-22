@@ -145,6 +145,10 @@ pub fn check(tokens: &[Token]) -> Vec<CheckError> {
                 block_kw = Some(("if", tok.line, tok.col));
                 in_if_header = true;
             }
+            TokenKind::While => {
+                block_kw = Some(("while", tok.line, tok.col));
+                in_if_header = true;
+            }
             TokenKind::Else => block_kw = Some(("else", tok.line, tok.col)),
             TokenKind::Colon => {
                 if let Some(p) = prev {
