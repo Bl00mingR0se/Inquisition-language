@@ -1,0 +1,80 @@
+name: P-Roar URL Queue Scanner
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Raw file URL (.c, .cpp, or .S) — leave blank to test starter queue"
+        required: false
+        default: ""
+
+jobs:
+  url-queue:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Build Inquisition
+        run: cargo build --release
+
+      - name: Build P-Roar pipeline passes
+        run: |
+          INQ="$PWD/target/release/inquisition"
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_a_pp.inq /tmp/pr_a
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_b_types.inq /tmp/pr_b0
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_b_cc.inq /tmp/pr_b
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_c_opt.inq /tmp/pr_c
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_e_obj.inq /tmp/pr_obj
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_e_link.inq /tmp/pr_elink
+          "$INQ" --emit-elf bootstrap/p_roar_cxx_part_a.inq /tmp/pr_cxxa
+          "$INQ" --emit-elf bootstrap/p_roar_asm_x64.inq /tmp/pr_ax64
+          "$INQ" --emit-elf bootstrap/p_roar_asm_arm64.inq /tmp/pr_a64
+      - name: Run flat-RAM URL queue
+        env:
+          INPUT_URL: ${{ inputs.url }}
+        run: |
+          REPORT=/tmp/queue_report.txt
+          : > "$REPORT"
+          if [ -n "$INPUT_URL" ]; then
+            URLS="$INPUT_URL"
+          else
+            URLS="https://raw.githubusercontent.com/Bl00mingR0se/Inquisition-language/main/test/os/kernel.c"
+          fi
+          for U in $URLS; do
+            rm -rf /tmp/q_work && mkdir -p /tmp/q_work && cd /tmp/q_work
+            printf '=== QUEUE: %s ===\n' "$U" | tee -a "$REPORT"
+            if ! curl -fsSL "$U" -o raw.src; then
+              printf 'FETCH FAIL\n' | tee -a "$REPORT"
+              continue
+            fi
+            SZ=$(wc -c < raw.src)
+            printf 'fetched=%sB\n' "$SZ" | tee -a "$REPORT"
+            case "$U" in
+              *.cpp|*.cc|*.cxx)
+                cp raw.src in.cpp
+                /tmp/pr_cxxa && cp stage_cxx.i in.c || { printf 'FAIL cxx_a=%s\n' "$?" | tee -a "$REPORT"; continue; }
+                ;;
+              *.S|*.s)
+                cp raw.src in.s
+                /tmp/pr_ax64 && /tmp/pr_a64 && printf 'PASS asm x64=%sB arm64=%sB\n' "$(wc -c < asm_x64.bin)" "$(wc -c < asm_arm64.bin)" | tee -a "$REPORT" || printf 'FAIL asm=%s\n' "$?" | tee -a "$REPORT"
+                continue
+                ;;
+              *)
+                cp raw.src in.c
+                ;;
+            esac
+            set +e
+            /tmp/pr_a; RC=$?; if [ "$RC" -ne 0 ]; then printf 'FAIL pr_a=%s\n' "$RC" | tee -a "$REPORT"; continue; fi
+            cp stage_a.i in.c
+            /tmp/pr_b0; RC=$?; if [ "$RC" -ne 0 ]; then printf 'FAIL pr_b0=%s\n' "$RC" | tee -a "$REPORT"; continue; fi
+            /tmp/pr_b; RC=$?; if [ "$RC" -ne 0 ]; then printf 'FAIL pr_b=%s\n' "$RC" | tee -a "$REPORT"; continue; fi
+            /tmp/pr_c; RC=$?; if [ "$RC" -ne 0 ]; then printf 'FAIL pr_c=%s\n' "$RC" | tee -a "$REPORT"; continue; fi
+            /tmp/pr_obj; RC=$?; if [ "$RC" -ne 0 ]; then printf 'FAIL pr_obj=%s\n' "$RC" | tee -a "$REPORT"; continue; fi
+            /tmp/pr_elink; RC=$?; if [ "$RC" -ne 0 ]; then printf 'FAIL pr_elink=%s\n' "$RC" | tee -a "$REPORT"; continue; fi
+            set -e
+            printf 'PASS out.o=%sB linked.bin=%sB\n' "$(wc -c < out.o)" "$(wc -c < linked.bin)" | tee -a "$REPORT"
+          done
+          rm -rf /tmp/q_work
+          printf '\n=== SCOREBOARD ===\n'
+          cat "$REPORT"
