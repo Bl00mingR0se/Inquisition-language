@@ -225,6 +225,33 @@ jobs:
           set +e; /tmp/out.bin; rc=$?; set -e
           echo "C-Bridge exit=$rc"; test "$rc" -eq 42
           echo "P-Roar C-Bridge smoke test OK"
+
+      - name: Test P-Roar C pipeline V6 (all 7 passes)
+        run: |
+          INQ="$PWD/target/release/inquisition"
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_a_pp.inq /tmp/pr_a
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_b_types.inq /tmp/pr_b0
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_b_cc.inq /tmp/pr_b
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_c_opt.inq /tmp/pr_c
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_d_sym.inq /tmp/pr_d
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_e_libc.inq /tmp/pr_e
+          "$INQ" --emit-elf bootstrap/p_roar_c_part_e_obj.inq /tmp/pr_obj
+          rm -rf /tmp/pipe_work
+          mkdir -p /tmp/pipe_work
+          cd /tmp/pipe_work
+          printf 'struct S { int a; int b; };\n' > in.c
+          printf 'int main() { return 42; }\n' >> in.c
+          /tmp/pr_a && cp stage_a.i in.c && /tmp/pr_b0 && /tmp/pr_b && /tmp/pr_c && /tmp/pr_d && /tmp/pr_e && /tmp/pr_obj
+          chmod +x out_opt.bin
+          set +e
+          ./out_opt.bin
+          RC=$?
+          set -e
+          echo "Pipeline exit=$RC"
+          test "$RC" -eq 42
+          nm out_dbg.bin
+          readelf -h out.o | grep Type
+
       - name: Test P-Roar Linker, Asm (x64/ARM64), and C++ Pass A
         run: |
           INQ="$PWD/target/release/inquisition"
@@ -241,8 +268,6 @@ jobs:
           printf 'using namespace std;\nnamespace os { bool ok() { return true; } }\n' > in.cpp
           /tmp/pr_cxxa
           cat stage_cxx.i
-          printf 'int main() { return 42; }\n' > in.c
-          /tmp/pr_a && cp stage_a.i in.c && /tmp/pr_b0 && /tmp/pr_b && /tmp/pr_c && /tmp/pr_obj
+          cp /tmp/pipe_work/out.o out.o
           /tmp/pr_elink
           ls -lh asm_x64.bin asm_arm64.bin stage_cxx.i linked.bin
-
