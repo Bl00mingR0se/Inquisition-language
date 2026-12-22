@@ -20,10 +20,11 @@ impl Value {
                     format!("{}", n)
                 }
             }
-            Value::Bool(b) => if *b { "True".into() } else { "False".into() },
-            Value::None => "None".into(),
+            Value::Bool(b) => if *b { "true".into() } else { "false".into() },
+            Value::None => "none".into(),
         }
     }
+
 
     fn is_truthy(&self) -> bool {
         match self {
