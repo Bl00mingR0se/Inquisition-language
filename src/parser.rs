@@ -217,23 +217,28 @@ impl<'a> Parser<'a> {
             TokenKind::False => Ok(Expr::Bool(false)),
             TokenKind::None => Ok(Expr::None),
             TokenKind::Ident(name) => {
-                if self.peek().kind == TokenKind::LParen {
+                if self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::Eq) {
                     self.advance();
-                    let mut args = Vec::new();
-                    if self.peek().kind != TokenKind::RParen {
-                        loop {
-                            args.push(self.parse_expr()?);
-                            if self.peek().kind == TokenKind::Comma {
-                                self.advance();
-                            } else {
-                                break;
-                            }
-                        }
+                    self.advance();
+                    Ok(Stmt::Assign { name, value: self.parse_expr()? })
+                } else if self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::LBracket) {
+                    let save = self.pos;
+                    self.advance(); // ident
+                    self.advance(); // [
+                    let index = self.parse_expr()?;
+                    if self.peek().kind == TokenKind::RBracket
+                        && self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::Eq)
+                    {
+                        self.advance(); // ]
+                        self.advance(); // =
+                        let value = self.parse_expr()?;
+                        Ok(Stmt::IndexAssign { name, index, value })
+                    } else {
+                        self.pos = save;
+                        Ok(Stmt::Expr(self.parse_expr()?))
                     }
-                    self.expect(TokenKind::RParen, "')'")?;
-                    Ok(Expr::Call { callee: name, args })
                 } else {
-                    Ok(Expr::Ident(name))
+                    Ok(Stmt::Expr(self.parse_expr()?))
                 }
             }
             TokenKind::LParen => {
