@@ -1,4 +1,4 @@
-use crate::journal::{stage_verified, Journal};
+use crate::journal::{stage_verified_expected, Journal};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -10,6 +10,7 @@ pub struct Stage<'a> {
     pub args: &'a [&'a str],
     pub output_src: &'a str,
     pub output_dst: &'a str,
+    pub expected_sha256: Option<&'a str>,
     pub temp_dir: Option<&'a str>,
 }
 
@@ -39,13 +40,20 @@ pub fn run_stages(
     println!("JOURNAL manifest={} ({})", journal.manifest(), journal_path);
     for stage in stages {
         if journal.is_done(stage.name) && Path::new(stage.output_dst).exists() {
-            println!("SKIP [{}] (verified {})", stage.name, journal.digest_of(stage.name).unwrap_or(""));
+            println!(
+                "SKIP [{}] (verified {})",
+                stage.name,
+                journal.digest_of(stage.name).unwrap_or("")
+            );
             skipped += 1;
             continue;
         }
 
         if budget_secs > 0 && start.elapsed() >= budget {
-            println!("YIELD before [{}] (budget {}s reached)", stage.name, budget_secs);
+            println!(
+                "YIELD before [{}] (budget {}s reached)",
+                stage.name, budget_secs
+            );
             return Ok(RunOutcome::Yielded {
                 ran,
                 skipped,
@@ -53,7 +61,12 @@ pub fn run_stages(
             });
         }
 
-        println!("RUN  [{}]: {} {}", stage.name, stage.program, stage.args.join(" "));
+        println!(
+            "RUN  [{}]: {} {}",
+            stage.name,
+            stage.program,
+            stage.args.join(" ")
+        );
         let status = Command::new(stage.program)
             .args(stage.args)
             .status()
@@ -66,7 +79,11 @@ pub fn run_stages(
             ));
         }
 
-        let digest = stage_verified(stage.output_src, stage.output_dst)?;
+        let digest = stage_verified_expected(
+            stage.output_src,
+            stage.output_dst,
+            stage.expected_sha256,
+        )?;
         journal
             .mark_done(stage.name, &digest)
             .map_err(|e| format!("Journal update failed for '{}': {}", stage.name, e))?;

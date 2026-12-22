@@ -5,6 +5,7 @@ mod elf_x64;
 mod eval;
 mod journal;
 mod lexer;
+mod manifest;
 mod parser;
 mod runner;
 mod sha256;
@@ -39,6 +40,38 @@ fn main() {
         }
     }
 
+    if mode == "--run-manifest" {
+        if args.len() < 3 {
+            eprintln!("Inquisition — usage: inquisition --run-manifest <manifest> [budget_secs]");
+            process::exit(1);
+        }
+        let budget_override = if args.len() >= 4 {
+            match args[3].parse::<u64>() {
+                Ok(n) => Some(n),
+                Err(_) => {
+                    eprintln!("Inquisition manifest error: invalid budget_secs '{}'", args[3]);
+                    process::exit(1);
+                }
+            }
+        } else {
+            None
+        };
+        match manifest::run_manifest_file(&args[2], budget_override) {
+            Ok(runner::RunOutcome::Complete { ran, skipped }) => {
+                println!("OK: manifest complete (ran={}, skipped={})", ran, skipped);
+                process::exit(0);
+            }
+            Ok(runner::RunOutcome::Yielded { ran, skipped, next_stage }) => {
+                println!("YIELD: ran={}, skipped={}, next={}", ran, skipped, next_stage);
+                process::exit(0);
+            }
+            Err(e) => {
+                eprintln!("Inquisition manifest error: {}", e);
+                process::exit(1);
+            }
+        }
+    }
+
     if mode == "--stage" {
         if args.len() < 9 {
             eprintln!(
@@ -60,6 +93,7 @@ fn main() {
             args: &cmd_args,
             output_src: &args[6],
             output_dst: &args[7],
+            expected_sha256: None,
             temp_dir: None,
         };
         match runner::run_stages(&args[2], &args[3], budget_secs, &[stage]) {
@@ -83,7 +117,7 @@ fn main() {
     let is_emit = emit_elf || emit_arm64;
     if (is_emit && args.len() < 4) || (!is_emit && args.len() < 2) {
         eprintln!(
-            "Inquisition v0.2.0 — usage: inquisition <file.inq> | inquisition --emit-elf|--emit-arm64 <file.inq> <out> | inquisition --check-dir <dir> | inquisition --stage ..."
+            "Inquisition v0.2.0 — usage: inquisition <file.inq> | inquisition --emit-elf|--emit-arm64 <file.inq> <out> | inquisition --check-dir <dir> | inquisition --run-manifest <manifest> [budget_secs] | inquisition --stage ..."
         );
         process::exit(1);
     }
