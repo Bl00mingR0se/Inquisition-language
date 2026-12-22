@@ -47,3 +47,4 @@ jobs:
       - name: Test SHA-256 example
         run: ./target/release/inquisition examples/sha256_test.inq
         
+        
