@@ -2,6 +2,7 @@ mod ast;
 mod checker;
 mod eval;
 mod vm;
+mod sha256;
 mod lexer;
 mod parser;
 
