@@ -1,6 +1,6 @@
 use crate::ast::{BinOp, Expr, Stmt};
 use std::collections::HashMap;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
@@ -340,7 +340,93 @@ impl Evaluator {
                         }
                     }
                 }
-                Value::Num((!crc) as f64)
+                    Value::Num((!crc) as f64)
+            }
+            "write_slice" => {
+                let (path, off, data) = match (args.first(), args.get(1), args.get(2)) {
+                    (Some(Value::Str(p)), Some(Value::Num(o)), Some(Value::Bytes(b)))
+                        if *o >= 0.0 && o.fract() == 0.0 =>
+                    {
+                        (p, *o as u64, b)
+                    }
+                    _ => return Err("write_slice() expects (path, offset, bytes).".into()),
+                };
+                let mut f = OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .open(path)
+                    .map_err(|e| format!("write_slice('{}') open failed: {}.", path, e))?;
+                f.seek(SeekFrom::Start(off))
+                    .map_err(|e| format!("write_slice('{}') seek failed: {}.", path, e))?;
+                f.write_all(data)
+                    .map_err(|e| format!("write_slice('{}') write failed: {}.", path, e))?;
+                Value::None
+            }
+            "append_bytes" => {
+                let (path, data) = match (args.first(), args.get(1)) {
+                    (Some(Value::Str(p)), Some(Value::Bytes(b))) => (p, b),
+                    _ => return Err("append_bytes() expects (path, bytes).".into()),
+                };
+                let mut f = OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+                    .map_err(|e| format!("append_bytes('{}') open failed: {}.", path, e))?;
+                f.write_all(data)
+                    .map_err(|e| format!("append_bytes('{}') write failed: {}.", path, e))?;
+                Value::None
+            }
+            "copy_slice" => {
+                let (src, src_off, dst, dst_off, len) = match (
+                    args.first(),
+                    args.get(1),
+                    args.get(2),
+                    args.get(3),
+                    args.get(4),
+                ) {
+                    (
+                        Some(Value::Str(s)),
+                        Some(Value::Num(so)),
+                        Some(Value::Str(d)),
+                        Some(Value::Num(doff)),
+                        Some(Value::Num(l)),
+                    ) if *so >= 0.0
+                        && so.fract() == 0.0
+                        && *doff >= 0.0
+                        && doff.fract() == 0.0
+                        && *l >= 0.0
+                        && l.fract() == 0.0 =>
+                    {
+                        (s, *so as u64, d, *doff as u64, *l as u64)
+                    }
+                    _ => return Err("copy_slice() expects (src, src_off, dst, dst_off, len).".into()),
+                };
+                let mut inp = File::open(src)
+                    .map_err(|e| format!("copy_slice('{}') open src failed: {}.", src, e))?;
+                inp.seek(SeekFrom::Start(src_off))
+                    .map_err(|e| format!("copy_slice('{}') seek src failed: {}.", src, e))?;
+                let mut out = OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .open(dst)
+                    .map_err(|e| format!("copy_slice('{}') open dst failed: {}.", dst, e))?;
+                out.seek(SeekFrom::Start(dst_off))
+                    .map_err(|e| format!("copy_slice('{}') seek dst failed: {}.", dst, e))?;
+                let mut buf = vec![0u8; 65_536];
+                let mut left = len;
+                while left > 0 {
+                    let want = left.min(buf.len() as u64) as usize;
+                    let n = inp
+                        .read(&mut buf[..want])
+                        .map_err(|e| format!("copy_slice('{}') read failed: {}.", src, e))?;
+                    if n == 0 {
+                        break;
+                    }
+                    out.write_all(&buf[..n])
+                        .map_err(|e| format!("copy_slice('{}') write failed: {}.", dst, e))?;
+                    left -= n as u64;
+                }
+                Value::Num((len - left) as f64)
             }
             _ => return Ok(None),
         };
