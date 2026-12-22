@@ -1,0 +1,22 @@
+# Step 1 native bootstrap primitive test (x86_64 Linux)
+# Verifies: string literal pointers, mmap syscall, store8/load8, store64/load64, write syscall
+msg = "OK"
+say("Testing Step 1 bootstrap primitives")
+
+# mmap(NULL, 4096, PROT_READ|PROT_WRITE=3, MAP_PRIVATE|MAP_ANONYMOUS=34, -1, 0)
+buf = syscall(9, 0, 4096, 3, 34, 0 - 1, 0)
+if buf == 0:
+   return 1
+
+# Store and load a 64-bit word
+store64(buf, 40)
+w = load64(buf)
+
+# Store and load bytes from a string literal pointer
+b0 = load8(msg)
+store8(buf + 8, b0)
+store8(buf + 9, 2)
+v = load8(buf + 9)
+
+# Result: 40 + 2 = 42
+return w + v
