@@ -3,12 +3,15 @@ mod checker;
 mod elf_arm64;
 mod elf_x64;
 mod eval;
+mod img_emit;
 mod journal;
 mod lexer;
 mod manifest;
+mod obj_link;
 mod parser;
 mod runner;
 mod sha256;
+mod telemetry;
 mod vm;
 
 use std::env;
@@ -18,6 +21,11 @@ use std::process;
 fn main() {
     let args: Vec<String> = env::args().collect();
     let mode = args.get(1).map(|s| s.as_str()).unwrap_or("");
+
+    if mode == "--ram" {
+        telemetry::log_ram("now");
+        process::exit(0);
+    }
 
     if mode == "--check-dir" {
         if args.len() < 3 {
@@ -35,6 +43,36 @@ fn main() {
             }
             Err(e) => {
                 eprintln!("Inquisition scan error: {}", e);
+                process::exit(1);
+            }
+        }
+    }
+
+    if mode == "--link-seq" {
+        if args.len() < 5 {
+            eprintln!("Inquisition — usage: inquisition --link-seq <out> <cleanup:0|1> <chunk1> [chunk2 ...]");
+            process::exit(1);
+        }
+        let cleanup = args[3] == "1" || args[3] == "true";
+        let chunks = &args[4..];
+        match obj_link::link_sequential(chunks, &args[2], cleanup) {
+            Ok(_) => process::exit(0),
+            Err(e) => {
+                eprintln!("Inquisition link error: {}", e);
+                process::exit(1);
+            }
+        }
+    }
+
+    if mode == "--emit-img" {
+        if args.len() < 6 {
+            eprintln!("Inquisition — usage: inquisition --emit-img <flat|android-v0|android-v4|arm64-hdr> <payload> <ramdisk|none> <out>");
+            process::exit(1);
+        }
+        match img_emit::emit_image(&args[2], &args[3], Some(&args[4]), &args[5]) {
+            Ok(_) => process::exit(0),
+            Err(e) => {
+                eprintln!("Inquisition image error: {}", e);
                 process::exit(1);
             }
         }
@@ -59,10 +97,12 @@ fn main() {
         match manifest::run_manifest_file(&args[2], budget_override) {
             Ok(runner::RunOutcome::Complete { ran, skipped }) => {
                 println!("OK: manifest complete (ran={}, skipped={})", ran, skipped);
+                telemetry::log_ram("manifest-done");
                 process::exit(0);
             }
             Ok(runner::RunOutcome::Yielded { ran, skipped, next_stage }) => {
                 println!("YIELD: ran={}, skipped={}, next={}", ran, skipped, next_stage);
+                telemetry::log_ram("manifest-yield");
                 process::exit(0);
             }
             Err(e) => {
@@ -117,7 +157,8 @@ fn main() {
     let is_emit = emit_elf || emit_arm64;
     if (is_emit && args.len() < 4) || (!is_emit && args.len() < 2) {
         eprintln!(
-            "Inquisition v0.2.0 — usage: inquisition <file.inq> | inquisition --emit-elf|--emit-arm64 <file.inq> <out> | inquisition --check-dir <dir> | inquisition --run-manifest <manifest> [budget_secs] | inquisition --stage ..."
+            "Inquisition v{} — usage: inquisition <file.inq> | --emit-elf|--emit-arm64 <file.inq> <out> | --emit-img <fmt> <payload> <rd|none> <out> | --link-seq <out> <0|1> <chunks...> | --check-dir <dir> | --run-manifest <file> [budget] | --ram",
+            env!("CARGO_PKG_VERSION")
         );
         process::exit(1);
     }
@@ -140,38 +181,18 @@ fn main() {
                 match parser::parse(&tokens) {
                     Ok(stmts) => {
                         if let Some(out) = out_path {
-                            let mut lines = Vec::new();
-                            for stmt in &stmts {
-                                if let ast::Stmt::Expr(ast::Expr::Call { callee, args }) = stmt {
-                                    if matches!(callee.as_str(), "say" | "show" | "print") {
-                                        let mut parts = Vec::new();
-                                        for a in args {
-                                            if let ast::Expr::Str(s) = a {
-                                                parts.push(s.as_str());
-                                            }
-                                        }
-                                        if !parts.is_empty() {
-                                            lines.push(parts.join(" "));
-                                        }
-                                    }
-                                }
-                            }
                             let res = if emit_arm64 {
-                                elf_arm64::emit_print_binary(&lines, out)
+                                elf_arm64::emit_program(&stmts, out)
                             } else {
-                                elf_x64::emit_print_binary(&lines, out)
+                                elf_x64::emit_program(&stmts, out)
                             };
                             if let Err(err) = res {
                                 eprintln!("Inquisition ELF error: {}", err);
                                 process::exit(1);
                             }
                             let arch = if emit_arm64 { "ARM64" } else { "x86_64" };
-                            println!(
-                                "OK: emitted native {} ELF64 binary '{}' ({} line(s))",
-                                arch,
-                                out,
-                                lines.len()
-                            );
+                            println!("OK: emitted native {} ELF64 binary '{}'", arch, out);
+                            telemetry::log_ram("emit-elf");
                         } else {
                             match crate::vm::run(&stmts) {
                                 Ok(val) => {
