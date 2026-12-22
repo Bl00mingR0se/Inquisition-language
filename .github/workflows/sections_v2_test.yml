@@ -17,10 +17,14 @@ jobs:
         run: |
           mkdir -p /tmp
           INQ=./target/release/inquisition
-          $INQ --emit-elf bootstrap/p_roar_c_part_a_pp.inq /tmp/pr_a$INQ --emit-elf bootstrap/p_roar_c_part_b_types.inq /tmp/pr_b0
-          $INQ --emit-elf bootstrap/p_roar_c_part_b_cc.inq /tmp/pr_b$INQ --emit-elf bootstrap/p_roar_c_part_b_data.inq /tmp/pr_bdata
-          $INQ --emit-elf bootstrap/p_roar_c_part_c_opt.inq /tmp/pr_c$INQ --emit-elf bootstrap/p_roar_c_part_e_obj.inq /tmp/pr_obj
-          $INQ --emit-elf bootstrap/p_roar_chain_link.inq /tmp/pr_clink$INQ --emit-elf bootstrap/p_roar_chain_emit.inq /tmp/pr_cemit
+          $INQ --emit-elf bootstrap/p_roar_c_part_a_pp.inq /tmp/pr_a
+          $INQ --emit-elf bootstrap/p_roar_c_part_b_types.inq /tmp/pr_b0
+          $INQ --emit-elf bootstrap/p_roar_c_part_b_cc.inq /tmp/pr_b
+          $INQ --emit-elf bootstrap/p_roar_c_part_b_data.inq /tmp/pr_bdata
+          $INQ --emit-elf bootstrap/p_roar_c_part_c_opt.inq /tmp/pr_c
+          $INQ --emit-elf bootstrap/p_roar_c_part_e_obj.inq /tmp/pr_obj
+          $INQ --emit-elf bootstrap/p_roar_chain_link.inq /tmp/pr_clink
+          $INQ --emit-elf bootstrap/p_roar_chain_emit.inq /tmp/pr_cemit
 
       - name: Test .rodata .data .bss and chained link
         run: |
