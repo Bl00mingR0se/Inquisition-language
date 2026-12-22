@@ -1,6 +1,7 @@
 mod ast;
 mod checker;
 mod eval;
+mod vm;
 mod lexer;
 mod parser;
 
@@ -31,8 +32,7 @@ fn main() {
                 println!("OK: {} tokens, 0 errors in '{}'", tokens.len(), path);
                 match parser::parse(&tokens) {
                     Ok(stmts) => {
-                        let mut ev = crate::vm::run(&stmts);
-                        match ev.run(&stmts) {
+                        match crate::vm::run(&stmts) {
                             Ok(val) => {
                                 if val != eval::Value::None {
                                     println!("=> {}", val.display());
