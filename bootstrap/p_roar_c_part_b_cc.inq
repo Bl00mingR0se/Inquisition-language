@@ -493,7 +493,7 @@ fun c_atom(st):
       if peek(st) == 41:
          adv(st)
       else:
-         store64(st + 136, 12)
+      dump_at(st, 12)
       return 0
    if c == 45:
       adv(st)
@@ -624,7 +624,7 @@ fun c_atom(st):
          if peek(st) == 41:
             adv(st)
          else:
-            store64(st + 136, 12)
+            dump_at(st, 12)
          if match_kw(nptr, nlen, "load8"):
             emit_u8(st, 88)
             emit_u8(st, 72)
