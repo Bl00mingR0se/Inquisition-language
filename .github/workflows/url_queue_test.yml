@@ -45,7 +45,7 @@ jobs:
             rm -rf /tmp/q_work && mkdir -p /tmp/q_work && cd /tmp/q_work
             cp -r "$GITHUB_WORKSPACE/sysinc" /tmp/q_work/sysinc
             printf '=== QUEUE: %s ===\n' "$U" | tee -a "$REPORT"
-            if ! curl -fsSL "$U" -o raw.src; then
+              if ! curl -fsSL --retry 2 --retry-delay 3 "$U" -o raw.src; then
               printf 'FETCH FAIL\n' | tee -a "$REPORT"
               continue
             fi
