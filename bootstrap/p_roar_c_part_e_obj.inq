@@ -1,0 +1,164 @@
+# P-Roar C-Bridge Part E (ET_REL): Relocatable ELF64 Object Emitter
+# Flat 64 KiB mmap arena | Zero Rust | Zero LLVM | Zero libc
+# Reads 'out_opt.bin' (strips 120B exec header if present) -> emits valid 'out.o'
+# Link directly with musl/ld/gcc: gcc out.o -o final  (or ld -static out.o libc.a)
+
+fun w16(p, v):
+   store8(p, v & 255)
+   store8(p + 1, (v >> 8) & 255)
+   return 0
+
+fun w32(p, v):
+   store8(p, v & 255)
+   store8(p + 1, (v >> 8) & 255)
+   store8(p + 2, (v >> 16) & 255)
+   store8(p + 3, (v >> 24) & 255)
+   return 0
+
+fun w64(p, v):
+   w32(p, v & 4294967295)
+   w32(p + 4, (v >> 32) & 4294967295)
+   return 0
+
+fun copy_cstr(dst, src):
+   i = 0
+   cyc load8(src + i) != 0:
+      store8(dst + i, load8(src + i))
+      i = i + 1
+   store8(dst + i, 0)
+   return i + 1
+
+fun zero_mem(p, n):
+   i = 0
+   cyc i < n:
+      store8(p + i, 0)
+      i = i + 1
+   return 0
+
+arena = syscall(9, 0, 65536, 3, 34, 0 - 1, 0)
+if arena == 0:
+   return 1
+out = arena + 32768
+zero_mem(out, 32768)
+
+fd_in = syscall(257, 0 - 100, "out_opt.bin", 0, 0)
+if fd_in < 0:
+   return 2
+nread = syscall(0, fd_in, arena, 30000)
+syscall(3, fd_in)
+if nread <= 0:
+   return 3
+
+# Extract raw .text code (strip 120B ELF64 exec header + 15B entry stub when present)
+code_src = arena
+code_len = nread
+if nread >= 120 and load8(arena) == 127 and load8(arena + 1) == 69 and load8(arena + 2) == 76 and load8(arena + 3) == 70:
+   code_src = arena + 120
+   code_len = nread - 120
+   if code_len > 15 and load8(code_src) == 232:
+      code_src = code_src + 15
+      code_len = code_len - 15
+
+# Section layout inside out:
+#  0..64  : ELF64 ET_REL header
+# 64..    : .text (aligned 8)
+text_off = 64
+i = 0
+cyc i < code_len:
+   store8(out + text_off + i, load8(code_src + i))
+   i = i + 1
+pos = (text_off + code_len + 7) & (0 - 8)
+
+# .shstrtab
+shstr_off = pos
+l1 = copy_cstr(out + shstr_off + 1, ".text")
+l2 = copy_cstr(out + shstr_off + 1 + l1, ".shstrtab")
+l3 = copy_cstr(out + shstr_off + 1 + l1 + l2, ".strtab")
+l4 = copy_cstr(out + shstr_off + 1 + l1 + l2 + l3, ".symtab")
+shstr_sz = 1 + l1 + l2 + l3 + l4
+pos = (shstr_off + shstr_sz + 7) & (0 - 8)
+
+# .strtab
+str_off = pos
+s1 = copy_cstr(out + str_off + 1, "main")
+str_sz = 1 + s1
+pos = (str_off + str_sz + 7) & (0 - 8)
+
+# .symtab (2 entries * 24B = 48B: STN_UNDEF, global main -> .text + 0)
+sym_off = pos
+sym_sz = 48
+w32(out + sym_off + 24, 1)
+store8(out + sym_off + 28, 18)
+store8(out + sym_off + 29, 0)
+w16(out + sym_off + 30, 1)
+w64(out + sym_off + 32, 0)
+w64(out + sym_off + 40, code_len)
+pos = sym_off + sym_sz
+
+# 5 section headers * 64B = 320B
+sh_off = pos
+# SH[1]: .text (SHT_PROGBITS=1, SHF_ALLOC|SHF_EXECINSTR=6)
+w32(out + sh_off + 64 + 0, 1)
+w32(out + sh_off + 64 + 4, 1)
+w64(out + sh_off + 64 + 8, 6)
+w64(out + sh_off + 64 + 24, text_off)
+w64(out + sh_off + 64 + 32, code_len)
+w64(out + sh_off + 64 + 48, 16)
+
+# SH[2]: .shstrtab
+w32(out + sh_off + 128 + 0, 1 + l1)
+w32(out + sh_off + 128 + 4, 3)
+w64(out + sh_off + 128 + 24, shstr_off)
+w64(out + sh_off + 128 + 32, shstr_sz)
+w64(out + sh_off + 128 + 48, 1)
+
+# SH[3]: .strtab
+w32(out + sh_off + 192 + 0, 1 + l1 + l2)
+w32(out + sh_off + 192 + 4, 3)
+w64(out + sh_off + 192 + 24, str_off)
+w64(out + sh_off + 192 + 32, str_sz)
+w64(out + sh_off + 192 + 48, 1)
+
+# SH[4]: .symtab (sh_link=3 (.strtab), sh_info=1, entsize=24)
+w32(out + sh_off + 256 + 0, 1 + l1 + l2 + l3)
+w32(out + sh_off + 256 + 4, 2)
+w64(out + sh_off + 256 + 24, sym_off)
+w64(out + sh_off + 256 + 32, sym_sz)
+w32(out + sh_off + 256 + 40, 3)
+w32(out + sh_off + 256 + 44, 1)
+w64(out + sh_off + 256 + 48, 8)
+w64(out + sh_off + 256 + 56, 24)
+
+total = sh_off + 320
+
+# ELF64 ET_REL header (64B)
+store8(out + 0, 127)
+store8(out + 1, 69)
+store8(out + 2, 76)
+store8(out + 3, 70)
+store8(out + 4, 2)
+store8(out + 5, 1)
+store8(out + 6, 1)
+w16(out + 16, 1)
+w16(out + 18, 62)
+w32(out + 20, 1)
+w64(out + 40, sh_off)
+w16(out + 52, 64)
+w16(out + 58, 64)
+w16(out + 60, 5)
+w16(out + 62, 2)
+
+fd_out = syscall(257, 0 - 100, "out.o.part", 577, 420)
+if fd_out < 0:
+   return 4
+nw = syscall(1, fd_out, out, total)
+syscall(3, fd_out)
+if nw != total:
+   return 5
+rc = syscall(264, 0 - 100, "out.o.part", 0 - 100, "out.o")
+if rc < 0:
+   return 6
+
+syscall(11, arena, 65536)
+say("P-Roar Part E ET_REL object OK")
+return 0
