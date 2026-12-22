@@ -81,3 +81,27 @@ jobs:
           printf 'stage-ok\n' > target/stage_in/src.txt
           ./target/release/inquisition --stage target/ci.inq_state ci-manifest-1 60 demo-stage target/stage_in/item.txt target/stage_out/item.txt cp target/stage_in/src.txt target/stage_in/item.txt
           ./target/release/inquisition --stage target/ci.inq_state ci-manifest-1 60 demo-stage target/stage_in/item.txt target/stage_out/item.txt cp target/stage_in/src.txt target/stage_in/item.txt
+            
+      - name: Test multi-stage manifest runner
+        run: |
+          mkdir -p target/m_in target/m_out
+          printf 'stage-ok\n' > target/m_in/src.txt
+          cat > target/ci.manifest <<'EOF'
+          manifest = ci-multi-1
+          journal = target/ci_multi.inq_state
+          budget_secs = 60
+
+          [stage.copy]
+          cmd = cp target/m_in/src.txt target/m_in/step1.txt
+          out_src = target/m_in/step1.txt
+          out_dst = target/m_out/step1.txt
+          sha256 = fd4ae8ae399c30392b6e787674d9eddf6853d0e5d324e5dd5d5b938063f9081f
+
+          [stage.pack]
+          cmd = cp target/m_out/step1.txt target/m_in/final.img
+          out_src = target/m_in/final.img
+          out_dst = target/m_out/final.img
+          temp_dir = target/m_in
+          EOF
+          ./target/release/inquisition --run-manifest target/ci.manifest
+          ./target/release/inquisition --run-manifest target/ci.manifest
