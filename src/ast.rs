@@ -21,6 +21,11 @@ pub enum Stmt {
         name: String,
         value: Expr,
     },
+    IndexAssign {
+        name: String,
+        index: Expr,
+        value: Expr,
+    },
     Expr(Expr),
 }
 
@@ -51,6 +56,11 @@ pub enum Expr {
     Num(f64),
     Bool(bool),
     None,
+    List(Vec<Expr>),
+    Index {
+        target: Box<Expr>,
+        index: Box<Expr>,
+    },
     Call {
         callee: String,
         args: Vec<Expr>,
