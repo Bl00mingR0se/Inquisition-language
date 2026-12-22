@@ -217,7 +217,7 @@ impl Evaluator {
                 for arg in args {
                     evaluated.push(self.eval_expr(arg, locals)?);
                 }
-                if callee == "print" {
+                if callee == "say" || callee == "show" || callee == "print" {
                     let line = evaluated.iter().map(|v| v.display()).collect::<Vec<_>>().join(" ");
                     println!("{}", line);
                     return Ok(Value::None);
