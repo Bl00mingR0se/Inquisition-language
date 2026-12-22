@@ -136,16 +136,30 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Ident(name) => {
                 if self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::Eq) {
-                    self.advance();
-                    self.advance();
-                    Ok(Stmt::Assign { name, value: self.parse_expr()? })
+                    self.advance(); // ident
+                    self.advance(); // =
+                    let value = self.parse_expr()?;
+                    Ok(Stmt::Assign { name, value })
+                } else if self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::LBracket) {
+                    let saved = self.pos;
+                    self.advance(); // ident
+                    self.advance(); // [
+                    let index = self.parse_expr()?;
+                    if self.peek().kind == TokenKind::RBracket
+                        && self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::Eq)
+                    {
+                        self.advance(); // ]
+                        self.advance(); // =
+                        let value = self.parse_expr()?;
+                        Ok(Stmt::IndexAssign { name, index, value })
+                    } else {
+                        self.pos = saved;
+                        Ok(Stmt::Expr(self.parse_expr()?))
+                    }
                 } else {
                     Ok(Stmt::Expr(self.parse_expr()?))
                 }
             }
-            _ => Ok(Stmt::Expr(self.parse_expr()?)),
-        }
-    }
 
     fn parse_bin<F>(&mut self, mut next: F, ops: &[(TokenKind, BinOp)]) -> Result<Expr, ParseError>
     where
