@@ -11,20 +11,23 @@ permissions:
 
 jobs:
   build:
-    strategy:
+        strategy:
       matrix:
         include:
           - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
             asset: inquisition-linux-x86_64
           - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
             asset: inquisition-linux-aarch64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
-      - name: Build release binary
+      - name: Build static release binary
         run: |
-          cargo build --release
-          cp target/release/inquisition "${{ matrix.asset }}"
+          rustup target add "${{ matrix.target }}"
+          cargo build --release --target "${{ matrix.target }}"
+          cp "target/${{ matrix.target }}/release/inquisition" "${{ matrix.asset }}"
           chmod +x "${{ matrix.asset }}"
           sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
       - uses: actions/upload-artifact@v4
