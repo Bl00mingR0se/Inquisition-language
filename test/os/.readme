@@ -1,0 +1,22 @@
+# Tiny OS Live Test (`livetest/os`)
+
+End-to-end freestanding C-subset kernel test compiled by the **P-Roar** 7-pass pipeline (V7) and packaged by **Inquisition** (`--emit-img flat`) with **zero `gcc`**, **zero `clang`**, and **zero Python**.
+
+## Files
+- `tinyos.h` — Shared header with boot constants (`TINYOS_MAGIC`, `TINYOS_PAGES`, `TINYOS_TICKS`), `struct BootInfo`, and memory region `enum` values.
+- `kernel.c` — Multi-function kernel skeleton verifying:
+  - `pmm_check(int pages)` — page check loop using `for` and `switch`/`case`/`break`
+  - `sched_tick(int ticks)` — cooperative tick loop using `while`
+  - `ipc_checksum(...)` — boot magic, memory, and tick verification
+  - `kmain(...)` / `main()` — returns `42` when all checks pass
+
+## Build Pipeline (`.github/workflows/tiny_os_test.yml`)
+1. `inquisition` builds all 7 `bootstrap/p_roar_c_part_*.inq` passes to native x86_64 ELF64 binaries.
+2. Runs the pipeline on `kernel.c` (expanding `#include "tinyos.h"` via Part A) and executes the Linux-runnable binary, asserting `exit=42`.
+3. Emits ELF64 symbols (`nm out_dbg.bin`), DWARF v4 `.debug_line`, and relocatable `out.o` (`ET_REL`).
+4. Rebuilds with `// freestanding` to emit a headerless flat binary (`call main; ret`).
+5. Packs the freestanding kernel and `libc_mini.bin` into `/tmp/tinyos.img` using `inquisition --emit-img flat`.
+6. Compresses to `/tmp/tinyos.img.zst` with `zstd -19` and uploads it as a GitHub Actions artifact (wrapped in `.zip` by GitHub).
+
+## Scope Note
+This is an early freestanding C-subset bring-up image (flat raw kernel payload + `libc_mini.bin`), not yet a full BIOS/UEFI bootable OS disk image.
