@@ -3,6 +3,19 @@ fun adv(st):
    store64(st + 16, load64(st + 16) + 1)
    return 0
 
+fun dump_at(st, code):
+   off = load64(st + 16)
+   tot = load64(st + 8)
+   rem = tot - off
+   if rem > 64:
+      rem = 64
+   if rem < 0:
+      rem = 0
+   say("ERR_AT:")
+   syscall(1, 1, load64(st + 0) + off, rem)
+   say("")
+   store64(st + 136, code)
+   return 0
 
 fun emit_u8(st, v):
    cl = load64(st + 32)
