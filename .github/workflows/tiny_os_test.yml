@@ -1,0 +1,67 @@
+name: Tiny OS Img Zst Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-tinyos:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Build Inquisition
+        run: cargo build --release
+
+      - name: Install zstd (if missing)
+        run: |
+          if ! command -v zstd >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y zstd
+          fi
+          zstd --version
+
+      - name: Build P-Roar C pipeline (V6)
+        run: |
+          INQ=./target/release/inquisition
+          $INQ --emit-elf bootstrap/p_roar_c_part_a_pp.inq /tmp/pr_a
+          $INQ --emit-elf bootstrap/p_roar_c_part_b_types.inq /tmp/pr_b0$INQ --emit-elf bootstrap/p_roar_c_part_b_cc.inq /tmp/pr_b
+          $INQ --emit-elf bootstrap/p_roar_c_part_c_opt.inq /tmp/pr_c$INQ --emit-elf bootstrap/p_roar_c_part_d_sym.inq /tmp/pr_d
+          $INQ --emit-elf bootstrap/p_roar_c_part_e_libc.inq /tmp/pr_e$INQ --emit-elf bootstrap/p_roar_c_part_e_obj.inq /tmp/pr_obj
+      - name: Compile Tiny OS kernel and emit tinyos.img
+        run: |
+          cat << 'EOF' > /tmp/tinyos.c
+          int main() {
+              int ok = 42;
+              return ok;
+          }
+          EOF
+          /tmp/pr_a /tmp/tinyos.c /tmp/tinyos.pp.c
+          /tmp/pr_b0 /tmp/tinyos.pp.c /tmp/layout.tmp
+          /tmp/pr_b /tmp/tinyos.pp.c /tmp/tinyos.bin
+          /tmp/pr_c /tmp/tinyos.bin /tmp/tinyos_opt.bin
+          /tmp/pr_d /tmp/tinyos_opt.bin /tmp/tinyos_dbg.bin
+          /tmp/pr_e /tmp/libc_mini.bin
+          /tmp/pr_obj /tmp/tinyos_opt.bin /tmp/tinyos.o
+          chmod +x /tmp/tinyos_opt.bin
+          set +e
+          /tmp/tinyos_opt.bin
+          RC=$?
+          set -e
+          echo "tinyos kernel exit=$RC"
+          test "$RC" -eq 42
+          ./target/release/inquisition --emit-img flat /tmp/tinyos_opt.bin none /tmp/tinyos.img
+          ls -lh /tmp/tinyos.img
+          sha256sum /tmp/tinyos.img
+
+      - name: Compress tinyos.img with zstd
+        run: |
+          zstd -19 -T0 -f /tmp/tinyos.img -o /tmp/tinyos.img.zst
+          ls -lh /tmp/tinyos.img.zst
+          sha256sum /tmp/tinyos.img.zst
+
+      - name: Upload tinyos.img.zst artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tinyos-img-zst
+          path: /tmp/tinyos.img.zst
+          retention-days: 14
