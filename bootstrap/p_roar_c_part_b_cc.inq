@@ -587,7 +587,7 @@ fun c_atom(st):
       emit_u32(st, disp)
       emit_u8(st, 80)
       return 0
-      if c == 42:
+   if c == 42:
       adv(st)
       c_atom(st)
       skip_ws(st)
