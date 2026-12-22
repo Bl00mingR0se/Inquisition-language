@@ -129,3 +129,20 @@ jobs:
           EOF
           ./target/release/inquisition --run-manifest target/ci.manifest
           ./target/release/inquisition --run-manifest target/ci.manifest
+      - name: Test Slices 1-6 native codegen, RAM logger, linker, and image emitter
+        run: |
+          ./target/release/inquisition --emit-elf examples/slice6_test.inq ./inq_slice6_x64
+          set +e
+          ./inq_slice6_x64
+          CODE=$?
+          set -e
+          echo "Slice 6 native x86_64 exit code: $CODE"
+          test "$CODE" -eq 42
+
+          mkdir -p target/s6
+          printf 'chunkA' > target/s6/a.inqo
+          printf 'chunkB' > target/s6/b.inqo
+          ./target/release/inquisition --link-seq target/s6/linked.bin 1 target/s6/a.inqo target/s6/b.inqo
+          ./target/release/inquisition --emit-img android-v4 target/s6/linked.bin none target/s6/test_v4.img
+          ./target/release/inquisition --emit-img arm64-hdr target/s6/linked.bin none target/s6/Image
+          ./target/release/inquisition --ram
