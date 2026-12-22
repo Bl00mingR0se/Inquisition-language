@@ -492,7 +492,7 @@ fun c_atom(st):
       skip_ws(st)
       if peek(st) == 41:
          adv(st)
-      else:
+   else:
    dump_at(st, 12)
       return 0
    if c == 45:
