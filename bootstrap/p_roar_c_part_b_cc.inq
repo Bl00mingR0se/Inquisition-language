@@ -587,9 +587,20 @@ fun c_atom(st):
       emit_u32(st, disp)
       emit_u8(st, 80)
       return 0
-   if c == 42:
+      if c == 42:
       adv(st)
       c_atom(st)
+      skip_ws(st)
+      if peek(st) == 61 and peek_at(st, 1) != 61:
+         adv(st)
+         c_cmp(st)
+         emit_u8(st, 88)
+         emit_u8(st, 89)
+         emit_u8(st, 72)
+         emit_u8(st, 137)
+         emit_u8(st, 1)
+         emit_u8(st, 80)
+         return 0
       emit_u8(st, 88)
       emit_u8(st, 72)
       emit_u8(st, 139)
@@ -742,7 +753,20 @@ fun c_atom(st):
          emit_u32(st, 0 - (slot * 8) + foff)
          emit_u8(st, 80)
          return 0
-      emit_load_slot(st, slot)
+            emit_load_slot(st, slot)
+      if peek(st) == 43 and peek_at(st, 1) == 43:
+         store64(st + 16, load64(st + 16) + 2)
+         emit_load_slot(st, slot)
+         emit_push_imm(st, 1)
+         emit_bin_alu(st, 43)
+         emit_store_slot(st, slot)
+      else:
+         if peek(st) == 45 and peek_at(st, 1) == 45:
+            store64(st + 16, load64(st + 16) + 2)
+            emit_load_slot(st, slot)
+            emit_push_imm(st, 1)
+            emit_bin_alu(st, 45)
+            emit_store_slot(st, slot)
       return 0
    store64(st + 136, 14)
    return 0
