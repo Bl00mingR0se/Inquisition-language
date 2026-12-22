@@ -1,0 +1,2 @@
+say("Hello from native Inquisition ARM64 ELF64!")
+say("64-bit Android target — zero clang.")
