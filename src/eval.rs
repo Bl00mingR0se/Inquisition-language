@@ -75,6 +75,7 @@ pub struct Evaluator {
     globals: HashMap<String, Value>,
 }
 
+#[allow(dead_code)]
 impl Evaluator {
     pub fn new() -> Self {
         Self {
@@ -203,7 +204,7 @@ impl Evaluator {
             Stmt::Expr(e) => Ok(Flow::Next(self.eval_expr(e, locals.as_deref())?)),
         }
     }
-    fn eval_binop(op: BinOp, lv: Value, rv: Value) -> Result<Value, String> {
+        pub(crate) fn eval_binop(op: BinOp, lv: Value, rv: Value) -> Result<Value, String> {
         match op {
             BinOp::Eq => Ok(Value::Bool(lv == rv)),
             BinOp::NotEq => Ok(Value::Bool(lv != rv)),
@@ -240,7 +241,7 @@ impl Evaluator {
         }
     }
 
-    fn eval_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, String> {
+        pub(crate) fn eval_builtin(name: &str, args: &[Value]) -> Result<Option<Value>, String> {
         let out = match name {
             "len" => {
                 let n = match args.first() {
