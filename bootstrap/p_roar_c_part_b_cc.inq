@@ -493,7 +493,7 @@ fun c_atom(st):
       if peek(st) == 41:
          adv(st)
    else:
-   dump_at(st, 12)
+      dump_at(st, 12)
       return 0
    if c == 45:
       adv(st)
