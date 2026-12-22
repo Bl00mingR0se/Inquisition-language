@@ -488,12 +488,30 @@ fun c_atom(st):
    c = peek(st)
    if c == 40:
       adv(st)
+      skip_ws(st)
+      sv = load64(st + 16)
+      cyc is_alnum(peek(st)):
+         adv(st)
+      clen = load64(st + 16) - sv
+      cptr = load64(st + 0) + sv
+      if is_c_type(cptr, clen) or match_kw(cptr, clen, "struct") or match_kw(cptr, clen, "union") or match_kw(cptr, clen, "enum"):
+         cd = 1
+         cyc cd > 0 and peek(st) != 0:
+            if peek(st) == 40:
+               cd = cd + 1
+            else:
+               if peek(st) == 41:
+                  cd = cd - 1
+            adv(st)
+         c_atom(st)
+         return 0
+      store64(st + 16, sv)
       c_cmp(st)
       skip_ws(st)
       if peek(st) == 41:
          adv(st)
-   else:
-      dump_at(st, 12)
+      else:
+         dump_at(st, 12)
       return 0
    if c == 45:
       adv(st)
