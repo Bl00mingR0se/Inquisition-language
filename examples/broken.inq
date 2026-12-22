@@ -13,3 +13,5 @@ say(hex(read_u32_le(got, 0)))
 say(hex(crc32(got)))
    else
       return "done"
+cyc a = 1
+say("oops")::
