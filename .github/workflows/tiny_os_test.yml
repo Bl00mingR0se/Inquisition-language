@@ -41,7 +41,9 @@ jobs:
           cd /tmp/tinyos_work
           printf '#define BOOT_MAGIC 40\n' > in.c
           printf '#define BOOT_OK 2\n' >> in.c
-          printf 'typedef struct BootInfo { int magic; int pages; } BootInfo;\n' >> in.c
+          printf 'int checksum(int base, int count) { int s = base; for (int i = 0; i < count; i++) { switch (i) { case 0: s = s + 1; break; case 1: s = s + 1; break; default: break; } } return s; }\n' >> in.c
+          printf 'int kmain(int magic, int pages) { return checksum(magic, pages); }\n' >> in.c
+          printf 'int main() { return kmain(BOOT_MAGIC, BOOT_OK); }\n' >> in.c
           printf 'int checksum(int base, int count) { int s = base; for (int i = 0; i < count; i++) { switch (i) { case 0: s = s + 1; break; case 1: s = s + 1; break; default: break; } } return s; }\n' >> in.c
           printf 'int kmain(int magic, int pages) { return checksum(magic, pages); }\n' >> in.c
           printf 'int main() { return kmain(BOOT_MAGIC, BOOT_OK); }\n' >> in.c
