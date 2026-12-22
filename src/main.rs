@@ -4,6 +4,7 @@ mod eval;
 mod vm;
 mod sha256;
 mod elf_x64;
+mod elf_arm64;
 mod lexer;
 mod parser;
 
@@ -13,14 +14,17 @@ use std::process;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-        let emit_elf = args.get(1).map(|s| s.as_str()) == Some("--emit-elf");
-    if (emit_elf && args.len() < 4) || (!emit_elf && args.len() < 2) {
-        eprintln!("Inquisition v0.2.0 — usage: inquisition <file.inq> | inquisition --emit-elf <file.inq> <out>");
+            let mode = args.get(1).map(|s| s.as_str()).unwrap_or("");
+    let emit_elf = mode == "--emit-elf";
+    let emit_arm64 = mode == "--emit-arm64";
+    let is_emit = emit_elf || emit_arm64;
+    if (is_emit && args.len() < 4) || (!is_emit && args.len() < 2) {
+        eprintln!("Inquisition v0.2.0 — usage: inquisition <file.inq> | inquisition --emit-elf|--emit-arm64 <file.inq> <out>");
         process::exit(1);
     }
 
-    let path = if emit_elf { &args[2] } else { &args[1] };
-    let out_path = if emit_elf { Some(args[3].as_str()) } else { None };
+    let path = if is_emit { &args[2] } else { &args[1] };
+    let out_path = if is_emit { Some(args[3].as_str()) } else { None };
     let source = match fs::read_to_string(path) {
         Ok(content) => content,
         Err(err) => {
@@ -53,11 +57,18 @@ fn main() {
                                     }
                                 }
                             }
-                            if let Err(err) = elf_x64::emit_print_binary(&lines, out) {
+                            let res = if emit_arm64 {
+                                elf_arm64::emit_print_binary(&lines, out)
+                            } else {
+                                elf_x64::emit_print_binary(&lines, out)
+                            };
+                            if let Err(err) = res {
                                 eprintln!("Inquisition ELF error: {}", err);
                                 process::exit(1);
                             }
-                            println!("OK: emitted native x86_64 ELF64 binary '{}' ({} line(s))", out, lines.len());
+                            let arch = if emit_arm64 { "ARM64" } else { "x86_64" };
+                            println!("OK: emitted native {} ELF64 binary '{}' ({} line(s))", arch, out, lines.len());
+
                         } else {
                             match crate::vm::run(&stmts) {
                                 Ok(val) => {
