@@ -32,14 +32,10 @@ jobs:
           $INQ --emit-elf bootstrap/p_roar_c_part_d_sym.inq /tmp/pr_d
           $INQ --emit-elf bootstrap/p_roar_c_part_e_libc.inq /tmp/pr_e
           $INQ --emit-elf bootstrap/p_roar_c_part_e_obj.inq /tmp/pr_obj
+          
       - name: Compile Tiny OS kernel and emit tinyos.img
         run: |
-          cat << 'EOF' > /tmp/tinyos.c
-          int main() {
-              int ok = 42;
-              return ok;
-          }
-          EOF
+          printf 'int main() { int ok = 42; return ok; }\n' > /tmp/tinyos.c
           /tmp/pr_a /tmp/tinyos.c /tmp/tinyos.pp.c
           /tmp/pr_b0 /tmp/tinyos.pp.c /tmp/layout.tmp
           /tmp/pr_b /tmp/tinyos.pp.c /tmp/tinyos.bin
