@@ -4,5 +4,12 @@ fun broken(a b):
       x = [1, 2, 3
       y = {"name": "Rose";
       z = foo(1,, 2)
+      buf = u32_le(0x12345678)
+write_bytes("test.bin", buf)
+say(exists("test.bin"))
+say(file_size("test.bin"))
+got = read_slice("test.bin", 0, 4)
+say(hex(read_u32_le(got, 0)))
+say(hex(crc32(got)))
    else
       return "done"
