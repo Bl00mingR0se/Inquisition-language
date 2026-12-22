@@ -216,6 +216,7 @@ pub fn check(tokens: &[Token]) -> Vec<CheckError> {
 
     errors
 }
+
 const MAX_ERRORS_PER_FILE: usize = 50;
 
 pub fn check_dir(root: &str) -> Result<(usize, usize), String> {
@@ -236,9 +237,23 @@ pub fn check_dir(root: &str) -> Result<(usize, usize), String> {
                     eprintln!("  Hint: {}", e.hint);
                 }
                 if errs.len() > MAX_ERRORS_PER_FILE {
-                    eprintln!("  ...and {} more error(s) in '{}'.", errs.len() - MAX_ERRORS_PER_FILE, path_str);
+                    eprintln!(
+                        "  ...and {} more error(s) in '{}'.",
+                        errs.len() - MAX_ERRORS_PER_FILE,
+                        path_str
+                    );
                 }
-                total_errors += errs.len();
+                if errs.is_empty() {
+                    if let Err(e) = crate::parser::parse(&tokens) {
+                        eprintln!(
+                            "Inquisition parse halt! {}:{}:{} — {}",
+                            path_str, e.line, e.col, e.message
+                        );
+                        total_errors += 1;
+                    }
+                } else {
+                    total_errors += errs.len();
+                }
             }
             Err(e) => {
                 eprintln!("Inquisition halt! {}:{}:{} — {}", path_str, e.line, e.col, e.message);
@@ -249,7 +264,11 @@ pub fn check_dir(root: &str) -> Result<(usize, usize), String> {
     }
     Ok((files.len(), total_errors))
 }
-fn collect_inq_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
+
+fn collect_inq_files(
+    dir: &std::path::Path,
+    out: &mut Vec<std::path::PathBuf>,
+) -> Result<(), String> {
     let entries = std::fs::read_dir(dir)
         .map_err(|e| format!("Could not scan '{}': {}", dir.display(), e))?;
     for entry in entries {
@@ -266,4 +285,3 @@ fn collect_inq_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -
     }
     Ok(())
 }
-
