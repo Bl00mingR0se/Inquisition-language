@@ -1,5 +1,5 @@
 # P-Roar Self-Hosting Compiler (x86_64 Linux ELF64)
-# Flat 256 KiB mmap arena | Zero AST | Zero heap | Zero Rust at runtime
+# Flat 192 KiB mmap arena | Zero AST | Zero heap | Zero Rust at runtime
 # Compiles 'in.inq' -> atomic 'out.bin.part' -> 'out.bin' (0755)
 #
 # Supported language (closed self-hosting subset):
@@ -14,7 +14,7 @@
 #     fn(args), load8/store8/load64/store64, syscall(num, a1..a6),
 #     not, or, and, == != < > <= >=, | ^ &, << >>, + -, * / %
 #
-# Arena layout (262144 bytes):
+# Arena layout (196608 bytes):
 #        0 ..  65536 : src buffer (64 KiB)
 #    65536 .. 131072 : code buffer (64 KiB)
 #   131072 .. 163840 : data buffer (32 KiB)
@@ -407,7 +407,7 @@ fun emit_str_ptr(st, add_nl):
    dp = load64(st + 40)
    doff = load64(st + 48)
    dl = doff
-   cyc peek(st) != 34 and peek(st) != 0 and dl < 32760:
+   cyc peek(st) != 34 and peek(st) != 0 and dl < 16380:
       store8(dp + dl, peek(st))
       dl = dl + 1
       store64(st + 16, load64(st + 16) + 1)
@@ -1064,7 +1064,10 @@ fun patch_all(st):
       patch_rel32(st, load64(ent + 24), target)
       i = i + 1
    code_len = load64(st + 32)
+   fs_mode = load64(st + 144)
    data_vaddr = 4194304 + 120 + code_len
+   if fs_mode == 1:
+      data_vaddr = code_len
    cp = load64(st + 24)
    sc = load64(st + 112)
    sbase = load64(st + 104)
@@ -1082,38 +1085,39 @@ fun patch_all(st):
    return 0
 
 # --- Main: single flat 256 KiB mmap arena ---
-arena = syscall(9, 0, 262144, 3, 34, 0 - 1, 0)
+arena = syscall(9, 0, 196608, 3, 34, 0 - 1, 0)
 if arena == 0:
    return 1
 
-st = arena + 225536
+st = arena + 192768
 store64(st + 0, arena)
 store64(st + 8, 0)
 store64(st + 16, 0)
-store64(st + 24, arena + 65536)
+store64(st + 24, arena + 49152)
 store64(st + 32, 0)
-store64(st + 40, arena + 131072)
+store64(st + 40, arena + 114688)
 store64(st + 48, 0)
-store64(st + 56, arena + 163840)
+store64(st + 56, arena + 131072)
 store64(st + 64, 0)
-store64(st + 72, arena + 167936)
+store64(st + 72, arena + 135168)
 store64(st + 80, 0)
-store64(st + 88, arena + 176128)
+store64(st + 88, arena + 143360)
 store64(st + 96, 0)
-store64(st + 104, arena + 208896)
+store64(st + 104, arena + 176128)
 store64(st + 112, 0)
-store64(st + 120, arena + 225280)
+store64(st + 120, arena + 192512)
 store64(st + 128, 0)
 store64(st + 136, 0)
+store64(st + 144, 0)
 
-# Open and read 'in.inq' (max 65535 bytes)
+# Open and read 'in.inq' (max 49151 bytes)
 fd_in = syscall(257, 0 - 100, "in.inq", 0, 0)
 if fd_in < 0:
    return 2
 nread = 0
 done = 0
-cyc done == 0 and nread < 65535:
-   nr = syscall(0, fd_in, arena + nread, 65535 - nread)
+cyc done == 0 and nread < 49151:
+   nr = syscall(0, fd_in, arena + nread, 49151 - nread)
    if nr <= 0:
       done = 1
    else:
@@ -1122,14 +1126,24 @@ syscall(3, fd_in)
 store8(arena + nread, 0)
 store64(st + 8, nread)
 
+# Detect '# freestanding' on line 1 (emits raw flat binary, no ELF64 header/SYS_exit)
+if nread >= 14 and match_kw(arena, 14, "# freestanding"):
+   store64(st + 144, 1)
+
 # Pass 1: emit top-level code (recording fun definitions)
 emit_prologue(st)
 compile_block(st, 0)
 if load64(st + 136) != 0:
    return load64(st + 136)
-emit_u8(st, 49)
-emit_u8(st, 255)
-emit_exit_rdi(st)
+if load64(st + 144) == 1:
+   emit_u8(st, 72)
+   emit_u8(st, 49)
+   emit_u8(st, 192)
+   emit_fn_ret_rax(st)
+else:
+   emit_u8(st, 49)
+   emit_u8(st, 255)
+   emit_exit_rdi(st)
 
 # Pass 2: emit all recorded function bodies
 fc = load64(st + 80)
@@ -1145,16 +1159,23 @@ patch_all(st)
 if load64(st + 136) != 0:
    return load64(st + 136)
 
-# Build ELF64 header and write atomically: out.bin.part -> renameat -> out.bin
+# Build ELF64 header (or raw flat binary if freestanding) and commit atomically
 code_len = load64(st + 32)
 data_len = load64(st + 48)
-total_size = 120 + code_len + data_len
-build_elf64_hdr(st, total_size)
+fs_mode = load64(st + 144)
+hdr_len = 120
+if fs_mode == 1:
+   hdr_len = 0
+total_size = hdr_len + code_len + data_len
+if fs_mode == 0:
+   build_elf64_hdr(st, total_size)
 
 fd_out = syscall(257, 0 - 100, "out.bin.part", 577, 493)
 if fd_out < 0:
    return 4
-w1 = syscall(1, fd_out, load64(st + 120), 120)
+w1 = 0
+if hdr_len > 0:
+   w1 = syscall(1, fd_out, load64(st + 120), hdr_len)
 w2 = syscall(1, fd_out, load64(st + 24), code_len)
 w3 = 0
 if data_len > 0:
@@ -1166,5 +1187,6 @@ rc = syscall(264, 0 - 100, "out.bin.part", 0 - 100, "out.bin")
 if rc < 0:
    return 6
 
+syscall(11, arena, 196608)
 say("P-Roar self-hosted compile OK")
 return 0
