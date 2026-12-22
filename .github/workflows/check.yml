@@ -150,18 +150,63 @@ jobs:
           ./target/release/inquisition --emit-arm64 examples/step1_x64_test.inq /tmp/step1_arm64
           test -s /tmp/step1_arm64
           
-      - name: Test Step 3 P-Roar full self-hosting bootstrap
+      - name: Test P-Roar self-host, all 4 bridges, and benchmark
         run: |
-          # Stage 0 (Rust seed) compiles bootstrap/p_roar.inq -> stage1
+          # 1. Self-hosting verification (stage2 == stage3)
           ./target/release/inquisition --emit-elf bootstrap/p_roar.inq /tmp/p_roar_stage1
           cp bootstrap/p_roar.inq /tmp/in.inq
-          # Stage 1 (ZERO Rust!) compiles itself -> stage2
           (cd /tmp && ./p_roar_stage1 && mv out.bin p_roar_stage2)
-          # Stage 2 (self-compiled!) compiles itself -> stage3
           (cd /tmp && ./p_roar_stage2 && mv out.bin p_roar_stage3)
-          # Prove bit-for-bit identical self-hosting!
           sha256sum /tmp/p_roar_stage2 /tmp/p_roar_stage3
           cmp /tmp/p_roar_stage2 /tmp/p_roar_stage3
-          echo "SELF-HOSTING VERIFIED: stage2 == stage3!"
 
-          
+          # 2. Freestanding flat-binary output (no ELF header)
+          printf '# freestanding\na = 20\nreturn a + 22\n' > /tmp/in.inq
+          (cd /tmp && ./p_roar_stage2 && mv out.bin fs.bin)
+          test -s /tmp/fs.bin
+          head -c 4 /tmp/fs.bin | cmp - <(printf '\177ELF') && exit 1 || true
+
+          # 3. Compile ARM64 twin
+          ./target/release/inquisition --emit-arm64 bootstrap/p_roar_arm64.inq /tmp/p_roar_arm64
+          test -s /tmp/p_roar_arm64
+
+          # 4. Streaming cross-file linker (64 KiB arena)
+          ./target/release/inquisition --emit-elf bootstrap/p_roar_link.inq /tmp/p_roar_link
+          printf 'ABCD' > /tmp/c1.bin
+          printf 'EFGH' > /tmp/c2.bin
+          printf 'chunk c1.bin\nchunk c2.bin\nsym target 4\n' > /tmp/link.cfg
+          (cd /tmp && ./p_roar_link)
+          test "$(wc -c < /tmp/linked.bin)" -eq 8
+
+          # 5. C-subset frontend compiling real C -> exit 42
+          ./target/release/inquisition --emit-elf bootstrap/p_roar_c.inq /tmp/p_roar_c
+          cat << 'EOF' > /tmp/in.c
+          int main() {
+              int a = 10;
+              int b = (a + 4) * 3;
+              if (b == 42) {
+                  return b;
+              }
+              return 1;
+          }
+          EOF
+
+          echo "=== Benchmark: P-Roar (C-subset, 128 KiB arena) ==="
+          /usr/bin/time -f "wall=%es peak_ram=%MKB" sh -c 'cd /tmp && ./p_roar_c && mv out.bin c_proar'
+          echo "size=$(wc -c < /tmp/c_proar) bytes"
+          set +e; /tmp/c_proar; rc=$?; set -e
+          echo "exit=$rc"; test "$rc" -eq 42
+
+          echo "=== Benchmark: gcc (-O2) ==="
+          /usr/bin/time -f "wall=%es peak_ram=%MKB" gcc -O2 /tmp/in.c -o /tmp/c_gcc
+          echo "size=$(wc -c < /tmp/c_gcc) bytes"
+          set +e; /tmp/c_gcc; rc=$?; set -e
+          echo "exit=$rc"; test "$rc" -eq 42
+
+          if command -v clang >/dev/null 2>&1; then
+            echo "=== Benchmark: clang (-O2) ==="
+            /usr/bin/time -f "wall=%es peak_ram=%MKB" clang -O2 /tmp/in.c -o /tmp/c_clang
+            echo "size=$(wc -c < /tmp/c_clang) bytes"
+            set +e; /tmp/c_clang; rc=$?; set -e
+            echo "exit=$rc"; test "$rc" -eq 42
+          fi
