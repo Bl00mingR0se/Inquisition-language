@@ -1,0 +1,46 @@
+name: 'Inquisition Manifest Runner'
+description: 'Run a checkpointed, SHA-256-verified Inquisition build manifest.'
+
+inputs:
+  manifest:
+    description: 'Path to the manifest file'
+    required: true
+  version:
+    description: 'Release tag to download (e.g. v0.2.0 or latest)'
+    required: false
+    default: 'latest'
+  budget_secs:
+    description: 'Optional wall-clock budget override in seconds'
+    required: false
+    default: ''
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Download and run Inquisition
+      shell: bash
+      run: |
+        set -euo pipefail
+        ARCH="$(uname -m)"
+        case "$ARCH" in
+          x86_64)  ASSET="inquisition-linux-x86_64" ;;
+          aarch64) ASSET="inquisition-linux-aarch64" ;;
+          arm64)   ASSET="inquisition-linux-aarch64" ;;
+          *) echo "Unsupported arch: $ARCH" >&2; exit 1 ;;
+        esac
+
+        if [ "${{ inputs.version }}" = "latest" ]; then
+          URL="https://github.com/Bl00mingR0se/Inquisition-language/releases/latest/download/${ASSET}"
+        else
+          URL="https://github.com/Bl00mingR0se/Inquisition-language/releases/download/${{ inputs.version }}/${ASSET}"
+        fi
+
+        BIN="${RUNNER_TEMP}/inquisition"
+        curl -fsSL "$URL" -o "$BIN"
+        chmod +x "$BIN"
+
+        if [ -n "${{ inputs.budget_secs }}" ]; then
+          "$BIN" --run-manifest "${{ inputs.manifest }}" "${{ inputs.budget_secs }}"
+        else
+          "$BIN" --run-manifest "${{ inputs.manifest }}"
+        fi
