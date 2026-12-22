@@ -241,7 +241,8 @@ jobs:
           printf 'using namespace std;\nnamespace os { bool ok() { return true; } }\n' > in.cpp
           /tmp/pr_cxxa
           cat stage_cxx.i
-          cp /tmp/out.o out.o
+          printf 'int main() { return 42; }\n' > in.c
+          /tmp/pr_a && cp stage_a.i in.c && /tmp/pr_b0 && /tmp/pr_b && /tmp/pr_c && /tmp/pr_obj
           /tmp/pr_elink
           ls -lh asm_x64.bin asm_arm64.bin stage_cxx.i linked.bin
 
