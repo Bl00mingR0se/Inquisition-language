@@ -57,15 +57,15 @@ jobs:
           set -e
           echo "tinyos kernel exit=$RC"
           test "$RC" -eq 42
-          printf '// freestanding\n' > in.c
-          cat stage_a.i >> in.c
-          /tmp/pr_b
-          /tmp/pr_c
           /tmp/pr_d
           /tmp/pr_obj
           nm out_dbg.bin
           readelf -h out.o | grep Type
-          "$INQ" --emit-img flat out_dbg.bin libc_mini.bin /tmp/tinyos.img
+          printf '// freestanding\n' > in.c
+          cat stage_a.i >> in.c
+          /tmp/pr_b
+          /tmp/pr_c
+          "$INQ" --emit-img flat out_opt.bin libc_mini.bin /tmp/tinyos.img
           ls -lh /tmp/tinyos.img
           sha256sum /tmp/tinyos.img
 
