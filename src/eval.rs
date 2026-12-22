@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::process::Command;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -516,6 +517,87 @@ impl Evaluator {
                 Some(Value::Map(m)) => Value::List(m.keys().map(|k| Value::Str(k.clone())).collect()),
                 _ => return Err("dict_keys() expects a dict.".into()),
             },
+            "list_dir" => {
+                let path = match args.first() {
+                    Some(Value::Str(p)) => p,
+                    _ => return Err("list_dir() expects a path string.".into()),
+                };
+                let mut entries = Vec::new();
+                for entry in fs::read_dir(path)
+                    .map_err(|e| format!("list_dir('{}') failed: {}.", path, e))?
+                {
+                    let entry = entry
+                        .map_err(|e| format!("list_dir('{}') entry failed: {}.", path, e))?;
+                    entries.push(entry.file_name().to_string_lossy().into_owned());
+                }
+                entries.sort();
+                Value::List(entries.into_iter().map(Value::Str).collect())
+            }
+            "mkdir" => {
+                let path = match args.first() {
+                    Some(Value::Str(p)) => p,
+                    _ => return Err("mkdir() expects a path string.".into()),
+                };
+                fs::create_dir_all(path)
+                    .map_err(|e| format!("mkdir('{}') failed: {}.", path, e))?;
+                Value::None
+            }
+            "remove" => {
+                let path = match args.first() {
+                    Some(Value::Str(p)) => p,
+                    _ => return Err("remove() expects a path string.".into()),
+                };
+                let p = Path::new(path);
+                if p.is_dir() {
+                    fs::remove_dir_all(p)
+                        .map_err(|e| format!("remove('{}') failed: {}.", path, e))?;
+                } else if p.exists() {
+                    fs::remove_file(p)
+                        .map_err(|e| format!("remove('{}') failed: {}.", path, e))?;
+                }
+                Value::None
+            }
+            "rename" => {
+                let (from, to) = match (args.first(), args.get(1)) {
+                    (Some(Value::Str(f)), Some(Value::Str(t))) => (f, t),
+                    _ => return Err("rename() expects (from_path, to_path).".into()),
+                };
+                fs::rename(from, to)
+                    .map_err(|e| format!("rename('{}', '{}') failed: {}.", from, to, e))?;
+                Value::None
+            }
+            "env" => {
+                let key = match args.first() {
+                    Some(Value::Str(k)) => k,
+                    _ => return Err("env() expects a variable name string.".into()),
+                };
+                match std::env::var(key) {
+                    Ok(v) => Value::Str(v),
+                    Err(_) => args.get(1).cloned().unwrap_or(Value::None),
+                }
+            }
+            "exec" => {
+                let prog = match args.first() {
+                    Some(Value::Str(p)) => p,
+                    _ => return Err("exec() expects (program, args_list).".into()),
+                };
+                let mut cmd = Command::new(prog);
+                if let Some(Value::List(list)) = args.get(1) {
+                    for item in list {
+                        match item {
+                            Value::Str(s) => {
+                                cmd.arg(s);
+                            }
+                            _ => return Err("exec() args_list must contain only strings.".into()),
+                        }
+                    }
+                }
+                let status = cmd
+                    .status()
+                    .map_err(|e| format!("exec('{}') failed: {}.", prog, e))?;
+                Value::Num(status.code().unwrap_or(-1) as f64)
+            }
+            
             _ => return Ok(None),
         };
         Ok(Some(out))
