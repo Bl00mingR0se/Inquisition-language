@@ -39,6 +39,9 @@ jobs:
           /tmp/pr_b
           /tmp/pr_c
           /tmp/pr_obj
+          echo "=== main out.o ==="
+          readelf -S -s -r out.o
+          
           /tmp/pr_clink
           rm -f in.c stage_a.i out_opt.bin out.o
 
@@ -64,5 +67,7 @@ jobs:
           RC=$?
           set -e
           echo "chain_linked exit=$RC"
+          echo "=== disasm ==="
+          objdump -d chain_linked.bin || true
           ls -lh chain_state.bin chain_text.bin chain_syms.bin chain_rels.bin chain_linked.bin
           test "$RC" -eq 42
