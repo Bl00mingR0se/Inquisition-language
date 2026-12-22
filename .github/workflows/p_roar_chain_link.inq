@@ -1,0 +1,68 @@
+name: P-Roar Chain-Link V2 Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  chain-link-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Build Inquisition
+        run: cargo build --release
+
+      - name: Build P-Roar passes and chain linker V2
+        run: |
+          mkdir -p /tmp
+          INQ=./target/release/inquisition
+          $INQ --emit-elf bootstrap/p_roar_c_part_a_pp.inq /tmp/pr_a
+          $INQ --emit-elf bootstrap/p_roar_c_part_b_types.inq /tmp/pr_b0
+          $INQ --emit-elf bootstrap/p_roar_c_part_b_cc.inq /tmp/pr_b
+          $INQ --emit-elf bootstrap/p_roar_c_part_c_opt.inq /tmp/pr_c
+          $INQ --emit-elf bootstrap/p_roar_c_part_e_obj.inq /tmp/pr_obj
+          $INQ --emit-elf bootstrap/p_roar_chain_link.inq /tmp/pr_clink
+          $INQ --emit-elf bootstrap/p_roar_chain_emit.inq /tmp/pr_cemit
+
+      - name: Compile and chain 2-file C test with crash rollback
+        run: |
+          rm -rf /tmp/cl_work
+          mkdir -p /tmp/cl_work
+          cd /tmp/cl_work
+
+          # File 1: helper.c -> out.o -> chain_link
+          printf 'int add_val(int x) { return x + 2; }\n' > in.c
+          /tmp/pr_a
+          cp stage_a.i in.c
+          /tmp/pr_b0
+          /tmp/pr_b
+          /tmp/pr_c
+          /tmp/pr_obj
+          /tmp/pr_clink
+          rm -f in.c stage_a.i out_opt.bin out.o
+
+          # Simulate mid-write crash: append garbage past checkpoint
+          printf 'XXXX' >> chain_text.bin
+
+          # File 2: main.c -> out.o -> chain_link (rolls back XXXX first)
+          printf 'int add_val(int x);\nint main() { return add_val(40); }\n' > in.c
+          /tmp/pr_a
+          cp stage_a.i in.c
+          /tmp/pr_b0
+          /tmp/pr_b
+          /tmp/pr_c
+          /tmp/pr_obj
+          /tmp/pr_clink
+          rm -f in.c stage_a.i out_opt.bin out.o
+
+          # Emit final linked ELF64 and execute
+          /tmp/pr_cemit
+          chmod +x chain_linked.bin
+          set +e
+          ./chain_linked.bin
+          RC=$?
+          set -e
+          echo "chain_linked exit=$RC"
+          ls -lh chain_state.bin chain_text.bin chain_syms.bin chain_rels.bin chain_linked.bin
+          test "$RC" -eq 42
