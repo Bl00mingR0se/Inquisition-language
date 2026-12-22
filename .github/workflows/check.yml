@@ -210,3 +210,19 @@ jobs:
             set +e; /tmp/c_clang; rc=$?; set -e
             echo "exit=$rc"; test "$rc" -eq 42
           fi
+                    echo "=== Smoke test: P-Roar C-Bridge ==="
+          cat << 'EOF' > /tmp/in.c
+          #define MAGIC 0x20
+          #include <stdint.h>
+          int main() {
+             uint64_t x = MAGIC;
+             x += 0x0A;
+             return x;
+          }
+          EOF
+          (cd /tmp && ./p_roar_c)
+          chmod +x /tmp/out.bin
+          set +e; /tmp/out.bin; rc=$?; set -e
+          echo "C-Bridge exit=$rc"; test "$rc" -eq 42
+          echo "P-Roar C-Bridge smoke test OK"
+          
