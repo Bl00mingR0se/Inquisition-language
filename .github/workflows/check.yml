@@ -150,20 +150,18 @@ jobs:
           ./target/release/inquisition --emit-arm64 examples/step1_x64_test.inq /tmp/step1_arm64
           test -s /tmp/step1_arm64
           
-      - name: Test Step 2 P-Roar powerhouse bootstrap
+      - name: Test Step 3 P-Roar full self-hosting bootstrap
         run: |
+          # Stage 0 (Rust seed) compiles bootstrap/p_roar.inq -> stage1
           ./target/release/inquisition --emit-elf bootstrap/p_roar.inq /tmp/p_roar_stage1
-          cat << 'EOF' > /tmp/in.inq
-          # Compiled by P-Roar itself (zero Rust/libc/Python)
-          say("Hello from P-Roar compiled ELF64!")
-          a = 10
-          b = (a + 4) * 3
-          if_ok = b == 42
-          return b * if_ok
-          EOF
-          (cd /tmp && ./p_roar_stage1)
-          set +e; /tmp/out.bin; rc=$?; set -e
-          test "$rc" -eq 42
-          echo "P-Roar powerhouse exit code: $rc"
+          cp bootstrap/p_roar.inq /tmp/in.inq
+          # Stage 1 (ZERO Rust!) compiles itself -> stage2
+          (cd /tmp && ./p_roar_stage1 && mv out.bin p_roar_stage2)
+          # Stage 2 (self-compiled!) compiles itself -> stage3
+          (cd /tmp && ./p_roar_stage2 && mv out.bin p_roar_stage3)
+          # Prove bit-for-bit identical self-hosting!
+          sha256sum /tmp/p_roar_stage2 /tmp/p_roar_stage3
+          cmp /tmp/p_roar_stage2 /tmp/p_roar_stage3
+          echo "SELF-HOSTING VERIFIED: stage2 == stage3!"
 
           
