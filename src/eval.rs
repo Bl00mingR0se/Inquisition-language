@@ -1,11 +1,12 @@
 use crate::ast::{BinOp, Expr, Stmt};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
+    Map(BTreeMap<String, Value>),
     Str(String),
     Num(f64),
     Bool(bool),
@@ -35,6 +36,11 @@ impl Value {
                 let parts: Vec<String> = b.iter().map(|x| format!("{:02x}", x)).collect();
                 format!("bytes({})", parts.join(" "))
             }
+            Value::Map(m) => {
+                let parts: Vec<String> = m.iter().map(|(k, v)| format!("{}: {}", k, v.display())).collect();
+                format!("{{{}}}", parts.join(", "))
+            }
+            
         }
     }
 
@@ -46,6 +52,7 @@ impl Value {
             Value::Str(s) => !s.is_empty(),
             Value::List(items) => !items.is_empty(),
             Value::Bytes(b) => !b.is_empty(),
+            Value::Map(m) => !m.is_empty(),
         }
     }
 }
@@ -240,6 +247,7 @@ impl Evaluator {
                     Some(Value::Str(s)) => s.chars().count(),
                     Some(Value::List(l)) => l.len(),
                     Some(Value::Bytes(b)) => b.len(),
+                    Some(Value::Map(m)) => m.len(),
                     _ => return Err("len() expects a string, list, or bytes.".into()),
                 };
                 Value::Num(n as f64)
@@ -428,6 +436,68 @@ impl Evaluator {
                 }
                 Value::Num((len - left) as f64)
             }
+            "split" => {
+                let (s, sep) = match (args.first(), args.get(1)) {
+                    (Some(Value::Str(s)), Some(Value::Str(sep))) => (s, sep),
+                    _ => return Err("split() expects (str, sep).".into()),
+                };
+                Value::List(s.split(sep.as_str()).map(|p| Value::Str(p.to_string())).collect())
+            }
+            "join" => {
+                let (items, sep) = match (args.first(), args.get(1)) {
+                    (Some(Value::List(l)), Some(Value::Str(sep))) => (l, sep),
+                    _ => return Err("join() expects (list, sep).".into()),
+                };
+                let parts: Vec<String> = items.iter().map(|v| v.display()).collect();
+                Value::Str(parts.join(sep.as_str()))
+            }
+            "trim" => match args.first() {
+                Some(Value::Str(s)) => Value::Str(s.trim().to_string()),
+                _ => return Err("trim() expects a string.".into()),
+            },
+            "replace" => {
+                let (s, from, to) = match (args.first(), args.get(1), args.get(2)) {
+                    (Some(Value::Str(s)), Some(Value::Str(f)), Some(Value::Str(t))) => (s, f, t),
+                    _ => return Err("replace() expects (str, from, to).".into()),
+                };
+                Value::Str(s.replace(from.as_str(), to.as_str()))
+            }
+            "starts_with" => match (args.first(), args.get(1)) {
+                (Some(Value::Str(s)), Some(Value::Str(p))) => Value::Bool(s.starts_with(p.as_str())),
+                _ => return Err("starts_with() expects (str, prefix).".into()),
+            },
+            "ends_with" => match (args.first(), args.get(1)) {
+                (Some(Value::Str(s)), Some(Value::Str(p))) => Value::Bool(s.ends_with(p.as_str())),
+                _ => return Err("ends_with() expects (str, suffix).".into()),
+            },
+            "contains" => match (args.first(), args.get(1)) {
+                (Some(Value::Str(s)), Some(Value::Str(p))) => Value::Bool(s.contains(p.as_str())),
+                _ => return Err("contains() expects (str, sub).".into()),
+            },
+            "dict" => Value::Map(BTreeMap::new()),
+            "dict_set" => {
+                let (mut m, k, v) = match (args.first(), args.get(1), args.get(2)) {
+                    (Some(Value::Map(m)), Some(Value::Str(k)), Some(v)) => (m.clone(), k.clone(), v.clone()),
+                    _ => return Err("dict_set() expects (dict, key_str, value).".into()),
+                };
+                m.insert(k, v);
+                Value::Map(m)
+            }
+            "dict_get" => {
+                let (m, k) = match (args.first(), args.get(1)) {
+                    (Some(Value::Map(m)), Some(Value::Str(k))) => (m, k),
+                    _ => return Err("dict_get() expects (dict, key_str[, default]).".into()),
+                };
+                m.get(k).cloned().unwrap_or_else(|| args.get(2).cloned().unwrap_or(Value::None))
+            }
+            "dict_has" => match (args.first(), args.get(1)) {
+                (Some(Value::Map(m)), Some(Value::Str(k))) => Value::Bool(m.contains_key(k)),
+                _ => return Err("dict_has() expects (dict, key_str).".into()),
+            },
+            "dict_keys" => match args.first() {
+                Some(Value::Map(m)) => Value::List(m.keys().map(|k| Value::Str(k.clone())).collect()),
+                _ => return Err("dict_keys() expects a dict.".into()),
+            },
             _ => return Ok(None),
         };
         Ok(Some(out))
