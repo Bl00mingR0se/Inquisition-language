@@ -123,6 +123,7 @@ jobs:
           EOF
           ./target/release/inquisition --run-manifest target/ci.manifest
           ./target/release/inquisition --run-manifest target/ci.manifest
+          
       - name: Test Slices 1-6 native codegen, RAM logger, linker, and image emitter
         run: |
           ./target/release/inquisition --emit-elf examples/slice6_test.inq ./inq_slice6_x64
@@ -140,6 +141,7 @@ jobs:
           ./target/release/inquisition --emit-img android-v4 target/s6/linked.bin none target/s6/test_v4.img
           ./target/release/inquisition --emit-img arm64-hdr target/s6/linked.bin none target/s6/Image
           ./target/release/inquisition --ram
+          
       - name: Test Step 1 bootstrap primitives
         run: |
           ./target/release/inquisition --emit-elf examples/step1_x64_test.inq /tmp/step1_x64
@@ -147,4 +149,21 @@ jobs:
           test "$rc" -eq 42
           ./target/release/inquisition --emit-arm64 examples/step1_x64_test.inq /tmp/step1_arm64
           test -s /tmp/step1_arm64
+          
+      - name: Test Step 2 P-Roar powerhouse bootstrap
+        run: |
+          ./target/release/inquisition --emit-elf bootstrap/p_roar.inq /tmp/p_roar_stage1
+          cat << 'EOF' > /tmp/in.inq
+          # Compiled by P-Roar itself (zero Rust/libc/Python)
+          say("Hello from P-Roar compiled ELF64!")
+          a = 10
+          b = (a + 4) * 3
+          if_ok = b == 42
+          return b * if_ok
+          EOF
+          (cd /tmp && ./p_roar_stage1)
+          set +e; /tmp/out.bin; rc=$?; set -e
+          test "$rc" -eq 42
+          echo "P-Roar powerhouse exit code: $rc"
+
           
