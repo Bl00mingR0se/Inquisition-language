@@ -351,6 +351,23 @@ impl Evaluator {
                 }
                     Value::Num((!crc) as f64)
             }
+                        "sha256" => {
+                let hex = match args.first() {
+                    Some(Value::Bytes(b)) => crate::sha256::sha256_bytes(b),
+                    Some(Value::Str(s)) => crate::sha256::sha256_bytes(s.as_bytes()),
+                    _ => return Err("sha256() expects bytes or string.".into()),
+                };
+                Value::Str(hex)
+            }
+            "sha256_file" => {
+                let path = match args.first() {
+                    Some(Value::Str(p)) => p,
+                    _ => return Err("sha256_file() expects a path string.".into()),
+                };
+                let hex = crate::sha256::sha256_file(path)
+                    .map_err(|e| format!("sha256_file('{}') failed: {}.", path, e))?;
+                Value::Str(hex)
+            }
             "write_slice" => {
                 let (path, off, data) = match (args.first(), args.get(1), args.get(2)) {
                     (Some(Value::Str(p)), Some(Value::Num(o)), Some(Value::Bytes(b)))
