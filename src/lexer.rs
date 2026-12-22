@@ -245,16 +245,16 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
                         i += 1;
                     }
                     let kind = match word.as_str() {
-                        "def" => TokenKind::Def,
+                        "fun" => TokenKind::Def,
                         "if" => TokenKind::If,
                         "else" => TokenKind::Else,
-                        "while" => TokenKind::While,
+                        "cyc" => TokenKind::While,
                         "break" => TokenKind::Break,
                         "continue" => TokenKind::Continue,
                         "return" => TokenKind::Return,
                         "True" => TokenKind::True,
                         "False" => TokenKind::False,
-                        "None" => TokenKind::None,
+                        "none" => TokenKind::None,
                         _ => TokenKind::Ident(word),
                     };
                     tokens.push(Token { kind, line: line_no, col });
