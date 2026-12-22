@@ -21,13 +21,17 @@ jobs:
           fi
           zstd --version
 
-      - name: Build P-Roar C pipeline (V6)
+            - name: Build P-Roar C pipeline (V6)
         run: |
+          mkdir -p /tmp
           INQ=./target/release/inquisition
           $INQ --emit-elf bootstrap/p_roar_c_part_a_pp.inq /tmp/pr_a
-          $INQ --emit-elf bootstrap/p_roar_c_part_b_types.inq /tmp/pr_b0$INQ --emit-elf bootstrap/p_roar_c_part_b_cc.inq /tmp/pr_b
-          $INQ --emit-elf bootstrap/p_roar_c_part_c_opt.inq /tmp/pr_c$INQ --emit-elf bootstrap/p_roar_c_part_d_sym.inq /tmp/pr_d
-          $INQ --emit-elf bootstrap/p_roar_c_part_e_libc.inq /tmp/pr_e$INQ --emit-elf bootstrap/p_roar_c_part_e_obj.inq /tmp/pr_obj
+          $INQ --emit-elf bootstrap/p_roar_c_part_b_types.inq /tmp/pr_b0
+          $INQ --emit-elf bootstrap/p_roar_c_part_b_cc.inq /tmp/pr_b
+          $INQ --emit-elf bootstrap/p_roar_c_part_c_opt.inq /tmp/pr_c
+          $INQ --emit-elf bootstrap/p_roar_c_part_d_sym.inq /tmp/pr_d
+          $INQ --emit-elf bootstrap/p_roar_c_part_e_libc.inq /tmp/pr_e
+          $INQ --emit-elf bootstrap/p_roar_c_part_e_obj.inq /tmp/pr_obj
       - name: Compile Tiny OS kernel and emit tinyos.img
         run: |
           cat << 'EOF' > /tmp/tinyos.c
