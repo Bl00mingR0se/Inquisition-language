@@ -43,4 +43,23 @@ jobs:
           rm -f in.c stage_a.i rodata.tmp data.tmp dsym.tmp dbg.tmp rel.tmp out_opt.bin out.o
 
           # File 2: main.c calls add_val(40) -> 42
-          printf 'int add_val(
+          printf 'int add_val(int x);\nint main() { return add_val(40); }\n' > in.c
+          /tmp/pr_bdata
+          /tmp/pr_a
+          cp stage_a.i in.c
+          /tmp/pr_b0
+          /tmp/pr_b
+          /tmp/pr_c
+          /tmp/pr_obj
+          /tmp/pr_clink
+          rm -f in.c stage_a.i rodata.tmp data.tmp dsym.tmp dbg.tmp rel.tmp out_opt.bin out.o
+
+          /tmp/pr_cemit
+          chmod +x chain_linked.bin
+          set +e
+          ./chain_linked.bin
+          RC=$?
+          set -e
+          echo "chain_linked exit=$RC"
+          ls -lh chain_state.bin chain_text.bin chain_rodata.bin chain_data.bin chain_syms.bin chain_rels.bin chain_linked.bin
+          test "$RC" -eq 42
