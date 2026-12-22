@@ -1,5 +1,8 @@
 use crate::ast::{BinOp, Expr, Stmt};
 use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -274,6 +277,70 @@ impl Evaluator {
                 let arr = [b[off], b[off + 1], b[off + 2], b[off + 3]];
                 let val = if name == "read_u32_le" { u32::from_le_bytes(arr) } else { u32::from_be_bytes(arr) };
                 Value::Num(val as f64)
+            }
+            "exists" => {
+                let path = match args.first() {
+                    Some(Value::Str(s)) => s,
+                    _ => return Err("exists() expects a path string.".into()),
+                };
+                Value::Bool(Path::new(path).exists())
+            }
+            "file_size" => {
+                let path = match args.first() {
+                    Some(Value::Str(s)) => s,
+                    _ => return Err("file_size() expects a path string.".into()),
+                };
+                let meta = fs::metadata(path)
+                    .map_err(|e| format!("file_size('{}') failed: {}.", path, e))?;
+                Value::Num(meta.len() as f64)
+            }
+            "read_slice" => {
+                let (path, off, len) = match (args.first(), args.get(1), args.get(2)) {
+                    (Some(Value::Str(p)), Some(Value::Num(o)), Some(Value::Num(l)))
+                        if *o >= 0.0 && o.fract() == 0.0 && *l >= 0.0 && l.fract() == 0.0 =>
+                    {
+                        (p, *o as u64, *l as u64)
+                    }
+                    _ => return Err("read_slice() expects (path, offset, length).".into()),
+                };
+                let mut f = File::open(path)
+                    .map_err(|e| format!("read_slice('{}') open failed: {}.", path, e))?;
+                f.seek(SeekFrom::Start(off))
+                    .map_err(|e| format!("read_slice('{}') seek failed: {}.", path, e))?;
+                let mut buf = Vec::with_capacity(len.min(65_536) as usize);
+                f.take(len)
+                    .read_to_end(&mut buf)
+                    .map_err(|e| format!("read_slice('{}') read failed: {}.", path, e))?;
+                Value::Bytes(buf)
+            }
+            "write_bytes" => {
+                let (path, data) = match (args.first(), args.get(1)) {
+                    (Some(Value::Str(p)), Some(Value::Bytes(b))) => (p, b),
+                    _ => return Err("write_bytes() expects (path, bytes).".into()),
+                };
+                let mut f = File::create(path)
+                    .map_err(|e| format!("write_bytes('{}') create failed: {}.", path, e))?;
+                f.write_all(data)
+                    .map_err(|e| format!("write_bytes('{}') write failed: {}.", path, e))?;
+                Value::None
+            }
+            "crc32" => {
+                let data = match args.first() {
+                    Some(Value::Bytes(b)) => b,
+                    _ => return Err("crc32() expects bytes.".into()),
+                };
+                let mut crc: u32 = 0xFFFF_FFFF;
+                for &byte in data {
+                    crc ^= byte as u32;
+                    for _ in 0..8 {
+                        if crc & 1 != 0 {
+                            crc = (crc >> 1) ^ 0xEDB8_8320;
+                        } else {
+                            crc >>= 1;
+                        }
+                    }
+                }
+                Value::Num((!crc) as f64)
             }
             _ => return Ok(None),
         };
