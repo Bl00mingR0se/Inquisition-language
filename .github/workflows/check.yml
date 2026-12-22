@@ -140,3 +140,11 @@ jobs:
           ./target/release/inquisition --emit-img android-v4 target/s6/linked.bin none target/s6/test_v4.img
           ./target/release/inquisition --emit-img arm64-hdr target/s6/linked.bin none target/s6/Image
           ./target/release/inquisition --ram
+      - name: Test Step 1 bootstrap primitives
+        run: |
+          ./target/release/inquisition --emit-elf examples/step1_x64_test.inq /tmp/step1_x64
+          set +e; /tmp/step1_x64; rc=$?; set -e
+          test "$rc" -eq 42
+          ./target/release/inquisition --emit-arm64 examples/step1_x64_test.inq /tmp/step1_arm64
+          test -s /tmp/step1_arm64
+          
