@@ -78,12 +78,6 @@ impl Journal {
     }
 }
 
-/// Streams `src` into `<dst>.part`, verifies SHA-256, then atomically renames to `dst`.
-/// Works cleanly across mounts (e.g. internal storage -> external `out/`) without `EXDEV`.
-pub fn stage_verified(src: &str, dst: &str) -> Result<String, String> {
-    stage_verified_expected(src, dst, None)
-}
-
 /// Streams `src` into `<dst>.part`, computes SHA-256, optionally checks it against
 /// `expected_sha256` (case-insensitive 64-hex), then atomically renames to `dst`.
 pub fn stage_verified_expected(
