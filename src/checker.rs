@@ -140,13 +140,13 @@ pub fn check(tokens: &[Token]) -> Vec<CheckError> {
                     });
                 }
             }
-            TokenKind::Def => block_kw = Some(("def", tok.line, tok.col)),
+            TokenKind::Def => block_kw = Some(("fun", tok.line, tok.col)),
             TokenKind::If => {
                 block_kw = Some(("if", tok.line, tok.col));
                 in_if_header = true;
             }
             TokenKind::While => {
-                block_kw = Some(("while", tok.line, tok.col));
+                block_kw = Some(("cyc", tok.line, tok.col));
                 in_if_header = true;
             }
             TokenKind::Else => block_kw = Some(("else", tok.line, tok.col)),
