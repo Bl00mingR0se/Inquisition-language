@@ -39,15 +39,18 @@ jobs:
           rm -rf /tmp/tinyos_work
           mkdir -p /tmp/tinyos_work
           cd /tmp/tinyos_work
-          printf 'int main() { int ok = 42; return ok; }\n' > in.c
+          printf '#define BOOT_MAGIC 40\n' > in.c
+          printf '#define BOOT_OK 2\n' >> in.c
+          printf 'struct BootInfo { int magic; int pages; };\n' >> in.c
+          printf 'int checksum(int base, int count) { int s = base; for (int i = 0; i < count; i++) { switch (i) { case 0: s = s + 1; break; case 1: s = s + 1; break; default: break; } } return s; }\n' >> in.c
+          printf 'int kmain(int magic, int pages) { return checksum(magic, pages); }\n' >> in.c
+          printf 'int main() { return kmain(BOOT_MAGIC, BOOT_OK); }\n' >> in.c
           /tmp/pr_a
           cp stage_a.i in.c
           /tmp/pr_b0
           /tmp/pr_b
           /tmp/pr_c
-          /tmp/pr_d
           /tmp/pr_e
-          /tmp/pr_obj
           chmod +x out_opt.bin
           set +e
           ./out_opt.bin
@@ -55,7 +58,15 @@ jobs:
           set -e
           echo "tinyos kernel exit=$RC"
           test "$RC" -eq 42
-          "$INQ" --emit-img flat out_opt.bin none /tmp/tinyos.img
+          printf '// freestanding\n' > in.c
+          cat stage_a.i >> in.c
+          /tmp/pr_b
+          /tmp/pr_c
+          /tmp/pr_d
+          /tmp/pr_obj
+          nm out_dbg.bin
+          readelf -h out.o | grep Type
+          "$INQ" --emit-img flat out_dbg.bin libc_mini.bin /tmp/tinyos.img
           ls -lh /tmp/tinyos.img
           sha256sum /tmp/tinyos.img
 
