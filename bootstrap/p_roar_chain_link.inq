@@ -1,0 +1,336 @@
+# P-Roar Chain-Link V2 (pure Inquisition, 128 KiB flat arena, x86_64 syscalls)
+# Crash-safe pairwise incremental linker with .text/.rodata/.data/.bss support:
+#   chain_state.bin  : 56 B atomic commit checkpoint (magic, mach, 6 sizes)
+#   chain_text.bin   : merged .text bytes
+#   chain_rodata.bin : merged .rodata bytes
+#   chain_data.bin   : merged .data bytes
+#   chain_syms.bin   : 64 B records (name[48], sec_off[8], sec_id[8])
+#   chain_rels.bin   : 80 B records (name[48], poff[8], add[8], type[4], mach[4], psec[4], pad[4])
+# On startup, ftruncate rolls every file back to chain_state.bin sizes.
+# Arena layout (131072 bytes):
+#        0 .. 65536 : incoming out.o ET_REL buffer (64 KiB)
+#    65536 .. 65664 : scratch sym record (128 B)
+#    65664 .. 65792 : scratch reloc record (128 B)
+#    65792 .. 65888 : chain_state.bin buffer (96 B)
+
+fun rd16(p):
+   return load8(p) + load8(p + 1) * 256
+
+fun rd32(p):
+   return load8(p) + load8(p + 1) * 256 + load8(p + 2) * 65536 + load8(p + 3) * 16777216
+
+fun rd64(p):
+   return rd32(p) + rd32(p + 4) * 4294967296
+
+fun wr32(p, v):
+   store8(p, v & 255)
+   store8(p + 1, (v >> 8) & 255)
+   store8(p + 2, (v >> 16) & 255)
+   store8(p + 3, (v >> 24) & 255)
+   return 0
+
+fun wr64(p, v):
+   wr32(p, v & 4294967295)
+   wr32(p + 4, (v >> 32) & 4294967295)
+   return 0
+
+fun zero_mem(dst, n):
+   i = 0
+   cyc i < n:
+      store8(dst + i, 0)
+      i = i + 1
+   return 0
+
+fun copy_z(dst, src, maxn):
+   i = 0
+   cyc i < maxn:
+      b = load8(src + i)
+      store8(dst + i, b)
+      if b == 0:
+         return i
+      i = i + 1
+   store8(dst + maxn, 0)
+   return maxn
+
+fun open_trunc_to(path, target_sz):
+   fd = syscall(257, 0 - 100, path, 66, 420)
+   if fd < 0:
+      return 0 - 1
+   cur = syscall(8, fd, 0, 2)
+   if cur > target_sz:
+      syscall(77, fd, target_sz)
+   syscall(8, fd, target_sz, 0)
+   return fd
+
+fun save_state(sbuf, mach, tsz, rsz, dsz, bsz):
+   fd_s = syscall(257, 0 - 100, "chain_state.bin.part", 577, 420)
+   if fd_s < 0:
+      return 0 - 1
+   wr32(sbuf + 0, 1280197200)
+   wr32(sbuf + 4, mach)
+   wr64(sbuf + 8, tsz)
+   wr64(sbuf + 16, rsz)
+   wr64(sbuf + 24, dsz)
+   wr64(sbuf + 32, bsz)
+   nw = syscall(1, fd_s, sbuf, 56)
+   syscall(3, fd_s)
+   if nw != 56:
+      return 0 - 2
+   return syscall(264, 0 - 100, "chain_state.bin.part", 0 - 100, "chain_state.bin")
+
+arena = syscall(9, 0, 131072, 3, 34, 0 - 1, 0)
+if arena == 0 or arena == 0 - 1:
+   return 1
+
+symbuf = arena + 65536
+relbuf = arena + 65664
+sbuf = arena + 65792
+zero_mem(sbuf, 64)
+
+# Load last committed checkpoint (or start fresh at 0)
+c_mach = 62
+c_tsz = 0
+c_rsz = 0
+c_dsz = 0
+c_bsz = 0
+c_ssz = 0
+c_lsz = 0
+fd_st = syscall(257, 0 - 100, "chain_state.bin", 0, 0)
+if fd_st >= 0:
+   if syscall(0, fd_st, sbuf, 56) == 56 and rd32(sbuf + 0) == 1280197200:
+      c_mach = rd32(sbuf + 4)
+      c_tsz = rd64(sbuf + 8)
+      c_rsz = rd64(sbuf + 16)
+      c_dsz = rd64(sbuf + 24)
+      c_bsz = rd64(sbuf + 32)
+      c_ssz = rd64(sbuf + 40)
+      c_lsz = rd64(sbuf + 48)
+   syscall(3, fd_st)
+
+# Read incoming out.o (ET_REL)
+fd_in = syscall(257, 0 - 100, "out.o", 0, 0)
+if fd_in < 0:
+   say("ERR: missing out.o")
+   syscall(11, arena, 131072)
+   return 2
+nr = syscall(0, fd_in, arena, 65536)
+syscall(3, fd_in)
+if nr < 64:
+   syscall(11, arena, 131072)
+   return 3
+
+if load8(arena) != 127 or load8(arena + 1) != 69 or load8(arena + 2) != 76 or load8(arena + 3) != 70:
+   syscall(11, arena, 131072)
+   return 4
+e_type = rd16(arena + 16)
+e_mach = rd16(arena + 18)
+e_shoff = rd64(arena + 40)
+e_shentsz = rd16(arena + 58)
+e_shnum = rd16(arena + 60)
+e_shstr = rd16(arena + 62)
+if e_type != 1:
+   syscall(11, arena, 131072)
+   return 5
+if c_tsz == 0 and c_rsz == 0 and c_dsz == 0:
+   c_mach = e_mach
+
+# Discover sections: .text(1), .rodata(2), .data(3), .bss(4), .symtab, .strtab, .rela.*
+text_si = 0
+text_off = 0
+text_sz = 0
+rod_si = 0
+rod_off = 0
+rod_sz = 0
+dat_si = 0
+dat_off = 0
+dat_sz = 0
+bss_si = 0
+bss_sz = 0
+sym_off = 0
+sym_sz = 0
+str_off = 0
+rtxt_off = 0
+rtxt_sz = 0
+rdat_off = 0
+rdat_sz = 0
+
+si = 0
+cyc si < e_shnum:
+   sh = arena + e_shoff + si * e_shentsz
+   sh_type = rd32(sh + 4)
+   sh_flags = rd64(sh + 8)
+   sh_off = rd64(sh + 24)
+   sh_size = rd64(sh + 32)
+   sh_info = rd32(sh + 44)
+   if sh_type == 1 and (sh_flags & 4) != 0 and text_sz == 0:
+      text_si = si
+      text_off = sh_off
+      text_sz = sh_size
+   if sh_type == 1 and (sh_flags & 2) != 0 and (sh_flags & 4) == 0 and (sh_flags & 1) == 0 and rod_sz == 0:
+      rod_si = si
+      rod_off = sh_off
+      rod_sz = sh_size
+   if sh_type == 1 and (sh_flags & 2) != 0 and (sh_flags & 1) != 0 and (sh_flags & 4) == 0 and dat_sz == 0:
+      dat_si = si
+      dat_off = sh_off
+      dat_sz = sh_size
+   if sh_type == 8 and (sh_flags & 2) != 0 and (sh_flags & 1) != 0 and bss_sz == 0:
+      bss_si = si
+      bss_sz = sh_size
+   if sh_type == 2:
+      sym_off = sh_off
+      sym_sz = sh_size
+   if sh_type == 3 and str_off == 0 and si != e_shstr:
+      str_off = sh_off
+   if sh_type == 4:
+      if sh_info == text_si and text_si != 0:
+         rtxt_off = sh_off
+         rtxt_sz = sh_size
+      else:
+         if sh_info == dat_si and dat_si != 0:
+            rdat_off = sh_off
+            rdat_sz = sh_size
+         else:
+            if rtxt_sz == 0:
+               rtxt_off = sh_off
+               rtxt_sz = sh_size
+   si = si + 1
+
+# Roll back all chain files to last committed checkpoint sizes before appending
+fd_txt = open_trunc_to("chain_text.bin", c_tsz)
+fd_rod = open_trunc_to("chain_rodata.bin", c_rsz)
+fd_dat = open_trunc_to("chain_data.bin", c_dsz)
+fd_sym = open_trunc_to("chain_syms.bin", c_ssz)
+fd_rel = open_trunc_to("chain_rels.bin", c_lsz)
+if fd_txt < 0 or fd_rod < 0 or fd_dat < 0 or fd_sym < 0 or fd_rel < 0:
+   say("ERR: open chain files")
+   syscall(11, arena, 131072)
+   return 6
+
+new_tsz = c_tsz
+new_rsz = c_rsz
+new_dsz = c_dsz
+new_bsz = c_bsz + bss_sz
+new_ssz = c_ssz
+new_lsz = c_lsz
+
+if text_sz > 0:
+   if syscall(1, fd_txt, arena + text_off, text_sz) != text_sz:
+      say("ERR: write text")
+      syscall(11, arena, 131072)
+      return 7
+   new_tsz = c_tsz + text_sz
+
+if rod_sz > 0:
+   if syscall(1, fd_rod, arena + rod_off, rod_sz) != rod_sz:
+      say("ERR: write rodata")
+      syscall(11, arena, 131072)
+      return 8
+   new_rsz = c_rsz + rod_sz
+
+if dat_sz > 0:
+   if syscall(1, fd_dat, arena + dat_off, dat_sz) != dat_sz:
+      say("ERR: write data")
+      syscall(11, arena, 131072)
+      return 9
+   new_dsz = c_dsz + dat_sz
+
+# Append defined symbols with section ID (1=text, 2=rodata, 3=data, 4=bss)
+if sym_sz > 0 and str_off > 0:
+   n_sym = sym_sz / 24
+   k = 0
+   cyc k < n_sym:
+      sy = arena + sym_off + k * 24
+      st_name = rd32(sy + 0)
+      st_shndx = rd16(sy + 6)
+      st_val = rd64(sy + 8)
+      sec_id = 0
+      sec_base = 0
+      if st_shndx != 0:
+         if st_shndx == text_si and text_si != 0:
+            sec_id = 1
+            sec_base = c_tsz
+         if st_shndx == rod_si and rod_si != 0:
+            sec_id = 2
+            sec_base = c_rsz
+         if st_shndx == dat_si and dat_si != 0:
+            sec_id = 3
+            sec_base = c_dsz
+         if st_shndx == bss_si and bss_si != 0:
+            sec_id = 4
+            sec_base = c_bsz
+      if st_name > 0 and sec_id != 0:
+         zero_mem(symbuf, 64)
+         copy_z(symbuf, arena + str_off + st_name, 47)
+         wr64(symbuf + 48, sec_base + st_val)
+         wr64(symbuf + 56, sec_id)
+         syscall(1, fd_sym, symbuf, 64)
+         new_ssz = new_ssz + 64
+      k = k + 1
+
+# Append incoming .rela.text relocations (patch_sec = 1)
+if rtxt_sz > 0 and sym_sz > 0 and str_off > 0:
+   n_rel = rtxt_sz / 24
+   ri = 0
+   cyc ri < n_rel:
+      re = arena + rtxt_off + ri * 24
+      r_off = rd64(re + 0)
+      r_info = rd64(re + 8)
+      r_add = rd64(re + 16)
+      r_sym = (r_info >> 32) & 4294967295
+      r_type = r_info & 4294967295
+      sy = arena + sym_off + r_sym * 24
+      st_name = rd32(sy + 0)
+      if st_name > 0 and r_type != 0:
+         zero_mem(relbuf, 80)
+         copy_z(relbuf, arena + str_off + st_name, 47)
+         wr64(relbuf + 48, c_tsz + r_off)
+         wr64(relbuf + 56, r_add)
+         wr32(relbuf + 64, r_type)
+         wr32(relbuf + 68, e_mach)
+         wr32(relbuf + 72, 1)
+         syscall(1, fd_rel, relbuf, 80)
+         new_lsz = new_lsz + 80
+      ri = ri + 1
+
+# Append incoming .rela.data relocations (patch_sec = 3)
+if rdat_sz > 0 and sym_sz > 0 and str_off > 0:
+   n_rd = rdat_sz / 24
+   ri = 0
+   cyc ri < n_rd:
+      re = arena + rdat_off + ri * 24
+      r_off = rd64(re + 0)
+      r_info = rd64(re + 8)
+      r_add = rd64(re + 16)
+      r_sym = (r_info >> 32) & 4294967295
+      r_type = r_info & 4294967295
+      sy = arena + sym_off + r_sym * 24
+      st_name = rd32(sy + 0)
+      if st_name > 0 and r_type != 0:
+         zero_mem(relbuf, 80)
+         copy_z(relbuf, arena + str_off + st_name, 47)
+         wr64(relbuf + 48, c_dsz + r_off)
+         wr64(relbuf + 56, r_add)
+         wr32(relbuf + 64, r_type)
+         wr32(relbuf + 68, e_mach)
+         wr32(relbuf + 72, 3)
+         syscall(1, fd_rel, relbuf, 80)
+         new_lsz = new_lsz + 80
+      ri = ri + 1
+
+syscall(3, fd_rel)
+syscall(3, fd_sym)
+syscall(3, fd_dat)
+syscall(3, fd_rod)
+syscall(3, fd_txt)
+
+# Atomic commit checkpoint (writes syms/rels sizes into sbuf[40..56])
+wr64(sbuf + 40, new_ssz)
+wr64(sbuf + 48, new_lsz)
+rc_st = save_state(sbuf, c_mach, new_tsz, new_rsz, new_dsz, new_bsz)
+syscall(11, arena, 131072)
+if rc_st < 0:
+   say("ERR: checkpoint commit")
+   return 10
+say("P-Roar Chain-Link V2 OK")
+return 0
