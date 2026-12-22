@@ -56,12 +56,6 @@ jobs:
         
       - name: Test filesystem and exec example
         run: ./target/release/inquisition examples/fs_test.inq
-        
-      - name: Emit and run native ELF64 binary
-        run: |
-          ./target/release/inquisition --emit-elf examples/hello.inq ./inq_native_test
-          ./inq_native_test
-          rm -f ./inq_native_test
           
       - name: Emit and run native ELF64 binary
         run: |
