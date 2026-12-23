@@ -657,8 +657,8 @@ fun write_macho_hdr(buf, code_len, ro_len, text_sz):
    put_u32(buf, 4, 16777228)     # CPU_TYPE_ARM64 = 0x0100000C
    put_u32(buf, 8, 0)            # CPU_SUBTYPE_ARM64_ALL
    put_u32(buf, 12, 2)           # MH_EXECUTE
-   put_u32(buf, 16, 7)           # ncmds = 7
-   put_u32(buf, 20, 432)         # sizeofcmds
+   put_u32(buf, 16, 8)           # ncmds = 7
+   put_u32(buf, 20, 480)         # sizeofcmds
    put_u32(buf, 24, 2097285)     # MH_NOUNDEFS | MH_DYLDLINK | MH_TWOLEVEL | MH_PIE
    put_u32(buf, 28, 0)
 
@@ -742,6 +742,10 @@ fun write_macho_hdr(buf, code_len, ro_len, text_sz):
    put_u32(buf, 424, 65536)
    put_u32(buf, 428, 65536)
    put_cstr(buf, 432, "/usr/lib/libSystem.B.dylib")
+
+   # Cmd 8: LC_DYLD_INFO_ONLY (48 bytes @ 464, prevents macOS 15 dyld NULL deref)
+   put_u32(buf, 464, 2147483682)
+   put_u32(buf, 468, 48)
    return 4096
 
 fun push_defer(ar, ta, tb):
