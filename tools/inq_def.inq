@@ -1,0 +1,319 @@
+// Apache License 2.0 - Copyright (c) 2026 Bl00mingR0se
+// tools/inq_def.inq - Streaming sectioned INQDEF01 binary ABI lookup tool (AArch64)
+// Supports:
+//   inq_def info <file.def>
+//   inq_def verify <file.def>
+//   inq_def find <file.def> <lang_id> <symbol_name>
+// Language IDs: 1=java, 2=kotlin(->java), 3=c, 4=cxx(->c), 5=inq
+
+fun load16(p):
+   return load8(p) | (load8(p + 1) << 8)
+
+fun load32(p):
+   return load8(p) | (load8(p + 1) << 8) | (load8(p + 2) << 16) | (load8(p + 3) << 24)
+
+fun c_strlen(p):
+   n = 0
+   cyc load8(p + n) != 0:
+      n = n + 1
+   return n
+
+fun str_eq(a, b):
+   i = 0
+   cyc true:
+      ca = load8(a + i)
+      cb = load8(b + i)
+      if ca != cb:
+         return 0
+      if ca == 0:
+         return 1
+      i = i + 1
+   return 0
+
+fun parse_uint(p):
+   val = 0
+   i = 0
+   cyc true:
+      c = load8(p + i)
+      if c < 48 or c > 57:
+         return val
+      val = val * 10 + (c - 48)
+      i = i + 1
+   return val
+
+fun print_u64(buf, n):
+   if n == 0:
+      store8(buf, 48)
+      syscall(64, 1, buf, 1)
+      return 0
+   i = 0
+   v = n
+   cyc v > 0:
+      q = v / 10
+      r = v - q * 10
+      store8(buf + 31 - i, 48 + r)
+      v = q
+      i = i + 1
+   syscall(64, 1, buf + 32 - i, i)
+   return 0
+
+fun fnv1a_64(p, n):
+   // FNV-1a 64-bit offset basis (0xcbf29ce484222325 signed/unsigned bit-exact)
+   h = 0 - 3750763034362895579
+   i = 0
+   cyc i < n:
+      h = h ^ load8(p + i)
+      h = h * 1099511628211
+      i = i + 1
+   return h
+
+fun u64_lt(a, b):
+   // Unsigned 64-bit compare using sign-bit flip (no unsigned op needed)
+   sb = 1 << 63
+   return (a ^ sb) < (b ^ sb)
+
+fun match_magic(hdr):
+   if load8(hdr + 0) != 73:
+      return 0
+   if load8(hdr + 1) != 78:
+      return 0
+   if load8(hdr + 2) != 81:
+      return 0
+   if load8(hdr + 3) != 68:
+      return 0
+   if load8(hdr + 4) != 69:
+      return 0
+   if load8(hdr + 5) != 70:
+      return 0
+   if load8(hdr + 6) != 48:
+      return 0
+   if load8(hdr + 7) != 49:
+      return 0
+   return 1
+
+fun read_cmdline(cmdbuf, tbl):
+   fd = syscall(56, 0 - 100, "/proc/self/cmdline", 0, 0)
+   if fd < 0:
+      return 0
+   total = 0
+   cyc total < 4095:
+      n = syscall(63, fd, cmdbuf + total, 4095 - total)
+      if n <= 0:
+         stop
+      total = total + n
+   syscall(57, fd)
+   store8(cmdbuf + total, 0)
+   argc = 0
+   i = 0
+   cyc i < total and argc < 8:
+      if load8(cmdbuf + i) != 0:
+         store64(tbl + argc * 8, cmdbuf + i)
+         argc = argc + 1
+         cyc i < total and load8(cmdbuf + i) != 0:
+            i = i + 1
+      i = i + 1
+   return argc
+
+fun sec_find_entry(secs, scnt, lang_id):
+   i = 0
+   cyc i < scnt:
+      ep = secs + i * 24
+      if load32(ep) == lang_id:
+         return ep
+      i = i + 1
+   return 0
+
+fun disk_bsearch(fd, off, cnt, rsz, target_h, recbuf):
+   lo = 0
+   hi = cnt - 1
+   cyc lo <= hi:
+      mid = lo + ((hi - lo) / 2)
+      pos = off + mid * rsz
+      syscall(62, fd, pos, 0)
+      nr = syscall(63, fd, recbuf, rsz)
+      if nr != rsz:
+         return 0
+      h = load64(recbuf)
+      if h == target_h:
+         return 1
+      if u64_lt(h, target_h):
+         lo = mid + 1
+      else:
+         hi = mid - 1
+   return 0
+
+fun print_lang_name(lid):
+   if lid == 1:
+      say("java")
+      return 0
+   if lid == 2:
+      say("kotlin")
+      return 0
+   if lid == 3:
+      say("c")
+      return 0
+   if lid == 4:
+      say("cxx")
+      return 0
+   if lid == 5:
+      say("inq")
+      return 0
+   say("unknown")
+   return 0
+
+arena = syscall(222, 0, 65536, 3, 34, 0 - 1, 0)
+if arena == 0:
+   return 1
+
+cmdbuf = arena
+tbl = arena + 4096
+hdr = arena + 4224
+secs = arena + 4256
+recbuf = arena + 5024
+numbuf = arena + 5120
+
+argc = read_cmdline(cmdbuf, tbl)
+if argc < 3:
+   say("usage: inq_def <info|verify|find> <file.def> [lang_id] [symbol]")
+   syscall(215, arena, 65536)
+   return 1
+
+cmd = load64(tbl + 8)
+path = load64(tbl + 16)
+fd = syscall(56, 0 - 100, path, 0, 0)
+if fd < 0:
+   say("inq_def: open failed")
+   syscall(215, arena, 65536)
+   return 2
+
+hn = syscall(63, fd, hdr, 16)
+if hn != 16 or match_magic(hdr) == 0:
+   say("inq_def: bad INQDEF01 magic")
+   syscall(57, fd)
+   syscall(215, arena, 65536)
+   return 3
+
+ver = load16(hdr + 8)
+scnt = load16(hdr + 10)
+if scnt > 16:
+   say("inq_def: section count out of bounds")
+   syscall(57, fd)
+   syscall(215, arena, 65536)
+   return 4
+
+sn = syscall(63, fd, secs, scnt * 24)
+if sn != scnt * 24:
+   say("inq_def: truncated section table")
+   syscall(57, fd)
+   syscall(215, arena, 65536)
+   return 5
+
+if str_eq(cmd, "info") == 1:
+   say("INQDEF01 OK")
+   si = 0
+   cyc si < scnt:
+      ep = secs + si * 24
+      lid = load32(ep)
+      fb = load32(ep + 4)
+      off = load64(ep + 8)
+      cnt = load32(ep + 16)
+      rsz = load32(ep + 20)
+      say("SECTION:")
+      print_lang_name(lid)
+      syscall(64, 1, "  fallback=", 11)
+      print_u64(numbuf, fb)
+      syscall(64, 1, " off=", 5)
+      print_u64(numbuf, off)
+      syscall(64, 1, " count=", 7)
+      print_u64(numbuf, cnt)
+      syscall(64, 1, " rec=", 5)
+      print_u64(numbuf, rsz)
+      say("")
+      si = si + 1
+   syscall(57, fd)
+   syscall(215, arena, 65536)
+   return 0
+
+if str_eq(cmd, "verify") == 1:
+   si = 0
+   cyc si < scnt:
+      ep = secs + si * 24
+      off = load64(ep + 8)
+      cnt = load32(ep + 16)
+      rsz = load32(ep + 20)
+      if rsz != 32:
+         say("inq_def: unexpected rec_size")
+         syscall(57, fd)
+         syscall(215, arena, 65536)
+         return 6
+      prev = 0
+      ri = 0
+      cyc ri < cnt:
+         syscall(62, fd, off + ri * rsz, 0)
+         nr = syscall(63, fd, recbuf, rsz)
+         if nr != rsz:
+            say("inq_def: truncated record")
+            syscall(57, fd)
+            syscall(215, arena, 65536)
+            return 7
+         cur_h = load64(recbuf)
+         if ri > 0 and not u64_lt(prev, cur_h):
+            say("inq_def: section hash order invalid")
+            syscall(57, fd)
+            syscall(215, arena, 65536)
+            return 8
+         prev = cur_h
+         ri = ri + 1
+      si = si + 1
+   say("INQDEF01 VERIFY OK")
+   syscall(57, fd)
+   syscall(215, arena, 65536)
+   return 0
+
+if str_eq(cmd, "find") == 1:
+   if argc < 5:
+      say("usage: inq_def find <file.def> <lang_id> <symbol_name>")
+      syscall(57, fd)
+      syscall(215, arena, 65536)
+      return 1
+   cur_lang = parse_uint(load64(tbl + 24))
+   sym_ptr = load64(tbl + 32)
+   sym_len = c_strlen(sym_ptr)
+   th = fnv1a_64(sym_ptr, sym_len)
+   hops = 0
+   cyc cur_lang != 0 and hops < 4:
+      ep = sec_find_entry(secs, scnt, cur_lang)
+      if ep == 0:
+         stop
+      fb = load32(ep + 4)
+      off = load64(ep + 8)
+      cnt = load32(ep + 16)
+      rsz = load32(ep + 20)
+      if cnt > 0 and disk_bsearch(fd, off, cnt, rsz, th, recbuf) == 1:
+         say("FOUND:")
+         print_lang_name(cur_lang)
+         syscall(64, 1, "  target_id=", 12)
+         print_u64(numbuf, load32(recbuf + 12))
+         syscall(64, 1, " abi=", 5)
+         print_u64(numbuf, load8(recbuf + 8))
+         syscall(64, 1, " argc=", 6)
+         print_u64(numbuf, load8(recbuf + 9))
+         syscall(64, 1, " kind=", 6)
+         print_u64(numbuf, load8(recbuf + 10))
+         syscall(64, 1, " size=", 6)
+         print_u64(numbuf, load64(recbuf + 16))
+         say("")
+         syscall(57, fd)
+         syscall(215, arena, 65536)
+         return 0
+      cur_lang = fb
+      hops = hops + 1
+   say("MISS")
+   syscall(57, fd)
+   syscall(215, arena, 65536)
+   return 9
+
+say("inq_def: unknown command")
+syscall(57, fd)
+syscall(215, arena, 65536)
+return 1
