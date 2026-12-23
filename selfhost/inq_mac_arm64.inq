@@ -430,7 +430,7 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       cyc k >= 1:
          emit32(ar, 4165011424 + (k - 1))
          k = k - 1
-      emit32(ar, 4165011424 + 8)
+      emit32(ar, 4165011424 + 16)
       emit32(ar, 3556773889)
       return 0
    # User function call
