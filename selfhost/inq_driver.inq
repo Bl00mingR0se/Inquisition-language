@@ -1,0 +1,83 @@
+# Inquisition Self-Host Piece 4/4: inq_driver.inq
+# Pure .inq driver orchestrating: ./inq_lex -> ./inq_parse -> ./inq_arm64
+# Uses AArch64 Linux syscalls: clone(220), execve(221), wait4(260)
+# Usage: inq_driver   (compiles in.inq -> out.elf via pure-.inq pipeline)
+
+fun run_stage(arena, path):
+   argv = arena + 0
+   envp = arena + 32
+   wstat = arena + 64
+   store64(argv + 0, path)
+   store64(argv + 8, 0)
+   store64(envp + 0, 0)
+   store64(wstat + 0, 0)
+
+   # AArch64 fork via clone(SIGCHLD=17, 0, 0, 0, 0)
+   pid = syscall(220, 17, 0, 0, 0, 0)
+   if pid < 0:
+      return 10
+   if pid == 0:
+      # Child: execve(path, argv, envp)
+      syscall(221, path, argv, envp)
+      syscall(93, 127)
+   # Parent: wait4(pid, wstat, 0, 0)
+   wr = syscall(260, pid, wstat, 0, 0)
+   if wr < 0:
+      return 11
+   st = load64(wstat + 0)
+   # Low 7 bits != 0 means signaled
+   sig = st % 128
+   if sig != 0:
+      return 128 + sig
+   rc = (st / 256) % 256
+   return rc
+
+fun print_u64(nbuf, v):
+   if v == 0:
+      syscall(64, 1, "0", 1)
+      return 0
+   pos = 24
+   x = v
+   cyc x > 0 and pos > 0:
+      pos = pos - 1
+      d = x % 10
+      store8(nbuf + pos, 48 + d)
+      x = x / 10
+   syscall(64, 1, nbuf + pos, 24 - pos)
+   return 0
+
+fun main_driver():
+   arena = syscall(222, 0, 4096, 3, 34, 0 - 1, 0)
+   if arena == 0 or arena == 0 - 1:
+      return 1
+   nbuf = arena + 128
+
+   rc1 = run_stage(arena, "./inq_lex")
+   if rc1 != 0:
+      syscall(64, 1, "DRIVER_FAIL lex rc=", 19)
+      print_u64(nbuf, rc1)
+      say("")
+      syscall(215, arena, 4096)
+      return rc1
+
+   rc2 = run_stage(arena, "./inq_parse")
+   if rc2 != 0:
+      syscall(64, 1, "DRIVER_FAIL parse rc=", 21)
+      print_u64(nbuf, rc2)
+      say("")
+      syscall(215, arena, 4096)
+      return rc2
+
+   rc3 = run_stage(arena, "./inq_arm64")
+   if rc3 != 0:
+      syscall(64, 1, "DRIVER_FAIL arm64 rc=", 21)
+      print_u64(nbuf, rc3)
+      say("")
+      syscall(215, arena, 4096)
+      return rc3
+
+   say("INQ_SELFHOST_DRIVER OK (3/3 stages)")
+   syscall(215, arena, 4096)
+   return 0
+
+return main_driver()
