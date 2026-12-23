@@ -1,0 +1,68 @@
+# Inquisition Batch 3 — v0.8 Lowering Helpers (tools/lower.inq)
+# Pure .inq port of src/lower.rs: struct alignment/offsets & LIFO defer scope stack
+# Defer scope buffer layout (u64 slots):
+#   0: scope_depth, 8..: per-scope base & count, entries in separate ring
+
+fun lwr_align_up(n, align):
+   if align <= 1:
+      return n
+   rem = n % align
+   if rem == 0:
+      return n
+   return n + (align - rem)
+
+fun lwr_type_size(type_id):
+   # type_id: 1=u8/bool, 2=u16, 3=u32/i32, 4=u64/i64/ptr/str
+   if type_id == 1:
+      return 1
+   if type_id == 2:
+      return 2
+   if type_id == 3:
+      return 4
+   return 8
+
+fun lwr_struct_layout(field_types, nfields, out_offsets):
+   off = 0
+   max_align = 1
+   i = 0
+   cyc i < nfields:
+      sz = lwr_type_size(load64(field_types + i * 8))
+      if sz > max_align:
+         max_align = sz
+      off = lwr_align_up(off, sz)
+      store64(out_offsets + i * 8, off)
+      off = off + sz
+      i = i + 1
+   return lwr_align_up(off, max_align)
+
+fun lwr_defer_push_scope(scope_bases, depth_ptr, entry_cnt):
+   d = load64(depth_ptr)
+   if d >= 64:
+      return 0 - 1
+   store64(scope_bases + d * 8, entry_cnt)
+   store64(depth_ptr, d + 1)
+   return d
+
+fun lwr_defer_add(entries, cnt_ptr, stmt_id):
+   c = load64(cnt_ptr)
+   if c >= 256:
+      return 0 - 1
+   store64(entries + c * 8, stmt_id)
+   store64(cnt_ptr, c + 1)
+   return c
+
+fun lwr_defer_pop_lifo(scope_bases, depth_ptr, entries, cnt_ptr, out_lifo):
+   d = load64(depth_ptr)
+   if d <= 0:
+      return 0
+   d = d - 1
+   store64(depth_ptr, d)
+   base = load64(scope_bases + d * 8)
+   cur = load64(cnt_ptr)
+   n = 0
+   cyc cur > base:
+      cur = cur - 1
+      store64(out_lifo + n * 8, load64(entries + cur * 8))
+      n = n + 1
+   store64(cnt_ptr, base)
+   return n
