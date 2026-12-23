@@ -1,0 +1,185 @@
+# Inquisition V1.1 Phase 1 — Peephole Optimizer (selfhost/inq_opt.inq v0.1)
+# Reads 'sugar.tmp' (or falls back to 'in.inq') -> writes 'opt.tmp'.
+# Passes:
+#   1. Constant folding:       x = 3 + 4     -> x = 7   (+ - * /)
+#   2. Identity elimination:   x = y + 0     -> x = y   (+0, -0, *1, *0)
+#   3. Dead-branch removal:    if 0: / if 1 == 0: skips indented body
+
+fun opt_match(buf, pos, end_pos, pat):
+   i = 0
+   cyc load8(pat + i) != 0:
+      if pos + i >= end_pos:
+         return 0
+      if load8(buf + pos + i) != load8(pat + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun opt_parse_u64(buf, s, e, ok_ptr):
+   if s >= e:
+      store64(ok_ptr, 0)
+      return 0
+   val = 0
+   i = s
+   cyc i < e:
+      c = load8(buf + i)
+      if c < 48 or c > 57:
+         store64(ok_ptr, 0)
+         return 0
+      val = val * 10 + (c - 48)
+      i = i + 1
+   store64(ok_ptr, 1)
+   return val
+
+fun opt_write_u64(fd, v, nbuf):
+   if v == 0:
+      syscall(64, fd, "0", 1)
+      return 0
+   pos = 24
+   x = v
+   cyc x > 0 and pos > 0:
+      pos = pos - 1
+      d = x % 10
+      store8(nbuf + pos, 48 + d)
+      x = x / 10
+   syscall(64, fd, nbuf + pos, 24 - pos)
+   return 0
+
+fun opt_try_fold(fd_out, ar, pos, s, eol, st):
+   # Find ' = '
+   eq = s
+   cyc eq + 2 < eol and opt_match(ar, eq, eol, " = ") == 0:
+      eq = eq + 1
+   if eq + 3 >= eol or opt_match(ar, eq, eol, " = ") == 0:
+      return 0
+   rs = eq + 3
+   # Find single binary operator surrounded by spaces
+   op_p = rs
+   op_c = 0
+   cyc op_p + 2 < eol:
+      if load8(ar + op_p) == 32 and load8(ar + op_p + 2) == 32:
+         mc = load8(ar + op_p + 1)
+         if mc == 43 or mc == 45 or mc == 42 or mc == 47:
+            op_c = mc
+            op_p = eol
+         else:
+            op_p = op_p + 1
+      else:
+         op_p = op_p + 1
+   if op_c == 0:
+      return 0
+   # Re-find operator index
+   oi = rs
+   cyc oi + 2 < eol:
+      if load8(ar + oi) == 32 and load8(ar + oi + 1) == op_c and load8(ar + oi + 2) == 32:
+         le = oi
+         r2 = oi + 3
+         ok1 = st + 32
+         ok2 = st + 40
+         v1 = opt_parse_u64(ar, rs, le, ok1)
+         v2 = opt_parse_u64(ar, r2, eol, ok2)
+         nbuf = st + 64
+         if load64(ok1) == 1 and load64(ok2) == 1:
+            if op_c == 47 and v2 == 0:
+               return 0
+            res = 0
+            if op_c == 43:
+               res = v1 + v2
+            if op_c == 45:
+               if v1 < v2:
+                  return 0
+               res = v1 - v2
+            if op_c == 42:
+               res = v1 * v2
+            if op_c == 47:
+               res = v1 / v2
+            syscall(64, fd_out, ar + pos, (eq + 3) - pos)
+            opt_write_u64(fd_out, res, nbuf)
+            store64(st + 0, load64(st + 0) + 1)
+            return 1
+         # Identity elimination: x + 0, x - 0, x * 1, x * 0
+         if load64(ok2) == 1:
+            if (op_c == 43 or op_c == 45) and v2 == 0:
+               syscall(64, fd_out, ar + pos, (eq + 3) - pos)
+               syscall(64, fd_out, ar + rs, le - rs)
+               store64(st + 8, load64(st + 8) + 1)
+               return 1
+            if op_c == 42 and v2 == 1:
+               syscall(64, fd_out, ar + pos, (eq + 3) - pos)
+               syscall(64, fd_out, ar + rs, le - rs)
+               store64(st + 8, load64(st + 8) + 1)
+               return 1
+            if op_c == 42 and v2 == 0:
+               syscall(64, fd_out, ar + pos, (eq + 3) - pos)
+               syscall(64, fd_out, "0", 1)
+               store64(st + 8, load64(st + 8) + 1)
+               return 1
+         return 0
+      oi = oi + 1
+   return 0
+
+fun opt_run():
+   ar = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+   if ar == 0 or ar == 0 - 1:
+      return 1
+   st = ar + 65536
+   store64(st + 0, 0)
+   store64(st + 8, 0)
+   store64(st + 16, 0)
+   store8(st + 96, 10)
+
+   fd_in = syscall(56, 0 - 100, "sugar.tmp", 0, 0)
+   if fd_in < 0:
+      fd_in = syscall(56, 0 - 100, "in.inq", 0, 0)
+   if fd_in < 0:
+      return 2
+   n = syscall(63, fd_in, ar, 65535)
+   syscall(57, fd_in)
+   if n < 0:
+      return 3
+   fd_out = syscall(56, 0 - 100, "opt.tmp", 577, 420)
+   if fd_out < 0:
+      return 4
+
+   pos = 0
+   skip_dead = 0
+   dead_ind = 0
+   cyc pos < n:
+      eol = pos
+      cyc eol < n and load8(ar + eol) != 10:
+         eol = eol + 1
+      ind = 0
+      cyc pos + ind < eol and load8(ar + pos + ind) == 32:
+         ind = ind + 1
+      s = pos + ind
+      if skip_dead == 1:
+         if s < eol and ind <= dead_ind:
+            skip_dead = 0
+         else:
+            pos = eol + 1
+      if skip_dead == 0:
+         if opt_match(ar, s, eol, "if 0:") == 1 or opt_match(ar, s, eol, "if 1 == 0:") == 1:
+            skip_dead = 1
+            dead_ind = ind
+            store64(st + 16, load64(st + 16) + 1)
+         else:
+            folded = 0
+            if s < eol and load8(ar + s) != 35:
+               folded = opt_try_fold(fd_out, ar, pos, s, eol, st)
+            if folded == 0:
+               syscall(64, fd_out, ar + pos, eol - pos)
+            syscall(64, fd_out, st + 96, 1)
+         pos = eol + 1
+
+   syscall(57, fd_out)
+   syscall(64, 1, "INQ_OPT OK folds=", 17)
+   opt_write_u64(1, load64(st + 0), st + 64)
+   syscall(64, 1, " ids=", 5)
+   opt_write_u64(1, load64(st + 8), st + 64)
+   syscall(64, 1, " dead=", 6)
+   opt_write_u64(1, load64(st + 16), st + 64)
+   syscall(64, 1, st + 96, 1)
+   syscall(215, ar, 131072)
+   return 0
+
+return opt_run()
