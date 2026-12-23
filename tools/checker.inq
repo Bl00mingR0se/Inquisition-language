@@ -1,35 +1,91 @@
-# Inquisition Batch 2 — Token & Delimiter Checker (tools/checker.inq)
-# Pure .inq port of src/checker.rs (bracket balance & missing-close check on tok.tmp)
-# Token record layout (24 bytes): kind(u64), off(u64), len(u64)
-# kind==5: operator/punct; single-char ()[]{} matched against source bytes
+# Inquisition V1.0 — Caret Error Checker (tools/checker.inq v0.2, MAX_ARGS<=6)
+# Scans source text for tabs, semicolons, bad 3-space indent, and unbalanced ()[]{}
+# Prints offending line + ^ caret pointer + one-line fix hint.
 
-fun chk_check_tokens(src, tbase, ntok, stk):
-   top = 0
-   errs = 0
+fun chk_emit_u64(nbuf, v):
+   if v == 0:
+      syscall(64, 1, "0", 1)
+      return 0
+   pos = 24
+   x = v
+   cyc x > 0 and pos > 0:
+      pos = pos - 1
+      store8(nbuf + pos, 48 + (x % 10))
+      x = x / 10
+   syscall(64, 1, nbuf + pos, 24 - pos)
+   return 0
+
+fun chk_print_cstr(s):
+   ml = 0
+   cyc load8(s + ml) != 0:
+      ml = ml + 1
+   syscall(64, 1, s, ml)
+   return 0
+
+fun chk_show_caret(src, lstart, lend, col, line_no, nbuf):
+   syscall(64, 1, "ERR line ", 9)
+   chk_emit_u64(nbuf, line_no)
+   syscall(64, 1, " col ", 5)
+   chk_emit_u64(nbuf, col + 1)
+   say("")
+   store8(nbuf + 25, 10)
+   syscall(64, 1, src + lstart, lend - lstart)
+   syscall(64, 1, nbuf + 25, 1)
    i = 0
-   cyc i < ntok:
-      k = load64(tbase + i * 24)
-      o = load64(tbase + i * 24 + 8)
-      ln = load64(tbase + i * 24 + 16)
-      if k == 5 and ln == 1:
-         ch = load8(src + o)
-         if ch == 40 or ch == 91 or ch == 123:
-            if top < 128:
-               store64(stk + top * 8, ch)
-               top = top + 1
-         else:
-            if ch == 41 or ch == 93 or ch == 125:
-               exp = 40
-               if ch == 93:
-                  exp = 91
-               if ch == 125:
-                  exp = 123
-               if top == 0:
-                  errs = errs + 1
-               else:
-                  got = load64(stk + (top - 1) * 8)
-                  if got != exp:
-                     errs = errs + 1
-                  top = top - 1
+   store8(nbuf + 26, 32)
+   cyc i < col:
+      syscall(64, 1, nbuf + 26, 1)
       i = i + 1
-   return errs + top
+   say("^")
+   return 1
+
+fun chk_scan_source(src, n, nbuf, stk):
+   errs = 0
+   line_no = 1
+   pos = 0
+   top = 0
+   cyc pos < n:
+      eol = pos
+      cyc eol < n and load8(src + eol) != 10:
+         eol = eol + 1
+      c = pos
+      inq = 0
+      cyc c < eol:
+         ch = load8(src + c)
+         if ch == 34:
+            if inq == 0:
+               inq = 1
+            else:
+               inq = 0
+         if ch == 35 and inq == 0:
+            c = eol
+         else:
+            if ch == 9:
+               errs = errs + chk_show_caret(src, pos, eol, c - pos, line_no, nbuf)
+               say("HINT: Use 3 spaces instead of tabs.")
+            if inq == 0 and ch == 59:
+               errs = errs + chk_show_caret(src, pos, eol, c - pos, line_no, nbuf)
+               say("HINT: Remove semicolon (Inquisition is newline-delimited).")
+            if inq == 0 and (ch == 40 or ch == 91 or ch == 123):
+               if top < 128:
+                  store64(stk + top * 8, ch)
+                  top = top + 1
+            if inq == 0 and (ch == 41 or ch == 93 or ch == 125):
+               if top == 0:
+                  errs = errs + chk_show_caret(src, pos, eol, c - pos, line_no, nbuf)
+                  say("HINT: Remove extra closing bracket or add opening pair.")
+               else:
+                  top = top - 1
+            c = c + 1
+      ind = 0
+      cyc pos + ind < eol and load8(src + pos + ind) == 32:
+         ind = ind + 1
+      if pos + ind < eol and load8(src + pos + ind) != 35 and (ind % 3) != 0:
+         errs = errs + chk_show_caret(src, pos, eol, ind, line_no, nbuf)
+         say("HINT: Use multiples of 3 spaces for indentation.")
+      pos = eol + 1
+      line_no = line_no + 1
+   if top > 0:
+      say("ERR: Unclosed bracket at EOF")
+      errs = errs + top
+   return errs
