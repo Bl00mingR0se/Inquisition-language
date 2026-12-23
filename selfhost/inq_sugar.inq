@@ -1,0 +1,131 @@
+# Inquisition V1.0 — Syntax Sugar Desugarer (selfhost/inq_sugar.inq)
+# Reads 'in.inq', rewrites 'elif <cond>:' -> 'else: if <cond>:'
+# and 'for <var> in <start>..<end>:' -> '<var> = <start> / cyc <var> < <end>:'
+# Writes desugared source to 'sugar.tmp' (zero runtime overhead across all 4 targets).
+
+fun sug_match(buf, pos, end_pos, pat):
+   i = 0
+   cyc load8(pat + i) != 0:
+      if pos + i >= end_pos:
+         return 0
+      if load8(buf + pos + i) != load8(pat + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun sug_write_spaces(fd, count, sbuf):
+   i = 0
+   cyc i < count:
+      store8(sbuf, 32)
+      syscall(64, fd, sbuf, 1)
+      i = i + 1
+   return 0
+
+fun sug_run():
+   ar = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+   if ar == 0 or ar == 0 - 1:
+      return 1
+   sbuf = ar + 65536
+   fd_in = syscall(56, 0 - 100, "in.inq", 0, 0)
+   if fd_in < 0:
+      return 2
+   n = syscall(63, fd_in, ar, 65535)
+   syscall(57, fd_in)
+   if n < 0:
+      return 3
+   fd_out = syscall(56, 0 - 100, "sugar.tmp", 577, 420)
+   if fd_out < 0:
+      return 4
+
+   pos = 0
+   extra_ind = 0
+   for_var_len = 0
+   for_var_off = 0
+   for_ind = 0
+   in_for = 0
+   store8(sbuf + 1, 10)
+
+   cyc pos < n:
+      eol = pos
+      cyc eol < n and load8(ar + eol) != 10:
+         eol = eol + 1
+      ind = 0
+      cyc pos + ind < eol and load8(ar + pos + ind) == 32:
+         ind = ind + 1
+      s = pos + ind
+      # Close pending for-loop increment when dedented
+      if in_for == 1 and s < eol and ind <= for_ind:
+         sug_write_spaces(fd_out, for_ind + 3 + extra_ind, sbuf)
+         syscall(64, fd_out, ar + for_var_off, for_var_len)
+         syscall(64, fd_out, " = ", 3)
+         syscall(64, fd_out, ar + for_var_off, for_var_len)
+         syscall(64, fd_out, " + 1", 4)
+         syscall(64, fd_out, sbuf + 1, 1)
+         in_for = 0
+      if sug_match(ar, s, eol, "elif ") == 1:
+         sug_write_spaces(fd_out, ind + extra_ind, sbuf)
+         syscall(64, fd_out, "else:", 5)
+         syscall(64, fd_out, sbuf + 1, 1)
+         extra_ind = extra_ind + 3
+         sug_write_spaces(fd_out, ind + extra_ind, sbuf)
+         syscall(64, fd_out, "if ", 3)
+         syscall(64, fd_out, ar + s + 5, eol - (s + 5))
+         syscall(64, fd_out, sbuf + 1, 1)
+      else:
+         if sug_match(ar, s, eol, "for ") == 1:
+            vp = s + 4
+            vs = vp
+            cyc vp < eol and load8(ar + vp) != 32:
+               vp = vp + 1
+            vl = vp - vs
+            if sug_match(ar, vp, eol, " in ") == 1:
+               rs = vp + 4
+               rp = rs
+               cyc rp + 1 < eol and (load8(ar + rp) != 46 or load8(ar + rp + 1) != 46):
+                  rp = rp + 1
+               es = rp + 2
+               ep = es
+               cyc ep < eol and load8(ar + ep) != 58:
+                  ep = ep + 1
+               sug_write_spaces(fd_out, ind + extra_ind, sbuf)
+               syscall(64, fd_out, ar + vs, vl)
+               syscall(64, fd_out, " = ", 3)
+               syscall(64, fd_out, ar + rs, rp - rs)
+               syscall(64, fd_out, sbuf + 1, 1)
+               sug_write_spaces(fd_out, ind + extra_ind, sbuf)
+               syscall(64, fd_out, "cyc ", 4)
+               syscall(64, fd_out, ar + vs, vl)
+               syscall(64, fd_out, " < ", 3)
+               syscall(64, fd_out, ar + es, ep - es)
+               syscall(64, fd_out, ":", 1)
+               syscall(64, fd_out, sbuf + 1, 1)
+               for_var_off = vs
+               for_var_len = vl
+               for_ind = ind
+               in_for = 1
+            else:
+               sug_write_spaces(fd_out, extra_ind, sbuf)
+               syscall(64, fd_out, ar + pos, eol - pos)
+               syscall(64, fd_out, sbuf + 1, 1)
+         else:
+            if s < eol and ind == 0:
+               extra_ind = 0
+            sug_write_spaces(fd_out, extra_ind, sbuf)
+            syscall(64, fd_out, ar + pos, eol - pos)
+            syscall(64, fd_out, sbuf + 1, 1)
+      pos = eol + 1
+
+   if in_for == 1:
+      sug_write_spaces(fd_out, for_ind + 3 + extra_ind, sbuf)
+      syscall(64, fd_out, ar + for_var_off, for_var_len)
+      syscall(64, fd_out, " = ", 3)
+      syscall(64, fd_out, ar + for_var_off, for_var_len)
+      syscall(64, fd_out, " + 1", 4)
+      syscall(64, fd_out, sbuf + 1, 1)
+
+   syscall(57, fd_out)
+   say("INQ_SUGAR OK")
+   syscall(215, ar, 131072)
+   return 0
+
+return sug_run()
