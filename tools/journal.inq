@@ -1,0 +1,70 @@
+# Inquisition Batch 1 — Crash-Safe Build Journal (tools/journal.inq)
+# Pure .inq port of src/journal.rs (append-only manifest=<rev>, <stage>=<sha256>)
+# AArch64 Linux syscalls: openat=56, read=63, write=64, close=57, renameat=38, unlinkat=35
+
+fun jrn_strlen(s):
+   i = 0
+   cyc load8(s + i) != 0:
+      i = i + 1
+   return i
+
+fun jrn_make_part(dst, out_part):
+   i = 0
+   cyc load8(dst + i) != 0:
+      store8(out_part + i, load8(dst + i))
+      i = i + 1
+   store8(out_part + i, 46)
+   store8(out_part + i + 1, 112)
+   store8(out_part + i + 2, 97)
+   store8(out_part + i + 3, 114)
+   store8(out_part + i + 4, 116)
+   store8(out_part + i + 5, 0)
+   return i + 5
+
+fun jrn_mark_done(jpath, stage, digest64, scratch):
+   # O_WRONLY|O_CREAT|O_APPEND = 1089, mode 0644 = 420
+   fd = syscall(56, 0 - 100, jpath, 1089, 420)
+   if fd < 0:
+      return 0 - 1
+   store8(scratch, 10)
+   syscall(64, fd, stage, jrn_strlen(stage))
+   syscall(64, fd, "=", 1)
+   syscall(64, fd, digest64, jrn_strlen(digest64))
+   syscall(64, fd, scratch, 1)
+   syscall(57, fd)
+   return 0
+
+fun jrn_write_manifest(jpath, manifest, scratch):
+   # O_WRONLY|O_CREAT|O_TRUNC = 577, mode 0644 = 420
+   fd = syscall(56, 0 - 100, jpath, 577, 420)
+   if fd < 0:
+      return 0 - 1
+   store8(scratch, 10)
+   syscall(64, fd, "manifest=", 9)
+   syscall(64, fd, manifest, jrn_strlen(manifest))
+   syscall(64, fd, scratch, 1)
+   syscall(57, fd)
+   return 0
+
+fun jrn_copy_atomic(src, dst, part_buf, io_buf):
+   jrn_make_part(dst, part_buf)
+   fd_in = syscall(56, 0 - 100, src, 0, 0)
+   if fd_in < 0:
+      return 0 - 1
+   fd_out = syscall(56, 0 - 100, part_buf, 577, 420)
+   if fd_out < 0:
+      syscall(57, fd_in)
+      return 0 - 2
+   total = 0
+   cyc 1 == 1:
+      n = syscall(63, fd_in, io_buf, 65536)
+      if n <= 0:
+         break
+      syscall(64, fd_out, io_buf, n)
+      total = total + n
+   syscall(57, fd_in)
+   syscall(57, fd_out)
+   rc = syscall(38, 0 - 100, part_buf, 0 - 100, dst)
+   if rc < 0:
+      return 0 - 3
+   return total
