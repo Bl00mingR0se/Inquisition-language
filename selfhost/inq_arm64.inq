@@ -37,12 +37,12 @@ fun put_u64(buf, off, v):
 fun emit32(ar, insn):
    st = ar + 65664
    pos = load64(st + 0)
-   put_u32(ar + 393216, pos, insn)
+   put_u32(ar + 786432, pos, insn)
    store64(st + 0, pos + 4)
    return pos
 
 fun patch32(ar, pos, insn):
-   put_u32(ar + 393216, pos, insn)
+   put_u32(ar + 786432, pos, insn)
    return 0
 
 fun emit_movz(ar, rd, imm16):
@@ -564,7 +564,7 @@ fun patch_ro_table(ar):
    ro_base_va = 4194424 + code_len
    rcnt = load64(st + 56)
    rp = ar + 80128
-   elf = ar + 393216
+   elf = ar + 786432
    i = 0
    cyc i < rcnt:
       cpos = load64(rp + i * 16)
@@ -814,7 +814,7 @@ fun compile_ir(ar):
    return 0
 
 fun main_arm64():
-   ar = syscall(222, 0, 1048576, 3, 34, 0 - 1, 0)
+   ar = syscall(222, 0, 2097152, 3, 34, 0 - 1, 0)
    if ar == 0 or ar == 0 - 1:
       return 1
    st = ar + 65664
@@ -845,7 +845,7 @@ fun main_arm64():
    fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
       return 6
-   tread = syscall(63, fd_tok, ar + 262144, 131064)
+   tread = syscall(63, fd_tok, ar + 262144, 524280)
    syscall(57, fd_tok)
    if tread <= 0:
       return 7
@@ -856,7 +856,7 @@ fun main_arm64():
    code_end = load64(st + 0)
    ro_len = load64(st + 8)
    ro = ar + 96512
-   elf = ar + 393216
+   elf = ar + 786432
    m = 0
    cyc m < ro_len:
       store8(elf + code_end + m, load8(ro + m))
@@ -885,7 +885,7 @@ fun main_arm64():
    syscall(64, 1, " fn=", 4)
    print_u64(nbuf, load64(st + 16))
    say("")
-   syscall(215, ar, 1048576)
+   syscall(215, ar, 2097152)
    return 0
 
 return main_arm64()
