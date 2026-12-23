@@ -99,6 +99,10 @@ jobs:
           RC=$?
           set -e
           printf "OUT=[%s] RC=[%s]\n" "$OUT" "$RC"
+          if [ "$RC" -ne 42 ]; then
+            otool -l out.macho || true
+            lldb -b -o "run" -o "reg read pc lr sp x0 x1 x2 x16 x19" -o "x/4i \$pc" ./out.macho || true
+          fi
           EXP=$(printf "PARITY_OK\nDEFER_A\nDEFER_B")
           test "$OUT" = "$EXP"
           test "$RC" = "42"
