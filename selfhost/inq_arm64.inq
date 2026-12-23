@@ -608,6 +608,35 @@ fun write_elf_hdr(buf, total_sz):
    put_u64(buf, 112, 4096)
    return 120
 
+fun push_defer(ar, ta, tb):
+   st = ar + 65664
+   dc = load64(st + 112)
+   if dc < 16:
+      dt = ar + 129280
+      store64(dt + dc * 16, ta)
+      store64(dt + dc * 16 + 8, tb)
+      store64(st + 112, dc + 1)
+   return 0
+
+fun flush_defers(ar):
+   st = ar + 65664
+   dc = load64(st + 112)
+   if dc == 0:
+      return 0
+   dt = ar + 129280
+   emit32(ar, 4162785248)
+   k = dc
+   cyc k > 0:
+      k = k - 1
+      da = load64(dt + k * 16)
+      db = load64(dt + k * 16 + 8)
+      if da + 2 < db and tok_k(ar, da) == 1 and match_kw(ar + tok_o(ar, da), tok_l(ar, da), "say") == 1:
+         emit_say_stmt(ar, da, db)
+      else:
+         emit_expr(ar, da, db)
+   emit32(ar, 4165011424)
+   return 0
+
 fun compile_ir(ar):
    st = ar + 65664
    ir_base = ar + 131072
@@ -634,6 +663,7 @@ fun compile_ir(ar):
          in_f = 1
          store64(st + 88, 1)
          store64(st + 24, 0)
+         store64(st + 112, 0)
          fn_off = load64(st + 0)
          add_fn(ar, ta, tb, fn_off)
          emit_fn_prologue(ar)
@@ -645,11 +675,14 @@ fun compile_ir(ar):
          else:
             if op == 3 and in_f == 1:
                emit_movz(ar, 0, 0)
+               flush_defers(ar)
                emit_fn_epilogue(ar)
                in_f = 0
                store64(st + 88, 0)
             else:
                if in_f == 1:
+                  if op == 9:
+                     push_defer(ar, ta, tb)
                   if op == 10:
                      eol = find_eol(ar, tc)
                      emit_expr(ar, tc, eol)
@@ -658,6 +691,7 @@ fun compile_ir(ar):
                   else:
                      if op == 11:
                         emit_expr(ar, ta, tb)
+                        flush_defers(ar)
                         emit_fn_epilogue(ar)
                      else:
                         if op == 12:
@@ -720,6 +754,7 @@ fun compile_ir(ar):
    top_off = load64(st + 0)
    emit_b(ar, entry_jmp, top_off)
    store64(st + 24, 0)
+   store64(st + 112, 0)
    emit32(ar, 3506963455)
    emit32(ar, 2432697331)
 
@@ -738,6 +773,8 @@ fun compile_ir(ar):
             in_f = 0
          else:
             if in_f == 0:
+               if op == 9:
+                  push_defer(ar, ta, tb)
                if op == 10:
                   eol = find_eol(ar, tc)
                   emit_expr(ar, tc, eol)
@@ -746,6 +783,7 @@ fun compile_ir(ar):
                else:
                   if op == 11:
                      emit_expr(ar, ta, tb)
+                     flush_defers(ar)
                      emit_movz(ar, 8, 93)
                      emit32(ar, 3556769793)
                   else:
