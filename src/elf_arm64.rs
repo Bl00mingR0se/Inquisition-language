@@ -7,7 +7,7 @@ const BASE_VADDR: u64 = 0x40_0000;
 const ELF_HEADER_SIZE: usize = 64;
 const PROG_HEADER_SIZE: usize = 56;
 const ENTRY_OFFSET: usize = ELF_HEADER_SIZE + PROG_HEADER_SIZE; // 0x78
-const MAX_LOCALS: usize = 32; // 32 * 8 = 256 bytes (fits 9-bit signed unscaled offset)
+const MAX_LOCALS: usize = 64; // 64 * 8 = 512 bytes (matches elf_x64.rs)
 const MAX_ARGS: usize = 6;    // AAPCS64: x0..x5
 
 const PUSH_X9: u32 = 0xF81F_0FE9;  // str x9, [sp, #-16]!
@@ -36,6 +36,22 @@ fn stur_fp(rt: u32, neg_off: i32) -> u32 {
 fn ldur_fp(rt: u32, neg_off: i32) -> u32 {
     let imm9 = (neg_off as u32) & 0x1FF;
     0xF840_03A0 | (imm9 << 12) | (rt & 0x1F)
+}
+
+#[inline]
+fn sub_x11_fp(pos_off: u32) -> u32 {
+    debug_assert!(pos_off <= 4095);
+    0xD100_0000 | (pos_off << 10) | (29 << 5) | 11 // sub x11, x29, #pos_off
+}
+
+#[inline]
+fn str_x11(rt: u32) -> u32 {
+    0xF900_0160 | (rt & 0x1F) // str rt, [x11]
+}
+
+#[inline]
+fn ldr_x11(rt: u32) -> u32 {
+    0xF940_0160 | (rt & 0x1F) // ldr rt, [x11]
 }
 
 #[inline]
@@ -106,10 +122,28 @@ impl Arm64Ctx {
     }
 
     fn emit_prologue(&mut self) {
-        // stp x29, x30, [sp, #-16]!; mov x29, sp; sub sp, sp, #256
+        // stp x29, x30, [sp, #-16]!; mov x29, sp; sub sp, sp, #512
         self.insns.push(0xA9BF_7BFD);
         self.insns.push(0x9100_03FD);
-        self.insns.push(0xD104_03FF);
+        self.insns.push(0xD108_03FF);
+    }
+
+    fn emit_store_local(&mut self, rt: u32, neg_off: i32) {
+        if neg_off >= -256 {
+            self.insns.push(stur_fp(rt, neg_off));
+        } else {
+            self.insns.push(sub_x11_fp((-neg_off) as u32));
+            self.insns.push(str_x11(rt));
+        }
+    }
+
+    fn emit_load_local(&mut self, rt: u32, neg_off: i32) {
+        if neg_off >= -256 {
+            self.insns.push(ldur_fp(rt, neg_off));
+        } else {
+            self.insns.push(sub_x11_fp((-neg_off) as u32));
+            self.insns.push(ldr_x11(rt));
+        }
     }
 
     fn emit_epilogue_ret(&mut self) {
@@ -168,7 +202,7 @@ impl Arm64Ctx {
                     .locals
                     .get(name)
                     .ok_or_else(|| format!("undefined variable '{}' in native ARM64 codegen", name))?;
-                self.insns.push(ldur_fp(9, off));
+                self.emit_load_local(9, off);
                 self.insns.push(PUSH_X9);
                 Ok(())
             }
@@ -355,7 +389,7 @@ impl Arm64Ctx {
                 self.emit_expr(value)?;
                 let off = self.slot_offset(name)?;
                 self.insns.push(POP_X9);
-                self.insns.push(stur_fp(9, off));
+                self.emit_store_local(9, off);
                 Ok(())
             }
             Stmt::If { cond, then_body, else_body } => {
@@ -455,7 +489,7 @@ impl Arm64Ctx {
         self.emit_prologue();
         for (i, p) in params.iter().enumerate() {
             let off = self.slot_offset(p)?;
-            self.insns.push(stur_fp(i as u32, off));
+            self.emit_store_local(i as u32, off);
         }
         for s in body {
             self.emit_stmt(s)?;
