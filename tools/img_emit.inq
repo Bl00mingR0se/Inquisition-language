@@ -1,0 +1,108 @@
+# Inquisition Batch 2 — Android Boot/Image Emitter (tools/img_emit.inq)
+# Pure .inq port of src/img_emit.rs (flat, android-v0 2048B, android-v4 4096B)
+# AArch64 Linux syscalls: openat=56, read=63, write=64, close=57, renameat=38, lseek=62
+
+fun img_put_u32(buf, off, v):
+   x = v
+   if x < 0:
+      x = x + 65536 * 65536
+   i = 0
+   cyc i < 4:
+      store8(buf + off + i, x % 256)
+      x = x / 256
+      i = i + 1
+   return off + 4
+
+fun img_align_up(n, align):
+   rem = n % align
+   if rem == 0:
+      return n
+   return n + (align - rem)
+
+fun img_write_android_magic(hdr):
+   store8(hdr + 0, 65)
+   store8(hdr + 1, 78)
+   store8(hdr + 2, 68)
+   store8(hdr + 3, 82)
+   store8(hdr + 4, 79)
+   store8(hdr + 5, 73)
+   store8(hdr + 6, 68)
+   store8(hdr + 7, 33)
+   return 0
+
+fun img_stream_copy(fd_in, fd_out, buf):
+   total = 0
+   cyc 1 == 1:
+      n = syscall(63, fd_in, buf, 65536)
+      if n <= 0:
+         break
+      syscall(64, fd_out, buf, n)
+      total = total + n
+   return total
+
+fun img_write_zeros(fd_out, count, zbuf):
+   rem = count
+   cyc rem > 0:
+      chunk = rem
+      if chunk > 65536:
+         chunk = 65536
+      syscall(64, fd_out, zbuf, chunk)
+      rem = rem - chunk
+   return 0
+
+fun img_file_size(path):
+   fd = syscall(56, 0 - 100, path, 0, 0)
+   if fd < 0:
+      return 0 - 1
+   sz = syscall(62, fd, 0, 2)
+   syscall(57, fd)
+   return sz
+
+fun img_emit_android(ver, kernel_path, ramdisk_path, out_part, out_dst, hdr, io_buf, zbuf):
+   ksz = img_file_size(kernel_path)
+   if ksz < 0:
+      return 0 - 1
+   rsz = 0
+   if ramdisk_path != 0:
+      rsz = img_file_size(ramdisk_path)
+      if rsz < 0:
+         rsz = 0
+   page = 2048
+   if ver == 4:
+      page = 4096
+   i = 0
+   cyc i < page:
+      store8(hdr + i, 0)
+      i = i + 1
+   img_write_android_magic(hdr)
+   img_put_u32(hdr, 8, ksz)
+   if ver == 4:
+      img_put_u32(hdr, 12, rsz)
+      img_put_u32(hdr, 40, 4)
+   else:
+      img_put_u32(hdr, 16, rsz)
+      img_put_u32(hdr, 36, page)
+      img_put_u32(hdr, 40, 0)
+
+   fd_out = syscall(56, 0 - 100, out_part, 577, 420)
+   if fd_out < 0:
+      return 0 - 2
+   syscall(64, fd_out, hdr, page)
+   fd_k = syscall(56, 0 - 100, kernel_path, 0, 0)
+   if fd_k < 0:
+      syscall(57, fd_out)
+      return 0 - 3
+   wrote_k = img_stream_copy(fd_k, fd_out, io_buf)
+   syscall(57, fd_k)
+   img_write_zeros(fd_out, img_align_up(wrote_k, page) - wrote_k, zbuf)
+   if rsz > 0 and ramdisk_path != 0:
+      fd_r = syscall(56, 0 - 100, ramdisk_path, 0, 0)
+      if fd_r >= 0:
+         wrote_r = img_stream_copy(fd_r, fd_out, io_buf)
+         syscall(57, fd_r)
+         img_write_zeros(fd_out, img_align_up(wrote_r, page) - wrote_r, zbuf)
+   syscall(57, fd_out)
+   rc = syscall(38, 0 - 100, out_part, 0 - 100, out_dst)
+   if rc < 0:
+      return 0 - 4
+   return 0
