@@ -1,0 +1,73 @@
+# Inquisition Batch 1 — RAM Telemetry (tools/telemetry.inq)
+# Pure .inq port of src/telemetry.rs (reads Linux/Android /proc/self/status)
+# AArch64 Linux syscalls: openat=56, read=63, write=64, close=57
+
+fun tel_print_u64(nbuf, v):
+   if v == 0:
+      syscall(64, 1, "0", 1)
+      return 0
+   pos = 24
+   x = v
+   cyc x > 0 and pos > 0:
+      pos = pos - 1
+      d = x % 10
+      store8(nbuf + pos, 48 + d)
+      x = x / 10
+   syscall(64, 1, nbuf + pos, 24 - pos)
+   return 0
+
+fun tel_match_prefix(buf, off, slen, pat):
+   i = 0
+   cyc load8(pat + i) != 0:
+      if off + i >= slen:
+         return 0
+      if load8(buf + off + i) != load8(pat + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun tel_parse_kb(buf, off, slen):
+   i = off
+   cyc i < slen and (load8(buf + i) == 32 or load8(buf + i) == 9):
+      i = i + 1
+   acc = 0
+   cyc i < slen and load8(buf + i) >= 48 and load8(buf + i) <= 57:
+      acc = acc * 10 + (load8(buf + i) - 48)
+      i = i + 1
+   return acc
+
+fun tel_read_mem_kb(buf, out_pair):
+   fd = syscall(56, 0 - 100, "/proc/self/status", 0, 0)
+   if fd < 0:
+      return 0
+   n = syscall(63, fd, buf, 4095)
+   syscall(57, fd)
+   if n <= 0:
+      return 0
+   store8(buf + n, 0)
+   rss = 0
+   hwm = 0
+   i = 0
+   cyc i < n:
+      if tel_match_prefix(buf, i, n, "VmRSS:") == 1:
+         rss = tel_parse_kb(buf, i + 6, n)
+      if tel_match_prefix(buf, i, n, "VmHWM:") == 1:
+         hwm = tel_parse_kb(buf, i + 6, n)
+      cyc i < n and load8(buf + i) != 10:
+         i = i + 1
+      i = i + 1
+   store64(out_pair, rss)
+   store64(out_pair + 8, hwm)
+   return 1
+
+fun tel_log_ram(buf, nbuf, out_pair):
+   ok = tel_read_mem_kb(buf, out_pair)
+   if ok == 1:
+      syscall(64, 1, "RAM: rss=", 9)
+      tel_print_u64(nbuf, load64(out_pair))
+      syscall(64, 1, " KB, peak=", 10)
+      tel_print_u64(nbuf, load64(out_pair + 8))
+      say(" KB")
+   else:
+      say("RAM: unavailable")
+   return ok
