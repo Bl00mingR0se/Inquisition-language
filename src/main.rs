@@ -6,6 +6,7 @@ mod eval;
 mod img_emit;
 mod journal;
 mod lexer;
+mod lower;
 mod manifest;
 mod obj_link;
 mod parser;
