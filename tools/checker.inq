@@ -1,0 +1,35 @@
+# Inquisition Batch 2 — Token & Delimiter Checker (tools/checker.inq)
+# Pure .inq port of src/checker.rs (bracket balance & missing-close check on tok.tmp)
+# Token record layout (24 bytes): kind(u64), off(u64), len(u64)
+# kind==5: operator/punct; single-char ()[]{} matched against source bytes
+
+fun chk_check_tokens(src, tbase, ntok, stk):
+   top = 0
+   errs = 0
+   i = 0
+   cyc i < ntok:
+      k = load64(tbase + i * 24)
+      o = load64(tbase + i * 24 + 8)
+      ln = load64(tbase + i * 24 + 16)
+      if k == 5 and ln == 1:
+         ch = load8(src + o)
+         if ch == 40 or ch == 91 or ch == 123:
+            if top < 128:
+               store64(stk + top * 8, ch)
+               top = top + 1
+         else:
+            if ch == 41 or ch == 93 or ch == 125:
+               exp = 40
+               if ch == 93:
+                  exp = 91
+               if ch == 125:
+                  exp = 123
+               if top == 0:
+                  errs = errs + 1
+               else:
+                  got = load64(stk + (top - 1) * 8)
+                  if got != exp:
+                     errs = errs + 1
+                  top = top - 1
+      i = i + 1
+   return errs + top
