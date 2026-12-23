@@ -1,5 +1,6 @@
 use crate::ast::{BinOp, Expr, Stmt};
 use crate::lexer::{Token, TokenKind};
+use crate::lower::{splice_defers_in_stmts, GenericTemplate, V08Ctx};
 
 #[derive(Debug, Clone)]
 pub struct ParseError {
@@ -11,11 +12,12 @@ pub struct ParseError {
 pub struct Parser<'a> {
     tokens: &'a [Token],
     pos: usize,
+    ctx: V08Ctx,
 }
 
 impl<'a> Parser<'a> {
     pub fn new(tokens: &'a [Token]) -> Self {
-        Self { tokens, pos: 0 }
+        Self { tokens, pos: 0, ctx: V08Ctx::new() }
     }
 
     fn peek(&self) -> &Token {
@@ -60,40 +62,81 @@ impl<'a> Parser<'a> {
             stmts.push(self.parse_stmt()?);
             self.skip_newlines();
         }
-        Ok(stmts)
+        let mut out = Vec::with_capacity(stmts.len() + self.ctx.extra_defs.len());
+        out.append(&mut self.ctx.extra_defs);
+        out.append(&mut stmts);
+        Ok(out)
     }
 
     fn parse_block(&mut self) -> Result<Vec<Stmt>, ParseError> {
         self.expect(TokenKind::Colon, "':'")?;
         self.skip_newlines();
         self.expect(TokenKind::Indent, "a 3-space indented block")?;
+        self.ctx.push_defer_scope();
         let mut body = Vec::new();
         self.skip_newlines();
         while !matches!(self.peek().kind, TokenKind::Dedent | TokenKind::Eof) {
-            body.push(self.parse_stmt()?);
+            let st = self.parse_stmt()?;
+            body.push(st);
             self.skip_newlines();
         }
         if self.peek().kind == TokenKind::Dedent {
             self.advance();
         }
-        Ok(body)
+        let defers = self.ctx.pop_defer_scope();
+        Ok(splice_defers_in_stmts(body, &defers))
     }
     fn parse_stmt(&mut self) -> Result<Stmt, ParseError> {
         match self.peek().kind.clone() {
             TokenKind::Def => {
                 self.advance();
-                let name = match self.advance().kind {
+                let raw_name = match self.advance().kind {
                     TokenKind::Ident(s) => s,
-                    _ => return Err(self.err("Expected a function name after 'def'.")),
+                    _ => return Err(self.err("Expected a function name after 'fun'.")),
                 };
+                let name = if self.peek().kind == TokenKind::Dot {
+                    self.advance();
+                    let method = match self.advance().kind {
+                        TokenKind::Ident(m) => m,
+                        _ => return Err(self.err("Expected a method name after '.'.")),
+                    };
+                    self.ctx.register_method(&raw_name, &method)
+                } else {
+                    self.ctx.qualify(&raw_name)
+                };
+                let mut type_params = Vec::new();
+                if self.peek().kind == TokenKind::Lt {
+                    self.advance();
+                    if self.peek().kind != TokenKind::Gt {
+                        loop {
+                            match self.advance().kind {
+                                TokenKind::Ident(tp) => type_params.push(tp),
+                                _ => return Err(self.err("Expected a type parameter name.")),
+                            }
+                            if self.peek().kind == TokenKind::Comma {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect(TokenKind::Gt, "'>'")?;
+                }
                 self.expect(TokenKind::LParen, "'('")?;
                 let mut params = Vec::new();
                 if self.peek().kind != TokenKind::RParen {
                     loop {
-                        match self.advance().kind {
-                            TokenKind::Ident(p) => params.push(p),
+                        let p = match self.advance().kind {
+                            TokenKind::Ident(p) => p,
                             _ => return Err(self.err("Expected a parameter name.")),
+                        };
+                        if self.peek().kind == TokenKind::Colon {
+                            self.advance();
+                            if let TokenKind::Ident(pty) = self.advance().kind {
+                                self.ctx.var_types.insert(p.clone(), pty);
+                            }
                         }
+                        params.push(p);
                         if self.peek().kind == TokenKind::Comma {
                             self.advance();
                         } else {
@@ -103,7 +146,98 @@ impl<'a> Parser<'a> {
                 }
                 self.expect(TokenKind::RParen, "')'")?;
                 let body = self.parse_block()?;
-                Ok(Stmt::Def { name, params, body })
+                if !type_params.is_empty() {
+                    self.ctx.register_generic(GenericTemplate {
+                        name: raw_name,
+                        type_params,
+                        params,
+                        body,
+                    });
+                    Ok(Stmt::Expr(Expr::None))
+                } else {
+                    Ok(Stmt::Def { name, params, body })
+                }
+            }
+            TokenKind::Mod => {
+                self.advance();
+                let mname = match self.advance().kind {
+                    TokenKind::Ident(s) => s,
+                    _ => return Err(self.err("Expected a module name after 'mod'.")),
+                };
+                self.ctx.mod_prefix.push(mname);
+                let mut body = self.parse_block()?;
+                self.ctx.mod_prefix.pop();
+                // Flatten module defs into top-level namespace
+                if body.len() == 1 {
+                    Ok(body.remove(0))
+                } else {
+                    let last = body.pop().unwrap_or(Stmt::Expr(Expr::None));
+                    for s in body {
+                        self.ctx.extra_defs.push(s);
+                    }
+                    Ok(last)
+                }
+            }
+            TokenKind::Struct => {
+                self.advance();
+                let sname = match self.advance().kind {
+                    TokenKind::Ident(s) => s,
+                    _ => return Err(self.err("Expected a struct name after 'struct'.")),
+                };
+                self.expect(TokenKind::Colon, "':'")?;
+                self.skip_newlines();
+                self.expect(TokenKind::Indent, "a 3-space indented struct body")?;
+                let mut fields = Vec::new();
+                self.skip_newlines();
+                while !matches!(self.peek().kind, TokenKind::Dedent | TokenKind::Eof) {
+                    let fname = match self.advance().kind {
+                        TokenKind::Ident(s) => s,
+                        _ => return Err(self.err("Expected a field name.")),
+                    };
+                    self.expect(TokenKind::Colon, "':'")?;
+                    let fty = match self.advance().kind {
+                        TokenKind::Ident(s) => s,
+                        _ => return Err(self.err("Expected a field type.")),
+                    };
+                    fields.push((fname, fty));
+                    self.skip_newlines();
+                }
+                if self.peek().kind == TokenKind::Dedent {
+                    self.advance();
+                }
+                Ok(self.ctx.register_struct(&sname, fields))
+            }
+            TokenKind::Iface => {
+                self.advance();
+                let iname = match self.advance().kind {
+                    TokenKind::Ident(s) => s,
+                    _ => return Err(self.err("Expected an interface name after 'iface'.")),
+                };
+                self.expect(TokenKind::Colon, "':'")?;
+                self.skip_newlines();
+                self.expect(TokenKind::Indent, "a 3-space indented interface body")?;
+                let mut methods = Vec::new();
+                self.skip_newlines();
+                while !matches!(self.peek().kind, TokenKind::Dedent | TokenKind::Eof) {
+                    let mname = match self.advance().kind {
+                        TokenKind::Ident(s) => s,
+                        _ => return Err(self.err("Expected an interface method name.")),
+                    };
+                    methods.push(mname);
+                    self.skip_newlines();
+                }
+                if self.peek().kind == TokenKind::Dedent {
+                    self.advance();
+                }
+                Ok(self.ctx.register_iface(&iname, methods))
+            }
+            TokenKind::Defer => {
+                self.advance();
+                let deferred = self.parse_stmt()?;
+                if let Err(msg) = self.ctx.add_defer(deferred) {
+                    return Err(self.err(msg));
+                }
+                Ok(Stmt::Expr(Expr::None))
             }
             TokenKind::If => {
                 self.advance();
@@ -135,7 +269,20 @@ impl<'a> Parser<'a> {
                 }
             }
             TokenKind::Ident(name) => {
-                if self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::Eq) {
+                if self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::Dot)
+                    && matches!(self.tokens.get(self.pos + 2).map(|t| &t.kind), Some(TokenKind::Ident(_)))
+                    && self.tokens.get(self.pos + 3).map(|t| &t.kind) == Some(&TokenKind::Eq)
+                {
+                    self.advance(); // ident
+                    self.advance(); // .
+                    let field = match self.advance().kind {
+                        TokenKind::Ident(f) => f,
+                        _ => unreachable!(),
+                    };
+                    self.advance(); // =
+                    let value = self.parse_expr()?;
+                    Ok(self.ctx.lower_field_store(&name, &field, value))
+                } else if self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&TokenKind::Eq) {
                     self.advance(); // ident
                     self.advance(); // =
                     let value = self.parse_expr()?;
@@ -267,7 +414,37 @@ impl<'a> Parser<'a> {
                 Expr::List(items)
             }
             TokenKind::Ident(name) => {
-                if self.peek().kind == TokenKind::LParen {
+                if self.peek().kind == TokenKind::Lt
+                    && matches!(self.tokens.get(self.pos + 1).map(|t| &t.kind), Some(TokenKind::Ident(_)))
+                    && self.ctx.generics.contains_key(&name)
+                {
+                    self.advance(); // <
+                    let mut type_args = Vec::new();
+                    while self.peek().kind != TokenKind::Gt && self.peek().kind != TokenKind::Eof {
+                        if let TokenKind::Ident(ta) = self.advance().kind {
+                            type_args.push(ta);
+                        }
+                        if self.peek().kind == TokenKind::Comma {
+                            self.advance();
+                        }
+                    }
+                    self.expect(TokenKind::Gt, "'>'")?;
+                    let mangled = self.ctx.instantiate_generic(&name, &type_args).map_err(|m| self.err(m))?;
+                    self.expect(TokenKind::LParen, "'('")?;
+                    let mut args = Vec::new();
+                    if self.peek().kind != TokenKind::RParen {
+                        loop {
+                            args.push(self.parse_expr()?);
+                            if self.peek().kind == TokenKind::Comma {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect(TokenKind::RParen, "')'")?;
+                    Expr::Call { callee: mangled, args }
+                } else if self.peek().kind == TokenKind::LParen {
                     self.advance();
                     let mut args = Vec::new();
                     if self.peek().kind != TokenKind::RParen {
@@ -297,11 +474,38 @@ impl<'a> Parser<'a> {
                 message: format!("Unexpected token {:?} in expression.", tok.kind),
             }),
         };
-        while self.peek().kind == TokenKind::LBracket {
-            self.advance();
-            let index = self.parse_expr()?;
-            self.expect(TokenKind::RBracket, "']'")?;
-            expr = Expr::Index { target: Box::new(expr), index: Box::new(index) };
+        while matches!(self.peek().kind, TokenKind::LBracket | TokenKind::Dot) {
+            if self.peek().kind == TokenKind::LBracket {
+                self.advance();
+                let index = self.parse_expr()?;
+                self.expect(TokenKind::RBracket, "']'")?;
+                expr = Expr::Index { target: Box::new(expr), index: Box::new(index) };
+            } else {
+                self.advance(); // .
+                let member = match self.advance().kind {
+                    TokenKind::Ident(m) => m,
+                    _ => return Err(self.err("Expected field or method name after '.'.")),
+                };
+                if self.peek().kind == TokenKind::LParen {
+                    self.advance();
+                    let mut args = vec![expr.clone()];
+                    if self.peek().kind != TokenKind::RParen {
+                        loop {
+                            args.push(self.parse_expr()?);
+                            if self.peek().kind == TokenKind::Comma {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect(TokenKind::RParen, "')'")?;
+                    let callee = self.ctx.resolve_method(&expr, &member).unwrap_or_else(|| member.clone());
+                    expr = Expr::Call { callee, args };
+                } else {
+                    expr = self.ctx.lower_field_load(expr, &member);
+                }
+            }
         }
         Ok(expr)
     }
