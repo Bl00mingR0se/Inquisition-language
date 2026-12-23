@@ -262,7 +262,10 @@ fun lex_file(arena):
                         start = pos + 1
                         pos = pos + 1
                         cyc pos < nread and load8(arena + pos) != q:
-                           pos = pos + 1
+                           if load8(arena + pos) == 92 and pos + 1 < nread:
+                              pos = pos + 2
+                           else:
+                              pos = pos + 1
                         tlen = pos - start
                         if pos < nread:
                            pos = pos + 1
