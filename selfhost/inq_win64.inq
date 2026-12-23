@@ -12,7 +12,7 @@ fun put_u16(buf, off, v):
 fun put_u32(buf, off, v):
    x = v
    if x < 0:
-      x = x + 4294967296
+      x = x + 65536 * 65536
    i = 0
    cyc i < 4:
       store8(buf + off + i, x % 256)
@@ -27,6 +27,11 @@ fun put_u64(buf, off, v):
       store8(buf + off + i, x % 256)
       x = x / 256
       i = i + 1
+   return off + 8
+
+fun put_u64_hilo(buf, off, lo, hi):
+   put_u32(buf, off, lo)
+   put_u32(buf, off + 4, hi)
    return off + 8
 
 fun put_cstr(buf, off, s):
@@ -117,7 +122,7 @@ fun write_pe_headers(pe):
    put_u16(pe, 152, 523)          # Magic = 0x020B
    put_u32(pe, 168, 4096)         # AddressOfEntryPoint = 0x1000
    put_u32(pe, 172, 4096)         # BaseOfCode = 0x1000
-   put_u64(pe, 176, 5368709120)   # ImageBase = 0x140000000
+   put_u64_hilo(pe, 176, 1073741824, 1) # ImageBase = 0x140000000
    put_u32(pe, 184, 4096)         # SectionAlignment = 0x1000
    put_u32(pe, 188, 512)          # FileAlignment = 0x200
    put_u16(pe, 192, 6)            # MajorOSVersion
