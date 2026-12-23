@@ -1,5 +1,8 @@
-# Inquisition V1.0 Standard Library Helper (stdlib/core_v10.inq)
-# Reusable zero-boilerplate helpers: say_u64, say_i64, str_eq
+# Inquisition V1.0 Standard Library Helper (stdlib/core_v10.inq v0.2)
+# Reusable zero-boilerplate helpers:
+#   - Printing & strings: say_u64, say_i64, str_eq
+#   - Fat-pointer slices (16 B: [ptr:u64, len:u64]): slice_init/ptr/len/get8/set8/get64/set64/eq
+#   - Explicit Result values (16 B: [val:u64, err:u64]): res_ok/err/is_err/val/code
 
 fun say_u64(nbuf, v):
    if v == 0:
@@ -34,3 +37,75 @@ fun str_eq(a, b):
          return 1
       i = i + 1
    return 0
+
+fun slice_init(sl, ptr, len):
+   store64(sl + 0, ptr)
+   store64(sl + 8, len)
+   return 0
+
+fun slice_ptr(sl):
+   return load64(sl + 0)
+
+fun slice_len(sl):
+   return load64(sl + 8)
+
+fun slice_get8(sl, idx):
+   n = load64(sl + 8)
+   if idx < 0 or idx >= n:
+      return 0
+   return load8(load64(sl + 0) + idx)
+
+fun slice_set8(sl, idx, val):
+   n = load64(sl + 8)
+   if idx < 0 or idx >= n:
+      return 1
+   store8(load64(sl + 0) + idx, val)
+   return 0
+
+fun slice_get64(sl, idx):
+   n = load64(sl + 8)
+   if idx < 0 or idx >= n:
+      return 0
+   return load64(load64(sl + 0) + idx * 8)
+
+fun slice_set64(sl, idx, val):
+   n = load64(sl + 8)
+   if idx < 0 or idx >= n:
+      return 1
+   store64(load64(sl + 0) + idx * 8, val)
+   return 0
+
+fun slice_eq(a, b):
+   na = load64(a + 8)
+   nb = load64(b + 8)
+   if na != nb:
+      return 0
+   pa = load64(a + 0)
+   pb = load64(b + 0)
+   i = 0
+   cyc i < na:
+      if load8(pa + i) != load8(pb + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun res_ok(r, val):
+   store64(r + 0, val)
+   store64(r + 8, 0)
+   return 0
+
+fun res_err(r, code):
+   store64(r + 0, 0)
+   store64(r + 8, code)
+   return 0
+
+fun res_is_err(r):
+   if load64(r + 8) != 0:
+      return 1
+   return 0
+
+fun res_val(r):
+   return load64(r + 0)
+
+fun res_code(r):
+   return load64(r + 8)
