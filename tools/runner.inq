@@ -1,0 +1,23 @@
+# Inquisition Batch 1 — Sequential Stage Runner (tools/runner.inq)
+# Pure .inq port of src/runner.rs (spawn + wait4 + atomic copy helper)
+# AArch64 Linux syscalls: clone=220, execve=221, wait4=260, exit=93, openat=56
+
+fun run_exec_wait(prog, argv, status_buf):
+   pid = syscall(220, 17, 0, 0, 0, 0)
+   if pid < 0:
+      return 0 - 1
+   if pid == 0:
+      syscall(221, prog, argv, 0)
+      syscall(93, 127)
+   w = syscall(260, pid, status_buf, 0, 0)
+   if w < 0:
+      return 0 - 2
+   st = load64(status_buf) % 65536
+   return (st / 256) % 256
+
+fun run_file_exists(path):
+   fd = syscall(56, 0 - 100, path, 0, 0)
+   if fd < 0:
+      return 0
+   syscall(57, fd)
+   return 1
