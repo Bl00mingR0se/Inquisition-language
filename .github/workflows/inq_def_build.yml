@@ -18,8 +18,8 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release
-      - run: ./target/release/inquisition --emit-elf tools/inq_def.inq inq_def-arm64
+      - run: mkdir -p out && ./target/release/inquisition --emit-arm64 tools/inq_def.inq out/inq_def-arm64
       - uses: actions/upload-artifact@v4
         with:
           name: inq_def-arm64
-          path: inq_def-arm64
+          path: out/inq_def-arm64
