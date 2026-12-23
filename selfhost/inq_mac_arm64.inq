@@ -430,6 +430,9 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
    target = find_fn(ar, name_off, name_len)
    if target >= 0:
       emit_bl(ar, target)
+   else:
+      cpos = emit32(ar, 3573751839)
+      record_call_patch(ar, cpos, name_off, name_len)
    return 0
 
 fun emit_say_stmt(ar, ta, tb):
@@ -597,6 +600,35 @@ fun emit_expr(ar, start, end_pos):
    flush_ops_prec(ar, 1)
    return 0
 
+fun record_call_patch(ar, cpos, name_off, name_len):
+   cnt = load64(ar + 290000)
+   if cnt >= 1024:
+      return 0
+   cp = ar + 262144 + cnt * 24
+   store64(cp + 0, cpos)
+   store64(cp + 8, name_off)
+   store64(cp + 16, name_len)
+   store64(ar + 290000, cnt + 1)
+   return 0
+
+fun patch_call_table(ar):
+   cnt = load64(ar + 290000)
+   i = 0
+   cyc i < cnt:
+      cp = ar + 262144 + i * 24
+      cpos = load64(cp + 0)
+      no = load64(cp + 8)
+      nl = load64(cp + 16)
+      target = find_fn(ar, no, nl)
+      if target >= 0:
+         dw = (target - cpos) / 4
+         if dw < 0:
+            dw = dw + 67108864
+         imm26 = dw % 67108864
+         patch32(ar, cpos, 2483027968 + imm26)
+      i = i + 1
+   return 0
+
 fun patch_ro_table(ar):
    st = ar + 65664
    ro_file_off = load64(st + 0)
@@ -753,6 +785,7 @@ fun compile_ir(ar):
    store64(st + 96, entry_jmp)
    store64(st + 88, 0)
    store64(st + 104, 0)
+   store64(ar + 290000, 0)
 
    # Emit all function definitions first (pass 1 = FUN bodies)
    i = 0
@@ -774,7 +807,7 @@ fun compile_ir(ar):
       else:
          if op == 2 and in_f == 1:
             lidx = add_local(ar, ta, tb)
-            if tc < 6:
+            if tc < 8:
                emit32(ar, 4177527392 + (lidx * 1024) + tc)
          else:
             if op == 3 and in_f == 1:
@@ -952,6 +985,7 @@ fun compile_ir(ar):
    emit32(ar, 3556773889)
 
    # Patch all .rodata MOVZ/MOVK pairs
+   patch_call_table(ar)
    patch_ro_table(ar)
    return 0
 
