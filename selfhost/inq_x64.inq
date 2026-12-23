@@ -531,14 +531,14 @@ fun emit_pop_syscall_reg(ar, idx):
    return 0
 
 fun record_call_patch(ar, disp_pos, name_off, name_len):
-   cnt = load64(ar + 290000)
+   cnt = load64(ar + 1572864)
    if cnt >= 1024:
       return 0
-   cp = ar + 262144 + cnt * 24
+   cp = ar + 1572872 + cnt * 24
    store64(cp + 0, disp_pos)
    store64(cp + 8, name_off)
    store64(cp + 16, name_len)
-   store64(ar + 290000, cnt + 1)
+   store64(ar + 1572864, cnt + 1)
    return 0
 
 fun emit_call_finish(ar, name_off, name_len, nargs):
@@ -752,10 +752,10 @@ fun emit_expr(ar, start, end_pos):
    return 0
 
 fun patch_call_table(ar):
-   cnt = load64(ar + 290000)
+   cnt = load64(ar + 1572864)
    i = 0
    cyc i < cnt:
-      cp = ar + 262144 + i * 24
+      cp = ar + 1572872 + i * 24
       disp_pos = load64(cp + 0)
       no = load64(cp + 8)
       nl = load64(cp + 16)
@@ -846,7 +846,7 @@ fun compile_ir(ar):
    ir_base = ar + 131072
    nir = load64(st + 80)
    ctrl = ar + 69888
-   store64(ar + 290000, 0)
+   store64(ar + 1572864, 0)
 
    store64(st + 0, 120)
    entry_dp = emit_jmp_ph(ar)
