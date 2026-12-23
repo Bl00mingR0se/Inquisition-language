@@ -16,7 +16,7 @@ fun put_u16(buf, off, v):
 fun put_u32(buf, off, v):
    x = v
    if x < 0:
-      x = x + 4294967296
+      x = x + 65536 * 65536
    i = 0
    cyc i < 4:
       store8(buf + off + i, x % 256)
