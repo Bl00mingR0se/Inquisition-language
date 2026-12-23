@@ -176,7 +176,7 @@ fun parse_file(arena):
    fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
       return 4
-   tread = syscall(63, fd_tok, tbase, 131064)
+   tread = syscall(63, fd_tok, tbase, 524280)
    syscall(57, fd_tok)
    if tread <= 0:
       return 5
@@ -372,7 +372,7 @@ fun parse_file(arena):
    say("")
    return 0
 
-arena = syscall(222, 0, 262144, 3, 34, 0 - 1, 0)
+arena = syscall(222, 0, 1048576, 3, 34, 0 - 1, 0)
 if arena == 0 or arena == 0 - 1:
    return 1
 rc = 0
@@ -380,5 +380,5 @@ if is_dump_mode(arena) == 1:
    rc = dump_ir(arena)
 else:
    rc = parse_file(arena)
-syscall(215, arena, 262144)
+syscall(215, arena, 1048576)
 return rc
