@@ -1,0 +1,54 @@
+# Inquisition Batch 2 — INI Build Manifest Parser (tools/manifest.inq)
+# Pure .inq port of src/manifest.rs (parses manifest=, journal=, [stage.<name>])
+
+fun man_trim_start(buf, pos, end_pos):
+   p = pos
+   cyc p < end_pos and (load8(buf + p) == 32 or load8(buf + p) == 9):
+      p = p + 1
+   return p
+
+fun man_find_eol(buf, pos, n):
+   p = pos
+   cyc p < n and load8(buf + p) != 10:
+      p = p + 1
+   return p
+
+fun man_match_prefix(buf, off, end_pos, pat):
+   i = 0
+   cyc load8(pat + i) != 0:
+      if off + i >= end_pos:
+         return 0
+      if load8(buf + off + i) != load8(pat + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun man_count_stages(buf, n):
+   cnt = 0
+   pos = 0
+   cyc pos < n:
+      eol = man_find_eol(buf, pos, n)
+      s = man_trim_start(buf, pos, eol)
+      if man_match_prefix(buf, s, eol, "[stage.") == 1:
+         cnt = cnt + 1
+      pos = eol + 1
+   return cnt
+
+fun man_parse_budget(buf, n):
+   pos = 0
+   cyc pos < n:
+      eol = man_find_eol(buf, pos, n)
+      s = man_trim_start(buf, pos, eol)
+      if man_match_prefix(buf, s, eol, "budget_secs") == 1:
+         eq = s
+         cyc eq < eol and load8(buf + eq) != 61:
+            eq = eq + 1
+         if eq < eol:
+            v = man_trim_start(buf, eq + 1, eol)
+            acc = 0
+            cyc v < eol and load8(buf + v) >= 48 and load8(buf + v) <= 57:
+               acc = acc * 10 + (load8(buf + v) - 48)
+               v = v + 1
+            return acc
+      pos = eol + 1
+   return 0
