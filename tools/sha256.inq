@@ -1,0 +1,269 @@
+# Inquisition Batch 1 — Pure SHA-256 (tools/sha256.inq)
+# Pure .inq FIPS 180-4 port of src/sha256.rs (no external libs, pure arithmetic bitwise)
+# Memory layout in caller-provided ctx buffer (1024 bytes):
+#   0..63    : state H[0..7] (8 x u64 holding u32)
+#   64..127  : block buffer (64 bytes)
+#   128..135 : buf_len (u64)
+#   136..143 : total_len bytes (u64)
+#   144..655 : K[0..63] (64 x u64)
+#   656..1167: W[0..63] (64 x u64)
+
+fun s_u32(v):
+   m = 65536 * 65536
+   r = v % m
+   if r < 0:
+      r = r + m
+   return r
+
+fun s_and32(a, b):
+   x = s_u32(a)
+   y = s_u32(b)
+   res = 0
+   p = 1
+   i = 0
+   cyc i < 32:
+      if (x % 2) == 1 and (y % 2) == 1:
+         res = res + p
+      x = x / 2
+      y = y / 2
+      p = p * 2
+      i = i + 1
+   return res
+
+fun s_xor32(a, b):
+   x = s_u32(a)
+   y = s_u32(b)
+   res = 0
+   p = 1
+   i = 0
+   cyc i < 32:
+      if (x % 2) != (y % 2):
+         res = res + p
+      x = x / 2
+      y = y / 2
+      p = p * 2
+      i = i + 1
+   return res
+
+fun s_not32(a):
+   return (65536 * 65536 - 1) - s_u32(a)
+
+fun s_shr32(a, n):
+   x = s_u32(a)
+   i = 0
+   cyc i < n:
+      x = x / 2
+      i = i + 1
+   return x
+
+fun s_rotr32(a, n):
+   x = s_u32(a)
+   lo = s_shr32(x, n)
+   sh = 1
+   i = 0
+   cyc i < 32 - n:
+      sh = sh * 2
+      i = i + 1
+   return s_u32(lo + (x * sh))
+
+fun sha256_init(ctx):
+   store64(ctx + 0, 1779033703)
+   store64(ctx + 8, 3144134277)
+   store64(ctx + 16, 1013904242)
+   store64(ctx + 24, 2773480762)
+   store64(ctx + 32, 1359893119)
+   store64(ctx + 40, 2600822924)
+   store64(ctx + 48, 528734635)
+   store64(ctx + 56, 1541459225)
+   store64(ctx + 128, 0)
+   store64(ctx + 136, 0)
+   kt = ctx + 144
+   store64(kt + 0, 1116352408)
+   store64(kt + 8, 1899447441)
+   store64(kt + 16, 3049323471)
+   store64(kt + 24, 3921009573)
+   store64(kt + 32, 961987163)
+   store64(kt + 40, 1508970993)
+   store64(kt + 48, 2453635748)
+   store64(kt + 56, 2870763221)
+   store64(kt + 64, 3624381080)
+   store64(kt + 72, 310598401)
+   store64(kt + 80, 607225278)
+   store64(kt + 88, 1426881987)
+   store64(kt + 96, 1925078388)
+   store64(kt + 104, 2162078206)
+   store64(kt + 112, 2614888103)
+   store64(kt + 120, 3248222580)
+   store64(kt + 128, 3835390401)
+   store64(kt + 136, 4022224774)
+   store64(kt + 144, 264347078)
+   store64(kt + 152, 604807628)
+   store64(kt + 160, 770255983)
+   store64(kt + 168, 1249150122)
+   store64(kt + 176, 1555081692)
+   store64(kt + 184, 1996064986)
+   store64(kt + 192, 2554220882)
+   store64(kt + 200, 2821834349)
+   store64(kt + 208, 2952996808)
+   store64(kt + 216, 3210313671)
+   store64(kt + 224, 3336571891)
+   store64(kt + 232, 3584528711)
+   store64(kt + 240, 113926993)
+   store64(kt + 248, 338241895)
+   store64(kt + 256, 666307205)
+   store64(kt + 264, 773529912)
+   store64(kt + 272, 1294757372)
+   store64(kt + 280, 1396182291)
+   store64(kt + 288, 1695183700)
+   store64(kt + 296, 1986661051)
+   store64(kt + 304, 2177026350)
+   store64(kt + 312, 2456956037)
+   store64(kt + 320, 2730485921)
+   store64(kt + 328, 2820302411)
+   store64(kt + 336, 3259730800)
+   store64(kt + 344, 3345764771)
+   store64(kt + 352, 3516065817)
+   store64(kt + 360, 3600352804)
+   store64(kt + 368, 4094571909)
+   store64(kt + 376, 275423344)
+   store64(kt + 384, 430227734)
+   store64(kt + 392, 506948616)
+   store64(kt + 400, 659060556)
+   store64(kt + 408, 883997877)
+   store64(kt + 416, 958139571)
+   store64(kt + 424, 1322822218)
+   store64(kt + 432, 1537002063)
+   store64(kt + 440, 1747873779)
+   store64(kt + 448, 1955562222)
+   store64(kt + 456, 2024104815)
+   store64(kt + 464, 2227730452)
+   store64(kt + 472, 2361852424)
+   store64(kt + 480, 2428436474)
+   store64(kt + 488, 2756734187)
+   store64(kt + 496, 3204031479)
+   store64(kt + 504, 3329325298)
+   return 0
+
+fun sha256_compress(ctx):
+   blk = ctx + 64
+   kt = ctx + 144
+   wt = ctx + 656
+   i = 0
+   cyc i < 16:
+      b0 = load8(blk + i * 4)
+      b1 = load8(blk + i * 4 + 1)
+      b2 = load8(blk + i * 4 + 2)
+      b3 = load8(blk + i * 4 + 3)
+      store64(wt + i * 8, ((b0 * 256 + b1) * 256 + b2) * 256 + b3)
+      i = i + 1
+   cyc i < 64:
+      w15 = load64(wt + (i - 15) * 8)
+      s0 = s_xor32(s_xor32(s_rotr32(w15, 7), s_rotr32(w15, 18)), s_shr32(w15, 3))
+      w2 = load64(wt + (i - 2) * 8)
+      s1 = s_xor32(s_xor32(s_rotr32(w2, 17), s_rotr32(w2, 19)), s_shr32(w2, 10))
+      val = s_u32(load64(wt + (i - 16) * 8) + s0 + load64(wt + (i - 7) * 8) + s1)
+      store64(wt + i * 8, val)
+      i = i + 1
+
+   a = load64(ctx + 0)
+   b = load64(ctx + 8)
+   c = load64(ctx + 16)
+   d = load64(ctx + 24)
+   e = load64(ctx + 32)
+   f = load64(ctx + 40)
+   g = load64(ctx + 48)
+   h = load64(ctx + 56)
+
+   i = 0
+   cyc i < 64:
+      s1 = s_xor32(s_xor32(s_rotr32(e, 6), s_rotr32(e, 11)), s_rotr32(e, 25))
+      ch = s_xor32(s_and32(e, f), s_and32(s_not32(e), g))
+      t1 = s_u32(h + s1 + ch + load64(kt + i * 8) + load64(wt + i * 8))
+      s0 = s_xor32(s_xor32(s_rotr32(a, 2), s_rotr32(a, 13)), s_rotr32(a, 22))
+      maj = s_xor32(s_xor32(s_and32(a, b), s_and32(a, c)), s_and32(b, c))
+      t2 = s_u32(s0 + maj)
+      h = g
+      g = f
+      f = e
+      e = s_u32(d + t1)
+      d = c
+      c = b
+      b = a
+      a = s_u32(t1 + t2)
+      i = i + 1
+
+   store64(ctx + 0, s_u32(load64(ctx + 0) + a))
+   store64(ctx + 8, s_u32(load64(ctx + 8) + b))
+   store64(ctx + 16, s_u32(load64(ctx + 16) + c))
+   store64(ctx + 24, s_u32(load64(ctx + 24) + d))
+   store64(ctx + 32, s_u32(load64(ctx + 32) + e))
+   store64(ctx + 40, s_u32(load64(ctx + 40) + f))
+   store64(ctx + 48, s_u32(load64(ctx + 48) + g))
+   store64(ctx + 56, s_u32(load64(ctx + 56) + h))
+   return 0
+
+fun sha256_update_byte(ctx, byte_val):
+   bl = load64(ctx + 128)
+   store8(ctx + 64 + bl, byte_val % 256)
+   bl = bl + 1
+   store64(ctx + 128, bl)
+   store64(ctx + 136, load64(ctx + 136) + 1)
+   if bl == 64:
+      sha256_compress(ctx)
+      store64(ctx + 128, 0)
+   return 0
+
+fun sha256_update(ctx, data, n):
+   i = 0
+   cyc i < n:
+      sha256_update_byte(ctx, load8(data + i))
+      i = i + 1
+   return 0
+
+fun sha256_hex_nibble(n):
+   if n < 10:
+      return 48 + n
+   return 87 + n
+
+fun sha256_finalize_hex(ctx, out_hex):
+   bit_len = load64(ctx + 136) * 8
+   sha256_update_byte(ctx, 128)
+   cyc load64(ctx + 128) != 56:
+      sha256_update_byte(ctx, 0)
+   # Append 64-bit big-endian bit length
+   div = 65536 * 65536 * 65536 * 256
+   i = 0
+   cyc i < 8:
+      sha256_update_byte(ctx, (bit_len / div) % 256)
+      if div > 1:
+         div = div / 256
+      i = i + 1
+   # Format 8 x u32 as 64 lowercase hex chars
+   i = 0
+   cyc i < 8:
+      w = load64(ctx + i * 8)
+      shift = 268435456
+      j = 0
+      cyc j < 8:
+         nib = (w / shift) % 16
+         store8(out_hex + i * 8 + j, sha256_hex_nibble(nib))
+         if shift > 1:
+            shift = shift / 16
+         j = j + 1
+      i = i + 1
+   store8(out_hex + 64, 0)
+   return 0
+
+fun sha256_file(ctx, buf, path, out_hex):
+   fd = syscall(56, 0 - 100, path, 0, 0)
+   if fd < 0:
+      return 0 - 1
+   sha256_init(ctx)
+   cyc 1 == 1:
+      n = syscall(63, fd, buf, 65536)
+      if n <= 0:
+         break
+      sha256_update(ctx, buf, n)
+   syscall(57, fd)
+   sha256_finalize_hex(ctx, out_hex)
+   return 0
