@@ -1,0 +1,384 @@
+# Inquisition Self-Host Piece 2/4: inq_parse.inq
+# Pure .inq iterative parser (zero Rust, zero recursion, zero GC)
+# Reads in.inq + tok.tmp -> streams 32-byte aligned IR records to ir.tmp
+# Record layout: [op:u64, a:u64, b:u64, c:u64]
+# Ops: 1=FUN_BEGIN 2=FUN_PARAM 3=FUN_END 4=STRUCT_DEF 5=STRUCT_FLD
+#      6=IFACE_DEF 7=MOD_BEGIN 8=MOD_END 9=DEFER 10=ASSIGN 11=RETURN
+#      12=EXPR_STMT 13=IF_BEGIN 14=ELSE_BEGIN 15=CYC_BEGIN
+#      16=BLOCK_END 17=FIELD_SET 18=STOP 19=SKIP
+# Usage: inq_parse        (parses in.inq + tok.tmp -> ir.tmp)
+#        inq_parse dump   (prints IR summary counts from ir.tmp)
+
+fun match_kw(ptr, n, kw):
+   i = 0
+   cyc i < n:
+      kc = load8(kw + i)
+      if kc == 0:
+         return 0
+      if load8(ptr + i) != kc:
+         return 0
+      i = i + 1
+   if load8(kw + n) != 0:
+      return 0
+   return 1
+
+fun print_u64(nbuf, v):
+   if v == 0:
+      syscall(64, 1, "0", 1)
+      return 0
+   pos = 24
+   x = v
+   cyc x > 0 and pos > 0:
+      pos = pos - 1
+      d = x % 10
+      store8(nbuf + pos, 48 + d)
+      x = x / 10
+   syscall(64, 1, nbuf + pos, 24 - pos)
+   return 0
+
+fun emit_ir(fd, rec, op, a, b):
+   store64(rec + 0, op)
+   store64(rec + 8, a)
+   store64(rec + 16, b)
+   store64(rec + 24, 0)
+   syscall(64, fd, rec, 32)
+   return 0
+
+fun emit_ir4(fd, rec, op, a, b, c):
+   store64(rec + 0, op)
+   store64(rec + 8, a)
+   store64(rec + 16, b)
+   store64(rec + 24, c)
+   syscall(64, fd, rec, 32)
+   return 0
+
+fun tok_kind(tbase, i):
+   return load64(tbase + i * 24)
+
+fun tok_off(tbase, i):
+   return load64(tbase + i * 24 + 8)
+
+fun tok_len(tbase, i):
+   return load64(tbase + i * 24 + 16)
+
+fun is_op_ch(src, tbase, i, ch):
+   if tok_kind(tbase, i) != 5:
+      return 0
+   if tok_len(tbase, i) != 1:
+      return 0
+   if load8(src + tok_off(tbase, i)) != ch:
+      return 0
+   return 1
+
+fun is_dump_mode(arena):
+   fd = syscall(56, 0 - 100, "/proc/self/cmdline", 0, 0)
+   if fd < 0:
+      return 0
+   cb = arena + 65536
+   nr = syscall(63, fd, cb, 255)
+   syscall(57, fd)
+   if nr <= 0:
+      return 0
+   store8(cb + nr, 0)
+   i = 0
+   cyc i < nr and load8(cb + i) != 0:
+      i = i + 1
+   if i + 4 >= nr:
+      return 0
+   p = i + 1
+   if load8(cb + p) == 100 and load8(cb + p + 1) == 117 and load8(cb + p + 2) == 109 and load8(cb + p + 3) == 112:
+      return 1
+   return 0
+
+fun dump_ir(arena):
+   fd = syscall(56, 0 - 100, "ir.tmp", 0, 0)
+   if fd < 0:
+      return 2
+   rec = arena + 65792
+   nbuf = arena + 65856
+   cnt = 0
+   funs = 0
+   structs = 0
+   ifaces = 0
+   mods = 0
+   defers = 0
+   assigns = 0
+   rets = 0
+   ifs = 0
+   cycs = 0
+   done = 0
+   cyc done == 0:
+      nr = syscall(63, fd, rec, 32)
+      if nr < 32:
+         done = 1
+      else:
+         op = load64(rec + 0)
+         cnt = cnt + 1
+         if op == 1:
+            funs = funs + 1
+         if op == 4:
+            structs = structs + 1
+         if op == 6:
+            ifaces = ifaces + 1
+         if op == 7:
+            mods = mods + 1
+         if op == 9:
+            defers = defers + 1
+         if op == 10 or op == 17:
+            assigns = assigns + 1
+         if op == 11:
+            rets = rets + 1
+         if op == 13:
+            ifs = ifs + 1
+         if op == 15:
+            cycs = cycs + 1
+   syscall(57, fd)
+   syscall(64, 1, "ir=", 3)
+   print_u64(nbuf, cnt)
+   syscall(64, 1, " fun=", 5)
+   print_u64(nbuf, funs)
+   syscall(64, 1, " struct=", 8)
+   print_u64(nbuf, structs)
+   syscall(64, 1, " iface=", 7)
+   print_u64(nbuf, ifaces)
+   syscall(64, 1, " mod=", 5)
+   print_u64(nbuf, mods)
+   syscall(64, 1, " defer=", 7)
+   print_u64(nbuf, defers)
+   syscall(64, 1, " asgn=", 6)
+   print_u64(nbuf, assigns)
+   syscall(64, 1, " ret=", 5)
+   print_u64(nbuf, rets)
+   syscall(64, 1, " if=", 4)
+   print_u64(nbuf, ifs)
+   syscall(64, 1, " cyc=", 5)
+   print_u64(nbuf, cycs)
+   say("")
+   return 0
+
+fun find_line_end(tbase, ntok, pos):
+   j = pos
+   cyc j < ntok and tok_kind(tbase, j) != 6 and tok_kind(tbase, j) != 9:
+      j = j + 1
+   return j
+
+fun parse_file(arena):
+   fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
+   if fd_src < 0:
+      return 2
+   sread = syscall(63, fd_src, arena, 65535)
+   syscall(57, fd_src)
+   if sread < 0:
+      return 3
+   store8(arena + sread, 0)
+
+   tbase = arena + 131072
+   fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
+   if fd_tok < 0:
+      return 4
+   tread = syscall(63, fd_tok, tbase, 131064)
+   syscall(57, fd_tok)
+   if tread <= 0:
+      return 5
+   ntok = tread / 24
+
+   fd_out = syscall(56, 0 - 100, "ir.tmp.part", 577, 420)
+   if fd_out < 0:
+      return 6
+
+   rec = arena + 65792
+   nbuf = arena + 65856
+   blk_stk = arena + 66048
+   btop = 0
+   ir_cnt = 0
+   fun_cnt = 0
+   pos = 0
+
+   cyc pos < ntok:
+      k = tok_kind(tbase, pos)
+      if k == 9:
+         pos = ntok
+      else:
+         if k == 6 or k == 7:
+            pos = pos + 1
+         else:
+            if k == 8:
+               if btop > 0:
+                  btop = btop - 1
+                  bk = load64(blk_stk + btop * 8)
+                  if bk == 1:
+                     emit_ir(fd_out, rec, 3, 0, 0)
+                  else:
+                     if bk == 2:
+                        emit_ir(fd_out, rec, 8, 0, 0)
+                     else:
+                        emit_ir(fd_out, rec, 16, bk, 0)
+                  ir_cnt = ir_cnt + 1
+               pos = pos + 1
+            else:
+               lend = find_line_end(tbase, ntok, pos)
+               top_bk = 0
+               if btop > 0:
+                  top_bk = load64(blk_stk + (btop - 1) * 8)
+               # Inside struct or iface body: emit field/method stubs
+               if top_bk == 5 and k == 1:
+                  emit_ir(fd_out, rec, 5, tok_off(tbase, pos), tok_len(tbase, pos))
+                  ir_cnt = ir_cnt + 1
+                  pos = lend
+               else:
+                  if top_bk == 6 and k == 1:
+                     emit_ir(fd_out, rec, 5, tok_off(tbase, pos), tok_len(tbase, pos))
+                     ir_cnt = ir_cnt + 1
+                     pos = lend
+                  else:
+                     # Keyword-led statements
+                     if k == 4:
+                        o = tok_off(tbase, pos)
+                        ln = tok_len(tbase, pos)
+                        if match_kw(arena + o, ln, "fun") == 1:
+                           p = pos + 1
+                           n_off = tok_off(tbase, p)
+                           n_len = tok_len(tbase, p)
+                           p = p + 1
+                           # Support Type.method
+                           if p + 1 < lend and is_op_ch(arena, tbase, p, 46) == 1:
+                              p = p + 2
+                           # Skip optional <T> generic params
+                           if p < lend and is_op_ch(arena, tbase, p, 60) == 1:
+                              cyc p < lend and is_op_ch(arena, tbase, p, 62) == 0:
+                                 p = p + 1
+                              if p < lend:
+                                 p = p + 1
+                           # Count params inside (...)
+                           emit_ir4(fd_out, rec, 1, n_off, n_len, 0)
+                           ir_cnt = ir_cnt + 1
+                           fun_cnt = fun_cnt + 1
+                           pidx = 0
+                           if p < lend and is_op_ch(arena, tbase, p, 40) == 1:
+                              p = p + 1
+                              cyc p < lend and is_op_ch(arena, tbase, p, 41) == 0:
+                                 if tok_kind(tbase, p) == 1:
+                                    emit_ir4(fd_out, rec, 2, tok_off(tbase, p), tok_len(tbase, p), pidx)
+                                    ir_cnt = ir_cnt + 1
+                                    pidx = pidx + 1
+                                 p = p + 1
+                           store64(blk_stk + btop * 8, 1)
+                           btop = btop + 1
+                           pos = lend
+                        else:
+                           if match_kw(arena + o, ln, "struct") == 1:
+                              emit_ir(fd_out, rec, 4, tok_off(tbase, pos + 1), tok_len(tbase, pos + 1))
+                              ir_cnt = ir_cnt + 1
+                              store64(blk_stk + btop * 8, 5)
+                              btop = btop + 1
+                              pos = lend
+                           else:
+                              if match_kw(arena + o, ln, "iface") == 1:
+                                 emit_ir(fd_out, rec, 6, tok_off(tbase, pos + 1), tok_len(tbase, pos + 1))
+                                 ir_cnt = ir_cnt + 1
+                                 store64(blk_stk + btop * 8, 6)
+                                 btop = btop + 1
+                                 pos = lend
+                              else:
+                                 if match_kw(arena + o, ln, "mod") == 1:
+                                    emit_ir(fd_out, rec, 7, tok_off(tbase, pos + 1), tok_len(tbase, pos + 1))
+                                    ir_cnt = ir_cnt + 1
+                                    store64(blk_stk + btop * 8, 2)
+                                    btop = btop + 1
+                                    pos = lend
+                                 else:
+                                    if match_kw(arena + o, ln, "defer") == 1:
+                                       emit_ir(fd_out, rec, 9, pos + 1, lend)
+                                       ir_cnt = ir_cnt + 1
+                                       pos = lend
+                                    else:
+                                       if match_kw(arena + o, ln, "return") == 1:
+                                          emit_ir(fd_out, rec, 11, pos + 1, lend)
+                                          ir_cnt = ir_cnt + 1
+                                          pos = lend
+                                       else:
+                                          if match_kw(arena + o, ln, "if") == 1:
+                                             emit_ir(fd_out, rec, 13, pos + 1, lend)
+                                             ir_cnt = ir_cnt + 1
+                                             store64(blk_stk + btop * 8, 3)
+                                             btop = btop + 1
+                                             pos = lend
+                                          else:
+                                             if match_kw(arena + o, ln, "else") == 1:
+                                                emit_ir(fd_out, rec, 14, 0, 0)
+                                                ir_cnt = ir_cnt + 1
+                                                store64(blk_stk + btop * 8, 7)
+                                                btop = btop + 1
+                                                pos = lend
+                                             else:
+                                                if match_kw(arena + o, ln, "cyc") == 1:
+                                                   emit_ir(fd_out, rec, 15, pos + 1, lend)
+                                                   ir_cnt = ir_cnt + 1
+                                                   store64(blk_stk + btop * 8, 4)
+                                                   btop = btop + 1
+                                                   pos = lend
+                                                else:
+                                                   if match_kw(arena + o, ln, "stop") == 1:
+                                                      emit_ir(fd_out, rec, 18, 0, 0)
+                                                      ir_cnt = ir_cnt + 1
+                                                      pos = lend
+                                                   else:
+                                                      if match_kw(arena + o, ln, "skip") == 1:
+                                                         emit_ir(fd_out, rec, 19, 0, 0)
+                                                         ir_cnt = ir_cnt + 1
+                                                         pos = lend
+                                                      else:
+                                                         emit_ir(fd_out, rec, 12, pos, lend)
+                                                         ir_cnt = ir_cnt + 1
+                                                         pos = lend
+                     else:
+                        # IDENT-led: field assignment (a.x = ...), assignment (x = ...), or expr stmt
+                        if k == 1 and pos + 3 < lend and is_op_ch(arena, tbase, pos + 1, 46) == 1 and is_op_ch(arena, tbase, pos + 3, 61) == 1:
+                           emit_ir4(fd_out, rec, 17, tok_off(tbase, pos), tok_len(tbase, pos), tok_off(tbase, pos + 2))
+                           ir_cnt = ir_cnt + 1
+                           pos = lend
+                        else:
+                           if k == 1 and pos + 1 < lend and is_op_ch(arena, tbase, pos + 1, 61) == 1:
+                              emit_ir4(fd_out, rec, 10, tok_off(tbase, pos), tok_len(tbase, pos), pos + 2)
+                              ir_cnt = ir_cnt + 1
+                              pos = lend
+                           else:
+                              emit_ir(fd_out, rec, 12, pos, lend)
+                              ir_cnt = ir_cnt + 1
+                              pos = lend
+
+   # Flush any unclosed blocks
+   cyc btop > 0:
+      btop = btop - 1
+      bk = load64(blk_stk + btop * 8)
+      if bk == 1:
+         emit_ir(fd_out, rec, 3, 0, 0)
+      else:
+         if bk == 2:
+            emit_ir(fd_out, rec, 8, 0, 0)
+         else:
+            emit_ir(fd_out, rec, 16, bk, 0)
+      ir_cnt = ir_cnt + 1
+   syscall(57, fd_out)
+
+   rc = syscall(38, 0 - 100, "ir.tmp.part", 0 - 100, "ir.tmp")
+   if rc < 0:
+      return 7
+   say("INQ_SELFHOST_PARSE OK")
+   syscall(64, 1, "ir=", 3)
+   print_u64(nbuf, ir_cnt)
+   syscall(64, 1, " fun=", 5)
+   print_u64(nbuf, fun_cnt)
+   say("")
+   return 0
+
+arena = syscall(222, 0, 262144, 3, 34, 0 - 1, 0)
+if arena == 0 or arena == 0 - 1:
+   return 1
+rc = 0
+if is_dump_mode(arena) == 1:
+   rc = dump_ir(arena)
+else:
+   rc = parse_file(arena)
+syscall(215, arena, 262144)
+return rc
