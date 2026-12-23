@@ -17,7 +17,7 @@ fun put_u16(buf, off, v):
 fun put_u32(buf, off, v):
    x = v
    if x < 0:
-      x = x + 4294967296
+      x = x + 65536 * 65536
    i = 0
    cyc i < 4:
       store8(buf + off + i, x % 256)
@@ -56,6 +56,18 @@ fun emit_movk16(ar, rd, imm16):
    if m < 0:
       m = m + 65536
    return emit32(ar, 4070572032 + (m * 32) + rd)
+
+fun emit_movk32(ar, rd, imm16):
+   m = imm16 % 65536
+   if m < 0:
+      m = m + 65536
+   return emit32(ar, 4072669184 + (m * 32) + rd)
+
+fun emit_movk48(ar, rd, imm16):
+   m = imm16 % 65536
+   if m < 0:
+      m = m + 65536
+   return emit32(ar, 4074766336 + (m * 32) + rd)
 
 fun emit_mov_rr(ar, rd, rm):
    return emit32(ar, 2852127712 + (rm * 65536) + rd)
@@ -466,6 +478,10 @@ fun emit_expr(ar, start, end_pos):
             emit_movz(ar, 0, val % 65536)
             if val >= 65536:
                emit_movk16(ar, 0, (val / 65536) % 65536)
+            if val >= 65536 * 65536:
+               emit_movk32(ar, 0, (val / (65536 * 65536)) % 65536)
+            if val >= 65536 * 65536 * 65536:
+               emit_movk48(ar, 0, (val / (65536 * 65536 * 65536)) % 65536)
             expect_val = 0
             i = i + 1
          else:
