@@ -1,10 +1,10 @@
-// Apache License 2.0 - Copyright (c) 2026 Bl00mingR0se
-// tools/inq_def.inq - Streaming sectioned INQDEF01 binary ABI lookup tool (AArch64)
-// Supports:
-//   inq_def info <file.def>
-//   inq_def verify <file.def>
-//   inq_def find <file.def> <lang_id> <symbol_name>
-// Language IDs: 1=java, 2=kotlin(->java), 3=c, 4=cxx(->c), 5=inq
+# Apache License 2.0 - Copyright (c) 2026 Bl00mingR0se
+# tools/inq_def.inq - Streaming sectioned INQDEF01 binary ABI lookup tool (AArch64)
+# Supports:
+#   inq_def info <file.def>
+#   inq_def verify <file.def>
+#   inq_def find <file.def> <lang_id> <symbol_name>
+# Language IDs: 1=java, 2=kotlin(->java), 3=c, 4=cxx(->c), 5=inq
 
 fun load16(p):
    return load8(p) | (load8(p + 1) << 8)
@@ -58,7 +58,7 @@ fun print_u64(buf, n):
    return 0
 
 fun fnv1a_64(p, n):
-   // FNV-1a 64-bit offset basis (0xcbf29ce484222325 signed/unsigned bit-exact)
+   # FNV-1a 64-bit offset basis (0xcbf29ce484222325 signed/unsigned bit-exact)
    h = 0 - 3750763034362895579
    i = 0
    cyc i < n:
@@ -68,7 +68,7 @@ fun fnv1a_64(p, n):
    return h
 
 fun u64_lt(a, b):
-   // Unsigned 64-bit compare using sign-bit flip (no unsigned op needed)
+   # Unsigned 64-bit compare using sign-bit flip (no unsigned op needed)
    sb = 1 << 63
    return (a ^ sb) < (b ^ sb)
 
