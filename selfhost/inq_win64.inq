@@ -556,6 +556,17 @@ fun emit_pop_syscall_reg(ar, idx):
       emit1(ar, 89)
    return 0
 
+fun record_call_patch(ar, disp_pos, name_off, name_len):
+   cnt = load64(ar + 290000)
+   if cnt >= 1024:
+      return 0
+   cp = ar + 262144 + cnt * 24
+   store64(cp + 0, disp_pos)
+   store64(cp + 8, name_off)
+   store64(cp + 16, name_len)
+   store64(ar + 290000, cnt + 1)
+   return 0
+
 fun emit_call_finish(ar, name_off, name_len, nargs):
    if match_kw(ar + name_off, name_len, "load8") == 1:
       emit1(ar, 88)
@@ -801,17 +812,6 @@ fun emit_expr(ar, start, end_pos):
                                  expect_val = 1
                               i = i + 1
    flush_ops_prec(ar, 1)
-   return 0
-
-fun record_call_patch(ar, disp_pos, name_off, name_len):
-   cnt = load64(ar + 290000)
-   if cnt >= 1024:
-      return 0
-   cp = ar + 262144 + cnt * 24
-   store64(cp + 0, disp_pos)
-   store64(cp + 8, name_off)
-   store64(cp + 16, name_len)
-   store64(ar + 290000, cnt + 1)
    return 0
 
 fun patch_call_table(ar):
