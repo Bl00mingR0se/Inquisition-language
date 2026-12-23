@@ -1,0 +1,34 @@
+{
+  "Function definition": {
+    "prefix": "fun",
+    "body": [
+      "fun ${1:name}(${2:args}):",
+      "   ${3:return 0}"
+    ],
+    "description": "Define an Inquisition function (3-space indent)"
+  },
+  "Loop (cyc)": {
+    "prefix": "cyc",
+    "body": [
+      "${1:i} = 0",
+      "cyc ${1:i} < ${2:n}:",
+      "   ${3:say(\"step\")}",
+      "   ${1:i} = ${1:i} + 1"
+    ],
+    "description": "Inquisition cyc loop"
+  },
+  "Defer statement": {
+    "prefix": "defer",
+    "body": [
+      "defer say(\"${1:cleanup}\")"
+    ],
+    "description": "Register LIFO defer cleanup statement"
+  },
+  "Print literal": {
+    "prefix": "say",
+    "body": [
+      "say(\"${1:hello}\")"
+    ],
+    "description": "Print string literal to stdout"
+  }
+}
