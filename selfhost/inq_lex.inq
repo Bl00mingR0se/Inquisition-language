@@ -1,0 +1,335 @@
+# Inquisition Self-Host Piece 1/4: inq_lex.inq
+# Pure .inq lexer (zero Rust, zero malloc/free, zero GC)
+# Reads in.inq -> streams 24-byte aligned token records to tok.tmp
+# Record layout: [kind:u64, off:u64, len:u64]
+# Kinds: 1=IDENT 2=NUM 3=STR 4=KW 5=OP 6=NL 7=INDENT 8=DEDENT 9=EOF
+# Usage: inq_lex          (tokenizes in.inq -> tok.tmp)
+#        inq_lex dump     (prints token count from tok.tmp)
+
+fun is_alpha(c):
+   if c >= 65 and c <= 90:
+      return 1
+   if c >= 97 and c <= 122:
+      return 1
+   if c == 95:
+      return 1
+   return 0
+
+fun is_digit(c):
+   if c >= 48 and c <= 57:
+      return 1
+   return 0
+
+fun is_hexdig(c):
+   if c >= 48 and c <= 57:
+      return 1
+   if c >= 65 and c <= 70:
+      return 1
+   if c >= 97 and c <= 102:
+      return 1
+   return 0
+
+fun is_alnum(c):
+   if is_alpha(c) == 1 or is_digit(c) == 1:
+      return 1
+   return 0
+
+fun match_kw(ptr, n, kw):
+   i = 0
+   cyc i < n:
+      kc = load8(kw + i)
+      if kc == 0:
+         return 0
+      if load8(ptr + i) != kc:
+         return 0
+      i = i + 1
+   if load8(kw + n) != 0:
+      return 0
+   return 1
+
+fun is_keyword(ptr, n):
+   if match_kw(ptr, n, "fun") == 1:
+      return 1
+   if match_kw(ptr, n, "if") == 1:
+      return 1
+   if match_kw(ptr, n, "else") == 1:
+      return 1
+   if match_kw(ptr, n, "cyc") == 1:
+      return 1
+   if match_kw(ptr, n, "stop") == 1:
+      return 1
+   if match_kw(ptr, n, "skip") == 1:
+      return 1
+   if match_kw(ptr, n, "return") == 1:
+      return 1
+   if match_kw(ptr, n, "true") == 1:
+      return 1
+   if match_kw(ptr, n, "false") == 1:
+      return 1
+   if match_kw(ptr, n, "none") == 1:
+      return 1
+   if match_kw(ptr, n, "and") == 1:
+      return 1
+   if match_kw(ptr, n, "or") == 1:
+      return 1
+   if match_kw(ptr, n, "not") == 1:
+      return 1
+   if match_kw(ptr, n, "mod") == 1:
+      return 1
+   if match_kw(ptr, n, "struct") == 1:
+      return 1
+   if match_kw(ptr, n, "iface") == 1:
+      return 1
+   if match_kw(ptr, n, "defer") == 1:
+      return 1
+   return 0
+
+fun emit_tok(fd, rec, kind, off, tlen):
+   store64(rec + 0, kind)
+   store64(rec + 8, off)
+   store64(rec + 16, tlen)
+   syscall(64, fd, rec, 24)
+   return 0
+
+fun print_u64(nbuf, v):
+   if v == 0:
+      syscall(64, 1, "0", 1)
+      return 0
+   pos = 24
+   x = v
+   cyc x > 0 and pos > 0:
+      pos = pos - 1
+      d = x % 10
+      store8(nbuf + pos, 48 + d)
+      x = x / 10
+   syscall(64, 1, nbuf + pos, 24 - pos)
+   return 0
+
+fun is_dump_mode(arena):
+   fd = syscall(56, 0 - 100, "/proc/self/cmdline", 0, 0)
+   if fd < 0:
+      return 0
+   cb = arena + 65536
+   nr = syscall(63, fd, cb, 255)
+   syscall(57, fd)
+   if nr <= 0:
+      return 0
+   store8(cb + nr, 0)
+   i = 0
+   cyc i < nr and load8(cb + i) != 0:
+      i = i + 1
+   if i + 4 >= nr:
+      return 0
+   p = i + 1
+   if load8(cb + p) == 100 and load8(cb + p + 1) == 117 and load8(cb + p + 2) == 109 and load8(cb + p + 3) == 112:
+      return 1
+   return 0
+
+fun dump_toks(arena):
+   fd = syscall(56, 0 - 100, "tok.tmp", 0, 0)
+   if fd < 0:
+      return 2
+   rec = arena + 65856
+   nbuf = arena + 66048
+   cnt = 0
+   idents = 0
+   kws = 0
+   nums = 0
+   strs = 0
+   ops = 0
+   ind = 0
+   ded = 0
+   done = 0
+   cyc done == 0:
+      nr = syscall(63, fd, rec, 24)
+      if nr < 24:
+         done = 1
+      else:
+         k = load64(rec + 0)
+         cnt = cnt + 1
+         if k == 1:
+            idents = idents + 1
+         if k == 2:
+            nums = nums + 1
+         if k == 3:
+            strs = strs + 1
+         if k == 4:
+            kws = kws + 1
+         if k == 5:
+            ops = ops + 1
+         if k == 7:
+            ind = ind + 1
+         if k == 8:
+            ded = ded + 1
+   syscall(57, fd)
+   syscall(64, 1, "tokens=", 7)
+   print_u64(nbuf, cnt)
+   syscall(64, 1, " id=", 4)
+   print_u64(nbuf, idents)
+   syscall(64, 1, " kw=", 4)
+   print_u64(nbuf, kws)
+   syscall(64, 1, " num=", 5)
+   print_u64(nbuf, nums)
+   syscall(64, 1, " str=", 5)
+   print_u64(nbuf, strs)
+   syscall(64, 1, " op=", 4)
+   print_u64(nbuf, ops)
+   syscall(64, 1, " ind=", 5)
+   print_u64(nbuf, ind)
+   syscall(64, 1, " ded=", 5)
+   print_u64(nbuf, ded)
+   say("")
+   return 0
+
+fun lex_file(arena):
+   fd_in = syscall(56, 0 - 100, "in.inq", 0, 0)
+   if fd_in < 0:
+      return 2
+   nread = syscall(63, fd_in, arena, 65535)
+   syscall(57, fd_in)
+   if nread < 0:
+      return 3
+   store8(arena + nread, 0)
+
+   fd_out = syscall(56, 0 - 100, "tok.tmp.part", 577, 420)
+   if fd_out < 0:
+      return 4
+
+   rec = arena + 65856
+   istk = arena + 66560
+   nbuf = arena + 66048
+   store64(istk, 0)
+   itop = 0
+   tok_cnt = 0
+   pos = 0
+   line = 1
+
+   cyc pos < nread:
+      # Count leading spaces on this line
+      spaces = 0
+      cyc pos < nread and load8(arena + pos) == 32:
+         spaces = spaces + 1
+         pos = pos + 1
+      if pos < nread and load8(arena + pos) == 9:
+         syscall(57, fd_out)
+         return 10
+      # Skip empty or comment-only lines
+      if pos >= nread or load8(arena + pos) == 10 or load8(arena + pos) == 13 or load8(arena + pos) == 35:
+         cyc pos < nread and load8(arena + pos) != 10:
+            pos = pos + 1
+         if pos < nread and load8(arena + pos) == 10:
+            pos = pos + 1
+            line = line + 1
+      else:
+         if (spaces % 3) != 0:
+            syscall(57, fd_out)
+            return 11
+         cur = load64(istk + itop * 8)
+         if spaces > cur:
+            itop = itop + 1
+            if itop >= 64:
+               syscall(57, fd_out)
+               return 12
+            store64(istk + itop * 8, spaces)
+            emit_tok(fd_out, rec, 7, line, spaces)
+            tok_cnt = tok_cnt + 1
+         else:
+            cyc spaces < load64(istk + itop * 8) and itop > 0:
+               itop = itop - 1
+               emit_tok(fd_out, rec, 8, line, spaces)
+               tok_cnt = tok_cnt + 1
+
+         # Tokenize line contents
+         ldone = 0
+         cyc ldone == 0 and pos < nread:
+            c = load8(arena + pos)
+            if c == 10:
+               pos = pos + 1
+               line = line + 1
+               emit_tok(fd_out, rec, 6, line, 0)
+               tok_cnt = tok_cnt + 1
+               ldone = 1
+            else:
+               if c == 13 or c == 32:
+                  pos = pos + 1
+               else:
+                  if c == 35:
+                     cyc pos < nread and load8(arena + pos) != 10:
+                        pos = pos + 1
+                  else:
+                     if c == 34 or c == 39:
+                        q = c
+                        start = pos + 1
+                        pos = pos + 1
+                        cyc pos < nread and load8(arena + pos) != q:
+                           pos = pos + 1
+                        tlen = pos - start
+                        if pos < nread:
+                           pos = pos + 1
+                        emit_tok(fd_out, rec, 3, start, tlen)
+                        tok_cnt = tok_cnt + 1
+                     else:
+                        if is_alpha(c) == 1:
+                           start = pos
+                           cyc pos < nread and is_alnum(load8(arena + pos)) == 1:
+                              pos = pos + 1
+                           tlen = pos - start
+                           kind = 1
+                           if is_keyword(arena + start, tlen) == 1:
+                              kind = 4
+                           emit_tok(fd_out, rec, kind, start, tlen)
+                           tok_cnt = tok_cnt + 1
+                        else:
+                           if is_digit(c) == 1:
+                              start = pos
+                              if c == 48 and pos + 1 < nread and (load8(arena + pos + 1) == 120 or load8(arena + pos + 1) == 88):
+                                 pos = pos + 2
+                                 cyc pos < nread and is_hexdig(load8(arena + pos)) == 1:
+                                    pos = pos + 1
+                              else:
+                                 cyc pos < nread and (is_digit(load8(arena + pos)) == 1 or load8(arena + pos) == 46):
+                                    pos = pos + 1
+                              emit_tok(fd_out, rec, 2, start, pos - start)
+                              tok_cnt = tok_cnt + 1
+                           else:
+                              # 1- or 2-char operator/punct
+                              start = pos
+                              tlen = 1
+                              if pos + 1 < nread:
+                                 c2 = load8(arena + pos + 1)
+                                 if (c == 61 and c2 == 61) or (c == 33 and c2 == 61) or (c == 60 and c2 == 61) or (c == 62 and c2 == 61) or (c == 60 and c2 == 60) or (c == 62 and c2 == 62):
+                                    tlen = 2
+                              pos = pos + tlen
+                              emit_tok(fd_out, rec, 5, start, tlen)
+                              tok_cnt = tok_cnt + 1
+
+   # Flush remaining dedents + EOF
+   cyc itop > 0:
+      itop = itop - 1
+      emit_tok(fd_out, rec, 8, line, 0)
+      tok_cnt = tok_cnt + 1
+   emit_tok(fd_out, rec, 9, line, 0)
+   tok_cnt = tok_cnt + 1
+   syscall(57, fd_out)
+
+   rc = syscall(38, 0 - 100, "tok.tmp.part", 0 - 100, "tok.tmp")
+   if rc < 0:
+      return 5
+   say("INQ_SELFHOST_LEX OK")
+   syscall(64, 1, "tokens=", 7)
+   print_u64(nbuf, tok_cnt)
+   syscall(64, 1, " lines=", 7)
+   print_u64(nbuf, line)
+   say("")
+   return 0
+
+arena = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+if arena == 0 or arena == 0 - 1:
+   return 1
+rc = 0
+if is_dump_mode(arena) == 1:
+   rc = dump_toks(arena)
+else:
+   rc = lex_file(arena)
+syscall(215, arena, 131072)
+return rc
