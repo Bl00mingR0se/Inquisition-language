@@ -95,7 +95,8 @@ jobs:
       - name: Execute PE64 .exe natively on Windows
         shell: pwsh
         run: |
-          $out = .\out.exe
+          $out = (.\out.exe | Out-String).Trim()
           $rc = $LASTEXITCODE
-          Write-Host "OUT=$out RC=$rc"
-          if ($out -ne "WIN_PE64_OK" -or $rc -ne 42) { exit 1 }
+          Write-Host "OUT=[$out] RC=[$rc]"
+          if ($out -cne "WIN_PE64_OK" -or $rc -ne 42) { exit 1 }
+          exit 0
