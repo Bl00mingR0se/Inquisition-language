@@ -12,14 +12,12 @@ pub const GENERIC_CACHE_DIR: &str = ".inq_cache";
 #[derive(Debug, Clone)]
 pub struct FieldInfo {
     pub name: String,
-    pub ty: String,
     pub offset: usize,
     pub size: usize,
 }
 
 #[derive(Debug, Clone)]
 pub struct StructLayout {
-    pub name: String,
     pub fields: Vec<FieldInfo>,
     pub size: usize,
     pub align: usize,
@@ -91,12 +89,6 @@ impl V08Ctx {
         items
     }
 
-    pub fn peek_defer_lifo(&self) -> Vec<Stmt> {
-        let mut items = self.defer_scopes.last().cloned().unwrap_or_default();
-        items.reverse();
-        items
-    }
-
     pub fn type_size_align(&self, ty: &str) -> (usize, usize) {
         match ty {
             "u8" | "i8" | "byte" | "char" | "bool" => (1, 1),
@@ -132,7 +124,6 @@ impl V08Ctx {
             }
             fields.push(FieldInfo {
                 name: fname,
-                ty: fty,
                 offset,
                 size: sz,
             });
@@ -145,7 +136,6 @@ impl V08Ctx {
 
         let size = offset;
         let layout = StructLayout {
-            name: name.clone(),
             fields,
             size,
             align: max_align,
