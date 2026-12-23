@@ -1,5 +1,5 @@
 # Apache License 2.0 - Copyright (c) 2026 Bl00mingR0se
-# tools/inq_def.inq - Streaming sectioned INQDEF01 binary ABI lookup tool (AArch64)
+# tools/inq_def.inq v1.2 - Streaming sectioned INQDEF01 binary ABI lookup tool (AArch64)
 # Supports:
 #   inq_def info <file.def>
 #   inq_def verify <file.def>
@@ -20,7 +20,7 @@ fun c_strlen(p):
 
 fun str_eq(a, b):
    i = 0
-   cyc true:
+   cyc 1 == 1:
       ca = load8(a + i)
       cb = load8(b + i)
       if ca != cb:
@@ -33,7 +33,7 @@ fun str_eq(a, b):
 fun parse_uint(p):
    val = 0
    i = 0
-   cyc true:
+   cyc 1 == 1:
       c = load8(p + i)
       if c < 48 or c > 57:
          return val
@@ -58,7 +58,6 @@ fun print_u64(buf, n):
    return 0
 
 fun fnv1a_64(p, n):
-   # FNV-1a 64-bit offset basis (0xcbf29ce484222325 signed/unsigned bit-exact)
    h = 0 - 3750763034362895579
    i = 0
    cyc i < n:
@@ -68,7 +67,6 @@ fun fnv1a_64(p, n):
    return h
 
 fun u64_lt(a, b):
-   # Unsigned 64-bit compare using sign-bit flip (no unsigned op needed)
    sb = 1 << 63
    return (a ^ sb) < (b ^ sb)
 
@@ -91,26 +89,86 @@ fun match_magic(hdr):
       return 0
    return 1
 
+fun set_proc_cmdline(p):
+   store8(p + 0, 47)
+   store8(p + 1, 112)
+   store8(p + 2, 114)
+   store8(p + 3, 111)
+   store8(p + 4, 99)
+   store8(p + 5, 47)
+   store8(p + 6, 115)
+   store8(p + 7, 101)
+   store8(p + 8, 108)
+   store8(p + 9, 102)
+   store8(p + 10, 47)
+   store8(p + 11, 99)
+   store8(p + 12, 109)
+   store8(p + 13, 100)
+   store8(p + 14, 108)
+   store8(p + 15, 105)
+   store8(p + 16, 110)
+   store8(p + 17, 101)
+   store8(p + 18, 0)
+   return 0
+
+fun is_cmd_info(cmd, p):
+   store8(p + 0, 105)
+   store8(p + 1, 110)
+   store8(p + 2, 102)
+   store8(p + 3, 111)
+   store8(p + 4, 0)
+   return str_eq(cmd, p)
+
+fun is_cmd_verify(cmd, p):
+   store8(p + 0, 118)
+   store8(p + 1, 101)
+   store8(p + 2, 114)
+   store8(p + 3, 105)
+   store8(p + 4, 102)
+   store8(p + 5, 121)
+   store8(p + 6, 0)
+   return str_eq(cmd, p)
+
+fun is_cmd_find(cmd, p):
+   store8(p + 0, 102)
+   store8(p + 1, 105)
+   store8(p + 2, 110)
+   store8(p + 3, 100)
+   store8(p + 4, 0)
+   return str_eq(cmd, p)
+
 fun read_cmdline(cmdbuf, tbl):
-   fd = syscall(56, 0 - 100, "/proc/self/cmdline", 0, 0)
+   path = cmdbuf + 4608
+   set_proc_cmdline(path)
+   fd = syscall(56, 0 - 100, path, 0, 0)
    if fd < 0:
       return 0
    total = 0
-   cyc total < 4095:
-      n = syscall(63, fd, cmdbuf + total, 4095 - total)
-      if n <= 0:
-         stop
-      total = total + n
+   done = 0
+   cyc done == 0:
+      if total >= 4095:
+         done = 1
+      else:
+         n = syscall(63, fd, cmdbuf + total, 4095 - total)
+         if n <= 0:
+            done = 1
+         else:
+            total = total + n
    syscall(57, fd)
    store8(cmdbuf + total, 0)
    argc = 0
+   in_arg = 0
    i = 0
-   cyc i < total and argc < 8:
-      if load8(cmdbuf + i) != 0:
-         store64(tbl + argc * 8, cmdbuf + i)
-         argc = argc + 1
-         cyc i < total and load8(cmdbuf + i) != 0:
-            i = i + 1
+   cyc i < total:
+      ch = load8(cmdbuf + i)
+      if ch == 0:
+         in_arg = 0
+      else:
+         if in_arg == 0:
+            if argc < 8:
+               store64(tbl + argc * 8, cmdbuf + i)
+               argc = argc + 1
+            in_arg = 1
       i = i + 1
    return argc
 
@@ -167,10 +225,11 @@ if arena == 0:
 
 cmdbuf = arena
 tbl = arena + 4096
-hdr = arena + 4224
-secs = arena + 4256
-recbuf = arena + 5024
-numbuf = arena + 5120
+hdr = arena + 4736
+secs = arena + 4768
+recbuf = arena + 5536
+numbuf = arena + 5632
+cmdtmp = arena + 5760
 
 argc = read_cmdline(cmdbuf, tbl)
 if argc < 3:
@@ -208,7 +267,7 @@ if sn != scnt * 24:
    syscall(215, arena, 65536)
    return 5
 
-if str_eq(cmd, "info") == 1:
+if is_cmd_info(cmd, cmdtmp) == 1:
    say("INQDEF01 OK")
    si = 0
    cyc si < scnt:
@@ -234,7 +293,7 @@ if str_eq(cmd, "info") == 1:
    syscall(215, arena, 65536)
    return 0
 
-if str_eq(cmd, "verify") == 1:
+if is_cmd_verify(cmd, cmdtmp) == 1:
    si = 0
    cyc si < scnt:
       ep = secs + si * 24
@@ -270,7 +329,7 @@ if str_eq(cmd, "verify") == 1:
    syscall(215, arena, 65536)
    return 0
 
-if str_eq(cmd, "find") == 1:
+if is_cmd_find(cmd, cmdtmp) == 1:
    if argc < 5:
       say("usage: inq_def find <file.def> <lang_id> <symbol_name>")
       syscall(57, fd)
@@ -284,30 +343,31 @@ if str_eq(cmd, "find") == 1:
    cyc cur_lang != 0 and hops < 4:
       ep = sec_find_entry(secs, scnt, cur_lang)
       if ep == 0:
-         stop
-      fb = load32(ep + 4)
-      off = load64(ep + 8)
-      cnt = load32(ep + 16)
-      rsz = load32(ep + 20)
-      if cnt > 0 and disk_bsearch(fd, off, cnt, rsz, th, recbuf) == 1:
-         say("FOUND:")
-         print_lang_name(cur_lang)
-         syscall(64, 1, "  target_id=", 12)
-         print_u64(numbuf, load32(recbuf + 12))
-         syscall(64, 1, " abi=", 5)
-         print_u64(numbuf, load8(recbuf + 8))
-         syscall(64, 1, " argc=", 6)
-         print_u64(numbuf, load8(recbuf + 9))
-         syscall(64, 1, " kind=", 6)
-         print_u64(numbuf, load8(recbuf + 10))
-         syscall(64, 1, " size=", 6)
-         print_u64(numbuf, load64(recbuf + 16))
-         say("")
-         syscall(57, fd)
-         syscall(215, arena, 65536)
-         return 0
-      cur_lang = fb
-      hops = hops + 1
+         cur_lang = 0
+      else:
+         fb = load32(ep + 4)
+         off = load64(ep + 8)
+         cnt = load32(ep + 16)
+         rsz = load32(ep + 20)
+         if cnt > 0 and disk_bsearch(fd, off, cnt, rsz, th, recbuf) == 1:
+            say("FOUND:")
+            print_lang_name(cur_lang)
+            syscall(64, 1, "  target_id=", 12)
+            print_u64(numbuf, load32(recbuf + 12))
+            syscall(64, 1, " abi=", 5)
+            print_u64(numbuf, load8(recbuf + 8))
+            syscall(64, 1, " argc=", 6)
+            print_u64(numbuf, load8(recbuf + 9))
+            syscall(64, 1, " kind=", 6)
+            print_u64(numbuf, load8(recbuf + 10))
+            syscall(64, 1, " size=", 6)
+            print_u64(numbuf, load64(recbuf + 16))
+            say("")
+            syscall(57, fd)
+            syscall(215, arena, 65536)
+            return 0
+         cur_lang = fb
+         hops = hops + 1
    say("MISS")
    syscall(57, fd)
    syscall(215, arena, 65536)
