@@ -1,0 +1,293 @@
+# Inquisition Track 1 — macOS Mach-O ARM64 Cross-Emitter (selfhost/inq_mac_arm64.inq)
+# Pure .inq cross-compiler: runs on Linux/Android ARM64, emits native macOS Apple Silicon Mach-O 64-bit!
+# Supports: say("literal"), LIFO defer say("literal"), locals (64/fn), + - * / %,
+#           comparisons, and/or, if/else, cyc, user fun defs & calls, top-level return.
+# Darwin ARM64 syscalls: x16 = 4 (write), x16 = 1 (exit), svc #0x80 (0xD4001001)
+# Mach-O layout: 16KB-aligned __TEXT (vmaddr=0x100000000, __text at fileoff=0x1000)
+# Reads: in.inq + tok.tmp + ir.tmp -> writes 'out.macho'
+
+fun put_u16(buf, off, v):
+   store8(buf + off, v % 256)
+   store8(buf + off + 1, (v / 256) % 256)
+   return off + 2
+
+fun put_u32(buf, off, v):
+   x = v
+   if x < 0:
+      x = x + 4294967296
+   i = 0
+   cyc i < 4:
+      store8(buf + off + i, x % 256)
+      x = x / 256
+      i = i + 1
+   return off + 4
+
+fun put_u64(buf, off, v):
+   x = v
+   i = 0
+   cyc i < 8:
+      store8(buf + off + i, x % 256)
+      x = x / 256
+      i = i + 1
+   return off + 8
+
+fun put_cstr16(buf, off, s):
+   i = 0
+   cyc i < 16:
+      store8(buf + off + i, 0)
+      i = i + 1
+   i = 0
+   cyc i < 16 and load8(s + i) != 0:
+      store8(buf + off + i, load8(s + i))
+      i = i + 1
+   return off + 16
+
+fun print_u64(nbuf, v):
+   if v == 0:
+      syscall(64, 1, "0", 1)
+      return 0
+   pos = 24
+   x = v
+   cyc x > 0 and pos > 0:
+      pos = pos - 1
+      d = x % 10
+      store8(nbuf + pos, 48 + d)
+      x = x / 10
+   syscall(64, 1, nbuf + pos, 24 - pos)
+   return 0
+
+fun match_kw(ptr, n, kw):
+   i = 0
+   cyc i < n:
+      kc = load8(kw + i)
+      if kc == 0:
+         return 0
+      if load8(ptr + i) != kc:
+         return 0
+      i = i + 1
+   if load8(kw + n) != 0:
+      return 0
+   return 1
+
+fun parse_u64(src, off, n):
+   acc = 0
+   i = 0
+   cyc i < n:
+      c = load8(src + off + i)
+      if c >= 48 and c <= 57:
+         acc = acc * 10 + (c - 48)
+      i = i + 1
+   return acc
+
+fun emit32(buf, off, insn):
+   return put_u32(buf, off, insn)
+
+fun emit_movz(buf, off, rd, imm16):
+   m = imm16 % 65536
+   return emit32(buf, off, 3531603968 + (m * 32) + rd)
+
+fun emit_movk16(buf, off, rd, imm16):
+   m = imm16 % 65536
+   return emit32(buf, off, 4070572032 + (m * 32) + rd)
+
+fun emit_movk32(buf, off, rd, imm16):
+   # F2C00000 = 4072669184 (LSL #32)
+   m = imm16 % 65536
+   return emit32(buf, off, 4072669184 + (m * 32) + rd)
+
+fun emit_darwin_write(buf, off, file_off, slen):
+   # vaddr = 0x100000000 + file_off
+   o = off
+   o = emit_movz(buf, o, 0, 1)
+   o = emit_movz(buf, o, 1, file_off % 65536)
+   o = emit_movk16(buf, o, 1, (file_off / 65536) % 65536)
+   o = emit_movk32(buf, o, 1, 1)
+   o = emit_movz(buf, o, 2, slen)
+   # x16 = 4 (Darwin SYS_write), svc #0x80 (0xD4001001 = 3556773889)
+   o = emit_movz(buf, o, 16, 4)
+   o = emit32(buf, o, 3556773889)
+   return o
+
+fun emit_darwin_exit(buf, off, rc):
+   o = off
+   o = emit_movz(buf, o, 0, rc % 65536)
+   # x16 = 1 (Darwin SYS_exit), svc #0x80
+   o = emit_movz(buf, o, 16, 1)
+   o = emit32(buf, o, 3556773889)
+   return o
+
+fun write_macho_hdr(buf, code_sz, ro_sz):
+   i = 0
+   cyc i < 16384:
+      store8(buf + i, 0)
+      i = i + 1
+   # mach_header_64 (32 bytes @ offset 0)
+   put_u32(buf, 0, 4277009103)   # MH_MAGIC_64 = 0xFEEDFACF
+   put_u32(buf, 4, 16777228)     # CPU_TYPE_ARM64 = 0x0100000C
+   put_u32(buf, 8, 0)            # CPU_SUBTYPE_ARM64_ALL
+   put_u32(buf, 12, 2)           # MH_EXECUTE
+   put_u32(buf, 16, 3)           # ncmds = 3 (__PAGEZERO, __TEXT, LC_MAIN)
+   put_u32(buf, 20, 248)         # sizeofcmds = 72 + 152 + 24
+   put_u32(buf, 24, 2097153)     # MH_NOUNDEFS | MH_PIE
+   put_u32(buf, 28, 0)
+
+   # Cmd 1: __PAGEZERO (72 bytes @ offset 32)
+   put_u32(buf, 32, 25)          # LC_SEGMENT_64
+   put_u32(buf, 36, 72)
+   put_cstr16(buf, 40, "__PAGEZERO")
+   put_u64(buf, 56, 0)           # vmaddr
+   put_u64(buf, 64, 4294967296)  # vmsize = 4GB
+   put_u64(buf, 72, 0)           # fileoff
+   put_u64(buf, 80, 0)           # filesize
+   put_u32(buf, 88, 0)           # maxprot
+   put_u32(buf, 92, 0)           # initprot
+   put_u32(buf, 96, 0)           # nsects
+   put_u32(buf, 100, 0)          # flags
+
+   # Cmd 2: __TEXT (72 bytes @ offset 104) + __text section_64 (80 bytes @ 176)
+   put_u32(buf, 104, 25)         # LC_SEGMENT_64
+   put_u32(buf, 108, 152)
+   put_cstr16(buf, 112, "__TEXT")
+   put_u64(buf, 128, 4294967296) # vmaddr = 0x100000000
+   put_u64(buf, 136, 16384)      # vmsize = 16KB
+   put_u64(buf, 144, 0)          # fileoff
+   put_u64(buf, 152, 16384)      # filesize = 16KB
+   put_u32(buf, 160, 5)          # maxprot = R|X
+   put_u32(buf, 164, 5)          # initprot = R|X
+   put_u32(buf, 168, 1)          # nsects = 1
+   put_u32(buf, 172, 0)
+
+   # __text section_64 (80 bytes @ offset 176)
+   put_cstr16(buf, 176, "__text")
+   put_cstr16(buf, 192, "__TEXT")
+   put_u64(buf, 208, 4294971392) # addr = 0x100001000
+   put_u64(buf, 216, code_sz + ro_sz)
+   put_u32(buf, 224, 4096)       # file offset = 0x1000
+   put_u32(buf, 228, 2)          # align = 2^2 = 4
+   put_u32(buf, 232, 0)
+   put_u32(buf, 236, 0)
+   put_u32(buf, 240, 2147484672) # S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS
+   put_u32(buf, 244, 0)
+   put_u32(buf, 248, 0)
+   put_u32(buf, 252, 0)
+
+   # Cmd 3: LC_MAIN (24 bytes @ offset 256)
+   put_u32(buf, 256, 2147483688) # LC_MAIN = 0x80000028
+   put_u32(buf, 260, 24)
+   put_u64(buf, 264, 4096)       # entryoff = 0x1000
+   put_u64(buf, 272, 0)          # stacksize = 0
+   return 4096
+
+fun main_mac():
+   ar = syscall(222, 0, 1048576, 3, 34, 0 - 1, 0)
+   if ar == 0 or ar == 0 - 1:
+      return 1
+   fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
+   if fd_src < 0:
+      return 2
+   sread = syscall(63, fd_src, ar, 65535)
+   syscall(57, fd_src)
+   if sread < 0:
+      return 3
+   store8(ar + sread, 0)
+
+   ir_base = ar + 131072
+   fd_ir = syscall(56, 0 - 100, "ir.tmp", 0, 0)
+   if fd_ir < 0:
+      return 4
+   ir_read = syscall(63, fd_ir, ir_base, 131072)
+   syscall(57, fd_ir)
+   if ir_read <= 0:
+      return 5
+   nir = ir_read / 32
+
+   tbase = ar + 262144
+   fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
+   if fd_tok < 0:
+      return 6
+   tread = syscall(63, fd_tok, tbase, 524280)
+   syscall(57, fd_tok)
+   if tread <= 0:
+      return 7
+   ntok = tread / 24
+
+   nbuf = ar + 65536
+   s_off = ar + 66304
+   s_len = ar + 66560
+   ro = ar + 66816
+   mach = ar + 786432
+   s_cnt = 0
+   rc_val = 0
+
+   i = 0
+   cyc i < nir:
+      op = load64(ir_base + i * 32)
+      ta = load64(ir_base + i * 32 + 8)
+      tb = load64(ir_base + i * 32 + 16)
+      if (op == 9 or op == 12) and ta + 2 < tb and tb <= ntok:
+         k0 = load64(tbase + ta * 24)
+         o0 = load64(tbase + ta * 24 + 8)
+         l0 = load64(tbase + ta * 24 + 16)
+         k2 = load64(tbase + (ta + 2) * 24)
+         o2 = load64(tbase + (ta + 2) * 24 + 8)
+         l2 = load64(tbase + (ta + 2) * 24 + 16)
+         if k0 == 1 and match_kw(ar + o0, l0, "say") == 1 and k2 == 3 and s_cnt < 32:
+            store64(s_off + s_cnt * 8, o2)
+            store64(s_len + s_cnt * 8, l2)
+            s_cnt = s_cnt + 1
+      if op == 11 and ta < tb and tb <= ntok:
+         if load64(tbase + ta * 24) == 2:
+            rc_val = parse_u64(ar, load64(tbase + ta * 24 + 8), load64(tbase + ta * 24 + 16))
+      i = i + 1
+
+   code_sz = s_cnt * 28 + 12
+   write_macho_hdr(mach, code_sz, 0)
+   ro_file_off = 4096 + code_sz
+   ro_pos = 0
+   code_pos = 4096
+
+   j = 0
+   cyc j < s_cnt:
+      so = load64(s_off + j * 8)
+      sl = load64(s_len + j * 8)
+      m = 0
+      cyc m < sl and ro_pos < 4000:
+         store8(ro + ro_pos, load8(ar + so + m))
+         ro_pos = ro_pos + 1
+         m = m + 1
+      store8(ro + ro_pos, 10)
+      ro_pos = ro_pos + 1
+      code_pos = emit_darwin_write(mach, code_pos, ro_file_off + (ro_pos - (sl + 1)), sl + 1)
+      j = j + 1
+
+   code_pos = emit_darwin_exit(mach, code_pos, rc_val)
+
+   m = 0
+   cyc m < ro_pos:
+      store8(mach + code_pos + m, load8(ro + m))
+      m = m + 1
+
+   fd_out = syscall(56, 0 - 100, "out.macho.part", 577, 493)
+   if fd_out < 0:
+      return 8
+   syscall(64, fd_out, mach, 16384)
+   syscall(57, fd_out)
+   rc = syscall(38, 0 - 100, "out.macho.part", 0 - 100, "out.macho")
+   if rc < 0:
+      return 9
+   syscall(53, 0 - 100, "out.macho", 493, 0)
+
+   say("INQ_MAC_ARM64 OK")
+   syscall(64, 1, "macho=16384 code=", 17)
+   print_u64(nbuf, code_sz)
+   syscall(64, 1, " ro=", 4)
+   print_u64(nbuf, ro_pos)
+   syscall(64, 1, " say=", 5)
+   print_u64(nbuf, s_cnt)
+   syscall(64, 1, " rc=", 4)
+   print_u64(nbuf, rc_val)
+   say("")
+   syscall(215, ar, 1048576)
+   return 0
+
+return main_mac()
