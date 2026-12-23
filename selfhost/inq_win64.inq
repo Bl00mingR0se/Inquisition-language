@@ -1,0 +1,331 @@
+# Inquisition Track 1 — Windows PE64 x86-64 Cross-Emitter (selfhost/inq_win64.inq)
+# Pure .inq cross-compiler: runs on Linux/Android ARM64, emits standalone native Windows .exe!
+# PE32+ (AMD64), RIP-relative (ASLR-safe, zero relocs), imports kernel32.dll:
+#   GetStdHandle(IAT 0x2060), WriteFile(IAT 0x2068), ExitProcess(IAT 0x2070)
+# Reads: in.inq + tok.tmp + ir.tmp -> writes 'out.exe' (2560 bytes)
+
+fun put_u16(buf, off, v):
+   store8(buf + off, v % 256)
+   store8(buf + off + 1, (v / 256) % 256)
+   return off + 2
+
+fun put_u32(buf, off, v):
+   x = v
+   if x < 0:
+      x = x + 4294967296
+   i = 0
+   cyc i < 4:
+      store8(buf + off + i, x % 256)
+      x = x / 256
+      i = i + 1
+   return off + 4
+
+fun put_u64(buf, off, v):
+   x = v
+   i = 0
+   cyc i < 8:
+      store8(buf + off + i, x % 256)
+      x = x / 256
+      i = i + 1
+   return off + 8
+
+fun put_cstr(buf, off, s):
+   i = 0
+   cyc load8(s + i) != 0:
+      store8(buf + off + i, load8(s + i))
+      i = i + 1
+   store8(buf + off + i, 0)
+   return off + i + 1
+
+fun print_u64(nbuf, v):
+   if v == 0:
+      syscall(64, 1, "0", 1)
+      return 0
+   pos = 24
+   x = v
+   cyc x > 0 and pos > 0:
+      pos = pos - 1
+      d = x % 10
+      store8(nbuf + pos, 48 + d)
+      x = x / 10
+   syscall(64, 1, nbuf + pos, 24 - pos)
+   return 0
+
+fun match_kw(ptr, n, kw):
+   i = 0
+   cyc i < n:
+      kc = load8(kw + i)
+      if kc == 0:
+         return 0
+      if load8(ptr + i) != kc:
+         return 0
+      i = i + 1
+   if load8(kw + n) != 0:
+      return 0
+   return 1
+
+fun parse_u64(src, off, n):
+   acc = 0
+   i = 0
+   cyc i < n:
+      c = load8(src + off + i)
+      if c >= 48 and c <= 57:
+         acc = acc * 10 + (c - 48)
+      i = i + 1
+   return acc
+
+fun emit1(buf, off, b):
+   store8(buf + off, b % 256)
+   return off + 1
+
+fun emit_call_rip(buf, off, target_rva):
+   # FF 15 <disp32> ; next_rva = 0x1000 + (off - 0x200) + 6
+   o = emit1(buf, off, 255)
+   o = emit1(buf, o, 21)
+   next_rva = 4096 + (o - 512) + 4
+   return put_u32(buf, o, target_rva - next_rva)
+
+fun emit_lea_rdx_rip(buf, off, target_rva):
+   # 48 8D 15 <disp32>
+   o = emit1(buf, off, 72)
+   o = emit1(buf, o, 141)
+   o = emit1(buf, o, 21)
+   next_rva = 4096 + (o - 512) + 4
+   return put_u32(buf, o, target_rva - next_rva)
+
+fun write_pe_headers(pe):
+   i = 0
+   cyc i < 2560:
+      store8(pe + i, 0)
+      i = i + 1
+   # DOS header: MZ + e_lfanew = 0x80 (128)
+   store8(pe + 0, 77)
+   store8(pe + 1, 90)
+   put_u32(pe, 60, 128)
+
+   # PE\0\0 signature @ 0x80
+   store8(pe + 128, 80)
+   store8(pe + 129, 69)
+
+   # COFF header @ 0x84 (132): Machine=AMD64(0x8664=34404), Sections=2, OptSz=240, Chars=0x22
+   put_u16(pe, 132, 34404)
+   put_u16(pe, 134, 2)
+   put_u16(pe, 148, 240)
+   put_u16(pe, 150, 34)
+
+   # PE32+ Optional header @ 0x98 (152)
+   put_u16(pe, 152, 523)          # Magic = 0x020B
+   put_u32(pe, 168, 4096)         # AddressOfEntryPoint = 0x1000
+   put_u32(pe, 172, 4096)         # BaseOfCode = 0x1000
+   put_u64(pe, 176, 5368709120)   # ImageBase = 0x140000000
+   put_u32(pe, 184, 4096)         # SectionAlignment = 0x1000
+   put_u32(pe, 188, 512)          # FileAlignment = 0x200
+   put_u16(pe, 192, 6)            # MajorOSVersion
+   put_u16(pe, 200, 6)            # MajorSubsystemVersion
+   put_u32(pe, 208, 12288)        # SizeOfImage = 0x3000
+   put_u32(pe, 212, 512)          # SizeOfHeaders = 0x200
+   put_u16(pe, 220, 3)            # Subsystem = WINDOWS_CUI (console)
+   put_u16(pe, 222, 256)          # DllCharacteristics = NX_COMPAT
+   put_u64(pe, 224, 1048576)      # SizeOfStackReserve = 1MB
+   put_u64(pe, 232, 4096)         # SizeOfStackCommit
+   put_u64(pe, 240, 1048576)      # SizeOfHeapReserve = 1MB
+   put_u64(pe, 248, 4096)         # SizeOfHeapCommit
+   put_u32(pe, 260, 16)           # NumberOfRvaAndSizes
+
+   # DataDirectory[1] Import Table @ 152 + 120 = 272
+   put_u32(pe, 272, 8192)         # RVA = 0x2000
+   put_u32(pe, 276, 40)           # Size = 40
+   # DataDirectory[12] IAT @ 152 + 112 + 96 = 360
+   put_u32(pe, 360, 8288)         # RVA = 0x2060
+   put_u32(pe, 364, 32)           # Size = 32
+
+   # Section 1: .text @ 392 (0x188)
+   put_cstr(pe, 392, ".text")
+   put_u32(pe, 400, 1024)         # VirtualSize = 0x400
+   put_u32(pe, 404, 4096)         # VirtualAddress = 0x1000
+   put_u32(pe, 408, 1024)         # SizeOfRawData = 0x400
+   put_u32(pe, 412, 512)          # PointerToRawData = 0x200
+   put_u32(pe, 428, 1610612768)   # 0x60000020 CNT_CODE|MEM_EXECUTE|MEM_READ
+
+   # Section 2: .rdata @ 432 (0x1B0)
+   put_cstr(pe, 432, ".rdata")
+   put_u32(pe, 440, 1024)         # VirtualSize = 0x400
+   put_u32(pe, 444, 8192)         # VirtualAddress = 0x2000
+   put_u32(pe, 448, 1024)         # SizeOfRawData = 0x400
+   put_u32(pe, 452, 1536)         # PointerToRawData = 0x600
+   put_u32(pe, 468, 1073741888)   # 0x40000040 CNT_INITIALIZED_DATA|MEM_READ
+
+   # .rdata @ file offset 1536 (0x600) == RVA 8192 (0x2000)
+   # IMAGE_IMPORT_DESCRIPTOR[0]
+   put_u32(pe, 1536, 8240)        # OriginalFirstThunk = 0x2030
+   put_u32(pe, 1548, 8336)        # Name = 0x2090 ("kernel32.dll")
+   put_u32(pe, 1552, 8288)        # FirstThunk = 0x2060
+
+   # INT @ 0x630 (1584) -> RVA 0x2030
+   put_u64(pe, 1584, 8352)        # 0x20A0 GetStdHandle
+   put_u64(pe, 1592, 8368)        # 0x20B0 WriteFile
+   put_u64(pe, 1600, 8386)        # 0x20C2 ExitProcess
+
+   # IAT @ 0x660 (1632) -> RVA 0x2060
+   put_u64(pe, 1632, 8352)        # 0x20A0 GetStdHandle
+   put_u64(pe, 1640, 8368)        # 0x20B0 WriteFile
+   put_u64(pe, 1648, 8386)        # 0x20C2 ExitProcess
+
+   # Strings @ 0x690..0x6D0
+   put_cstr(pe, 1680, "kernel32.dll")   # RVA 0x2090
+   put_cstr(pe, 1698, "GetStdHandle")   # RVA 0x20A2 (Hint=0 @ 0x20A0)
+   put_cstr(pe, 1714, "WriteFile")      # RVA 0x20B2 (Hint=0 @ 0x20B0)
+   put_cstr(pe, 1732, "ExitProcess")    # RVA 0x20C4 (Hint=0 @ 0x20C2)
+   return 0
+
+fun main_win64():
+   ar = syscall(222, 0, 1048576, 3, 34, 0 - 1, 0)
+   if ar == 0 or ar == 0 - 1:
+      return 1
+   fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
+   if fd_src < 0:
+      return 2
+   sread = syscall(63, fd_src, ar, 65535)
+   syscall(57, fd_src)
+   if sread < 0:
+      return 3
+   store8(ar + sread, 0)
+
+   ir_base = ar + 131072
+   fd_ir = syscall(56, 0 - 100, "ir.tmp", 0, 0)
+   if fd_ir < 0:
+      return 4
+   ir_read = syscall(63, fd_ir, ir_base, 131072)
+   syscall(57, fd_ir)
+   if ir_read <= 0:
+      return 5
+   nir = ir_read / 32
+
+   tbase = ar + 262144
+   fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
+   if fd_tok < 0:
+      return 6
+   tread = syscall(63, fd_tok, tbase, 524280)
+   syscall(57, fd_tok)
+   if tread <= 0:
+      return 7
+   ntok = tread / 24
+
+   nbuf = ar + 65536
+   s_off = ar + 66304
+   s_len = ar + 66560
+   pe = ar + 786432
+   s_cnt = 0
+   rc_val = 0
+
+   i = 0
+   cyc i < nir:
+      op = load64(ir_base + i * 32)
+      ta = load64(ir_base + i * 32 + 8)
+      tb = load64(ir_base + i * 32 + 16)
+      if (op == 9 or op == 12) and ta + 2 < tb and tb <= ntok:
+         k0 = load64(tbase + ta * 24)
+         o0 = load64(tbase + ta * 24 + 8)
+         l0 = load64(tbase + ta * 24 + 16)
+         k2 = load64(tbase + (ta + 2) * 24)
+         o2 = load64(tbase + (ta + 2) * 24 + 8)
+         l2 = load64(tbase + (ta + 2) * 24 + 16)
+         if k0 == 1 and match_kw(ar + o0, l0, "say") == 1 and k2 == 3 and s_cnt < 16:
+            store64(s_off + s_cnt * 8, o2)
+            store64(s_len + s_cnt * 8, l2)
+            s_cnt = s_cnt + 1
+      if op == 11 and ta < tb and tb <= ntok:
+         if load64(tbase + ta * 24) == 2:
+            rc_val = parse_u64(ar, load64(tbase + ta * 24 + 8), load64(tbase + ta * 24 + 16))
+      i = i + 1
+
+   write_pe_headers(pe)
+
+   # Emit .text @ file offset 512 (0x200) -> RVA 0x1000
+   cp = 512
+   # sub rsp, 0x38 (48 83 EC 38)
+   cp = emit1(pe, cp, 72)
+   cp = emit1(pe, cp, 131)
+   cp = emit1(pe, cp, 236)
+   cp = emit1(pe, cp, 56)
+   # mov ecx, -11 (STD_OUTPUT_HANDLE)
+   cp = emit1(pe, cp, 185)
+   cp = put_u32(pe, cp, 0 - 11)
+   # call [rip + GetStdHandle IAT 0x2060]
+   cp = emit_call_rip(pe, cp, 8288)
+   # mov rbx, rax (48 89 C3)
+   cp = emit1(pe, cp, 72)
+   cp = emit1(pe, cp, 137)
+   cp = emit1(pe, cp, 195)
+
+   # User .rodata strings @ file offset 0x700 (1792) -> RVA 0x2100 (8448)
+   rp = 0
+   j = 0
+   cyc j < s_cnt:
+      so = load64(s_off + j * 8)
+      sl = load64(s_len + j * 8)
+      str_rva = 8448 + rp
+      m = 0
+      cyc m < sl and rp < 700:
+         store8(pe + 1792 + rp, load8(ar + so + m))
+         rp = rp + 1
+         m = m + 1
+      store8(pe + 1792 + rp, 13)
+      rp = rp + 1
+      store8(pe + 1792 + rp, 10)
+      rp = rp + 1
+      # mov rcx, rbx
+      cp = emit1(pe, cp, 72)
+      cp = emit1(pe, cp, 137)
+      cp = emit1(pe, cp, 217)
+      # lea rdx, [rip + str_rva]
+      cp = emit_lea_rdx_rip(pe, cp, str_rva)
+      # mov r8d, sl + 2
+      cp = emit1(pe, cp, 65)
+      cp = emit1(pe, cp, 184)
+      cp = put_u32(pe, cp, sl + 2)
+      # lea r9, [rsp + 0x28] (4C 8D 4C 24 28)
+      cp = emit1(pe, cp, 76)
+      cp = emit1(pe, cp, 141)
+      cp = emit1(pe, cp, 76)
+      cp = emit1(pe, cp, 36)
+      cp = emit1(pe, cp, 40)
+      # mov qword ptr [rsp + 0x20], 0 (48 C7 44 24 20 00 00 00 00)
+      cp = emit1(pe, cp, 72)
+      cp = emit1(pe, cp, 199)
+      cp = emit1(pe, cp, 68)
+      cp = emit1(pe, cp, 36)
+      cp = emit1(pe, cp, 32)
+      cp = put_u32(pe, cp, 0)
+      # call [rip + WriteFile IAT 0x2068]
+      cp = emit_call_rip(pe, cp, 8296)
+      j = j + 1
+
+   # mov ecx, rc_val; call [rip + ExitProcess IAT 0x2070]
+   cp = emit1(pe, cp, 185)
+   cp = put_u32(pe, cp, rc_val)
+   cp = emit_call_rip(pe, cp, 8304)
+
+   fd_out = syscall(56, 0 - 100, "out.exe.part", 577, 493)
+   if fd_out < 0:
+      return 8
+   syscall(64, fd_out, pe, 2560)
+   syscall(57, fd_out)
+   rc = syscall(38, 0 - 100, "out.exe.part", 0 - 100, "out.exe")
+   if rc < 0:
+      return 9
+
+   say("INQ_WIN64_PE OK")
+   syscall(64, 1, "exe=2560 code=", 14)
+   print_u64(nbuf, cp - 512)
+   syscall(64, 1, " ro=", 4)
+   print_u64(nbuf, rp)
+   syscall(64, 1, " say=", 5)
+   print_u64(nbuf, s_cnt)
+   syscall(64, 1, " rc=", 4)
+   print_u64(nbuf, rc_val)
+   say("")
+   syscall(215, ar, 1048576)
+   return 0
+
+return main_win64()
