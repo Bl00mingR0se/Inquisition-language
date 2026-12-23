@@ -1,0 +1,1058 @@
+# Inquisition Self-Host Backend: inq_x64.inq (64-bit Linux x86-64 ELF64)
+# Pure .inq native x86-64 compiler backend (zero Rust, zero recursion, zero GC)
+# Uses x86-64 Linux syscalls: openat=257 read=0 write=1 close=3 mmap=9 munmap=11
+#                              renameat=264 fchmodat=268 exit=60
+# Reads: in.inq + tok.tmp + ir.tmp -> emits executable x86-64 ELF64 'out.elf'
+
+fun put_u8(buf, off, v):
+   store8(buf + off, v % 256)
+   return off + 1
+
+fun put_u16(buf, off, v):
+   store8(buf + off, v % 256)
+   store8(buf + off + 1, (v / 256) % 256)
+   return off + 2
+
+fun put_u32(buf, off, v):
+   x = v
+   if x < 0:
+      x = x + 4294967296
+   i = 0
+   cyc i < 4:
+      store8(buf + off + i, x % 256)
+      x = x / 256
+      i = i + 1
+   return off + 4
+
+fun put_u64(buf, off, v):
+   x = v
+   i = 0
+   cyc i < 8:
+      store8(buf + off + i, x % 256)
+      x = x / 256
+      i = i + 1
+   return off + 8
+
+fun emit1(ar, b):
+   st = ar + 65664
+   pos = load64(st + 0)
+   store8(ar + 786432 + pos, b % 256)
+   store64(st + 0, pos + 1)
+   return pos
+
+fun emit_u32(ar, v):
+   st = ar + 65664
+   pos = load64(st + 0)
+   put_u32(ar + 786432, pos, v)
+   store64(st + 0, pos + 4)
+   return pos
+
+fun emit_u64(ar, v):
+   st = ar + 65664
+   pos = load64(st + 0)
+   put_u64(ar + 786432, pos, v)
+   store64(st + 0, pos + 8)
+   return pos
+
+fun patch_rel32(ar, disp_pos, target):
+   rel = target - (disp_pos + 4)
+   put_u32(ar + 786432, disp_pos, rel)
+   return 0
+
+fun emit_jmp_ph(ar):
+   emit1(ar, 233)
+   return emit_u32(ar, 0)
+
+fun emit_jz_ph(ar):
+   emit1(ar, 72)
+   emit1(ar, 133)
+   emit1(ar, 192)
+   emit1(ar, 15)
+   emit1(ar, 132)
+   return emit_u32(ar, 0)
+
+fun emit_call_to(ar, target):
+   emit1(ar, 232)
+   dp = emit_u32(ar, 0)
+   patch_rel32(ar, dp, target)
+   return dp
+
+fun emit_movabs_rax(ar, v):
+   emit1(ar, 72)
+   emit1(ar, 184)
+   return emit_u64(ar, v)
+
+fun emit_load_local(ar, lidx):
+   # mov rax, [r12 + lidx*8] -> 49 8B 84 24 <disp32>
+   emit1(ar, 73)
+   emit1(ar, 139)
+   emit1(ar, 132)
+   emit1(ar, 36)
+   emit_u32(ar, lidx * 8)
+   return 0
+
+fun emit_store_local_rax(ar, lidx):
+   # mov [r12 + lidx*8], rax -> 49 89 84 24 <disp32>
+   emit1(ar, 73)
+   emit1(ar, 137)
+   emit1(ar, 132)
+   emit1(ar, 36)
+   emit_u32(ar, lidx * 8)
+   return 0
+
+fun emit_store_param(ar, lidx, pidx):
+   # Save SysV arg reg (rdi,rsi,rdx,rcx,r8,r9) into [r12 + lidx*8]
+   if pidx == 0:
+      emit1(ar, 73)
+      emit1(ar, 137)
+      emit1(ar, 188)
+      emit1(ar, 36)
+      emit_u32(ar, lidx * 8)
+      return 0
+   if pidx == 1:
+      emit1(ar, 73)
+      emit1(ar, 137)
+      emit1(ar, 180)
+      emit1(ar, 36)
+      emit_u32(ar, lidx * 8)
+      return 0
+   if pidx == 2:
+      emit1(ar, 73)
+      emit1(ar, 137)
+      emit1(ar, 148)
+      emit1(ar, 36)
+      emit_u32(ar, lidx * 8)
+      return 0
+   if pidx == 3:
+      emit1(ar, 73)
+      emit1(ar, 137)
+      emit1(ar, 140)
+      emit1(ar, 36)
+      emit_u32(ar, lidx * 8)
+      return 0
+   if pidx == 4:
+      emit1(ar, 77)
+      emit1(ar, 137)
+      emit1(ar, 132)
+      emit1(ar, 36)
+      emit_u32(ar, lidx * 8)
+      return 0
+   if pidx == 5:
+      emit1(ar, 77)
+      emit1(ar, 137)
+      emit1(ar, 140)
+      emit1(ar, 36)
+      emit_u32(ar, lidx * 8)
+   return 0
+
+fun print_u64(nbuf, v):
+   if v == 0:
+      syscall(1, 1, "0", 1)
+      return 0
+   pos = 24
+   x = v
+   cyc x > 0 and pos > 0:
+      pos = pos - 1
+      d = x % 10
+      store8(nbuf + pos, 48 + d)
+      x = x / 10
+   syscall(1, 1, nbuf + pos, 24 - pos)
+   return 0
+
+fun match_kw(ptr, n, kw):
+   i = 0
+   cyc i < n:
+      kc = load8(kw + i)
+      if kc == 0:
+         return 0
+      if load8(ptr + i) != kc:
+         return 0
+      i = i + 1
+   if load8(kw + n) != 0:
+      return 0
+   return 1
+
+fun streq_src(ar, o1, l1, o2, l2):
+   if l1 != l2:
+      return 0
+   i = 0
+   cyc i < l1:
+      if load8(ar + o1 + i) != load8(ar + o2 + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun parse_u64(ar, off, n):
+   acc = 0
+   i = 0
+   cyc i < n:
+      c = load8(ar + off + i)
+      if c >= 48 and c <= 57:
+         acc = acc * 10 + (c - 48)
+      i = i + 1
+   return acc
+
+fun tok_k(ar, i):
+   return load64(ar + 262144 + i * 24)
+
+fun tok_o(ar, i):
+   return load64(ar + 262144 + i * 24 + 8)
+
+fun tok_l(ar, i):
+   return load64(ar + 262144 + i * 24 + 16)
+
+fun find_eol(ar, pos):
+   st = ar + 65664
+   ntok = load64(st + 72)
+   j = pos
+   cyc j < ntok and tok_k(ar, j) != 6 and tok_k(ar, j) != 9:
+      j = j + 1
+   return j
+
+fun find_local(ar, off, ln):
+   st = ar + 65664
+   cnt = load64(st + 24)
+   lt = ar + 67840
+   i = 0
+   cyc i < cnt:
+      if streq_src(ar, load64(lt + i * 24), load64(lt + i * 24 + 8), off, ln) == 1:
+         return i
+      i = i + 1
+   return 0 - 1
+
+fun add_local(ar, off, ln):
+   idx = find_local(ar, off, ln)
+   if idx >= 0:
+      return idx
+   st = ar + 65664
+   cnt = load64(st + 24)
+   if cnt >= 64:
+      return 63
+   lt = ar + 67840
+   store64(lt + cnt * 24, off)
+   store64(lt + cnt * 24 + 8, ln)
+   store64(lt + cnt * 24 + 16, cnt)
+   store64(st + 24, cnt + 1)
+   return cnt
+
+fun find_fn(ar, off, ln):
+   st = ar + 65664
+   cnt = load64(st + 16)
+   ft = ar + 65792
+   i = 0
+   cyc i < cnt:
+      if streq_src(ar, load64(ft + i * 24), load64(ft + i * 24 + 8), off, ln) == 1:
+         return load64(ft + i * 24 + 16)
+      i = i + 1
+   return 0 - 1
+
+fun add_fn(ar, off, ln, code_off):
+   st = ar + 65664
+   cnt = load64(st + 16)
+   if cnt >= 85:
+      return 0
+   ft = ar + 65792
+   store64(ft + cnt * 24, off)
+   store64(ft + cnt * 24 + 8, ln)
+   store64(ft + cnt * 24 + 16, code_off)
+   store64(st + 16, cnt + 1)
+   return cnt
+
+fun add_ro_str(ar, src_off, slen, add_nl):
+   st = ar + 65664
+   rpos = load64(st + 8)
+   ro = ar + 96512
+   start = rpos
+   m = 0
+   cyc m < slen and rpos < 32700:
+      store8(ro + rpos, load8(ar + src_off + m))
+      rpos = rpos + 1
+      m = m + 1
+   if add_nl == 1:
+      store8(ro + rpos, 10)
+      rpos = rpos + 1
+   store8(ro + rpos, 0)
+   rpos = rpos + 1
+   store64(st + 8, rpos)
+   return start
+
+fun record_ro_patch(ar, imm_pos, ro_off):
+   st = ar + 65664
+   rcnt = load64(st + 56)
+   rp = ar + 80128
+   if rcnt < 1024:
+      store64(rp + rcnt * 16, imm_pos)
+      store64(rp + rcnt * 16 + 8, ro_off)
+      store64(st + 56, rcnt + 1)
+   return 0
+
+fun emit_fn_prologue(ar):
+   # push rbp; push r12; sub rsp, 512; mov r12, rsp
+   emit1(ar, 85)
+   emit1(ar, 65)
+   emit1(ar, 84)
+   emit1(ar, 72)
+   emit1(ar, 129)
+   emit1(ar, 236)
+   emit_u32(ar, 512)
+   emit1(ar, 73)
+   emit1(ar, 137)
+   emit1(ar, 228)
+   return 0
+
+fun emit_fn_epilogue(ar):
+   # add rsp, 512; pop r12; pop rbp; ret
+   emit1(ar, 72)
+   emit1(ar, 129)
+   emit1(ar, 196)
+   emit_u32(ar, 512)
+   emit1(ar, 65)
+   emit1(ar, 92)
+   emit1(ar, 93)
+   emit1(ar, 195)
+   return 0
+
+fun emit_exit_rax(ar):
+   # mov rdi, rax; mov eax, 60; syscall
+   emit1(ar, 72)
+   emit1(ar, 137)
+   emit1(ar, 199)
+   emit1(ar, 184)
+   emit_u32(ar, 60)
+   emit1(ar, 15)
+   emit1(ar, 5)
+   return 0
+
+fun op_prec(oid):
+   if oid == 13:
+      return 1
+   if oid == 12:
+      return 2
+   if oid >= 6 and oid <= 11:
+      return 3
+   if oid == 1 or oid == 2:
+      return 4
+   if oid >= 3 and oid <= 5:
+      return 5
+   return 0
+
+fun op_id_from_tok(ar, ti):
+   k = tok_k(ar, ti)
+   o = tok_o(ar, ti)
+   ln = tok_l(ar, ti)
+   if k == 4:
+      if match_kw(ar + o, ln, "and") == 1:
+         return 12
+      if match_kw(ar + o, ln, "or") == 1:
+         return 13
+      return 0
+   if k != 5:
+      return 0
+   c = load8(ar + o)
+   if ln == 1:
+      if c == 43:
+         return 1
+      if c == 45:
+         return 2
+      if c == 42:
+         return 3
+      if c == 47:
+         return 4
+      if c == 37:
+         return 5
+      if c == 60:
+         return 8
+      if c == 62:
+         return 10
+      return 0
+   if ln == 2:
+      c2 = load8(ar + o + 1)
+      if c == 61 and c2 == 61:
+         return 6
+      if c == 33 and c2 == 61:
+         return 7
+      if c == 60 and c2 == 61:
+         return 9
+      if c == 62 and c2 == 61:
+         return 11
+   return 0
+
+fun emit_setcc_rax(ar, cc):
+   # cmp rax, rcx; setcc al; movzx rax, al
+   emit1(ar, 72)
+   emit1(ar, 57)
+   emit1(ar, 200)
+   emit1(ar, 15)
+   emit1(ar, cc)
+   emit1(ar, 192)
+   emit1(ar, 72)
+   emit1(ar, 15)
+   emit1(ar, 182)
+   emit1(ar, 192)
+   return 0
+
+fun emit_bool_norm(ar):
+   # test rax, rax; setne al; movzx rax, al; test rcx, rcx; setne cl; movzx rcx, cl
+   emit1(ar, 72)
+   emit1(ar, 133)
+   emit1(ar, 192)
+   emit1(ar, 15)
+   emit1(ar, 149)
+   emit1(ar, 192)
+   emit1(ar, 72)
+   emit1(ar, 15)
+   emit1(ar, 182)
+   emit1(ar, 192)
+   emit1(ar, 72)
+   emit1(ar, 133)
+   emit1(ar, 201)
+   emit1(ar, 15)
+   emit1(ar, 149)
+   emit1(ar, 193)
+   emit1(ar, 72)
+   emit1(ar, 15)
+   emit1(ar, 182)
+   emit1(ar, 201)
+   return 0
+
+fun emit_binop(ar, oid):
+   # Right in rax, left on stack -> mov rcx, rax; pop rax
+   emit1(ar, 72)
+   emit1(ar, 137)
+   emit1(ar, 193)
+   emit1(ar, 88)
+   if oid == 1:
+      emit1(ar, 72)
+      emit1(ar, 1)
+      emit1(ar, 200)
+      return 0
+   if oid == 2:
+      emit1(ar, 72)
+      emit1(ar, 41)
+      emit1(ar, 200)
+      return 0
+   if oid == 3:
+      emit1(ar, 72)
+      emit1(ar, 15)
+      emit1(ar, 175)
+      emit1(ar, 193)
+      return 0
+   if oid == 4:
+      emit1(ar, 72)
+      emit1(ar, 153)
+      emit1(ar, 72)
+      emit1(ar, 247)
+      emit1(ar, 249)
+      return 0
+   if oid == 5:
+      emit1(ar, 72)
+      emit1(ar, 153)
+      emit1(ar, 72)
+      emit1(ar, 247)
+      emit1(ar, 249)
+      emit1(ar, 72)
+      emit1(ar, 137)
+      emit1(ar, 208)
+      return 0
+   if oid == 6:
+      return emit_setcc_rax(ar, 148)
+   if oid == 7:
+      return emit_setcc_rax(ar, 149)
+   if oid == 8:
+      return emit_setcc_rax(ar, 156)
+   if oid == 9:
+      return emit_setcc_rax(ar, 158)
+   if oid == 10:
+      return emit_setcc_rax(ar, 159)
+   if oid == 11:
+      return emit_setcc_rax(ar, 157)
+   if oid == 12:
+      emit_bool_norm(ar)
+      emit1(ar, 72)
+      emit1(ar, 33)
+      emit1(ar, 200)
+      return 0
+   if oid == 13:
+      emit_bool_norm(ar)
+      emit1(ar, 72)
+      emit1(ar, 9)
+      emit1(ar, 200)
+      return 0
+   return 0
+
+fun emit_pop_sysv(ar, idx):
+   # rdi, rsi, rdx, rcx, r8, r9
+   if idx == 0:
+      emit1(ar, 95)
+      return 0
+   if idx == 1:
+      emit1(ar, 94)
+      return 0
+   if idx == 2:
+      emit1(ar, 90)
+      return 0
+   if idx == 3:
+      emit1(ar, 89)
+      return 0
+   if idx == 4:
+      emit1(ar, 65)
+      emit1(ar, 88)
+      return 0
+   if idx == 5:
+      emit1(ar, 65)
+      emit1(ar, 89)
+   return 0
+
+fun emit_pop_syscall_reg(ar, idx):
+   # rax, rdi, rsi, rdx, r10, r8, r9
+   if idx == 0:
+      emit1(ar, 88)
+      return 0
+   if idx == 1:
+      emit1(ar, 95)
+      return 0
+   if idx == 2:
+      emit1(ar, 94)
+      return 0
+   if idx == 3:
+      emit1(ar, 90)
+      return 0
+   if idx == 4:
+      emit1(ar, 65)
+      emit1(ar, 90)
+      return 0
+   if idx == 5:
+      emit1(ar, 65)
+      emit1(ar, 88)
+      return 0
+   if idx == 6:
+      emit1(ar, 65)
+      emit1(ar, 89)
+   return 0
+
+fun emit_call_finish(ar, name_off, name_len, nargs):
+   if match_kw(ar + name_off, name_len, "load8") == 1:
+      emit1(ar, 88)
+      emit1(ar, 15)
+      emit1(ar, 182)
+      emit1(ar, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "load64") == 1:
+      emit1(ar, 88)
+      emit1(ar, 72)
+      emit1(ar, 139)
+      emit1(ar, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "store8") == 1:
+      emit1(ar, 89)
+      emit1(ar, 88)
+      emit1(ar, 136)
+      emit1(ar, 8)
+      return 0
+   if match_kw(ar + name_off, name_len, "store64") == 1:
+      emit1(ar, 89)
+      emit1(ar, 88)
+      emit1(ar, 72)
+      emit1(ar, 137)
+      emit1(ar, 8)
+      return 0
+   if match_kw(ar + name_off, name_len, "syscall") == 1:
+      k = nargs - 1
+      cyc k >= 0:
+         emit_pop_syscall_reg(ar, k)
+         k = k - 1
+      emit1(ar, 15)
+      emit1(ar, 5)
+      return 0
+   k = nargs - 1
+   cyc k >= 0:
+      emit_pop_sysv(ar, k)
+      k = k - 1
+   target = find_fn(ar, name_off, name_len)
+   if target >= 0:
+      emit_call_to(ar, target)
+   return 0
+
+fun emit_say_stmt(ar, ta, tb):
+   if ta + 2 < tb and tok_k(ar, ta + 2) == 3:
+      so = tok_o(ar, ta + 2)
+      sl = tok_l(ar, ta + 2)
+      ro_off = add_ro_str(ar, so, sl, 1)
+      # mov eax, 1; mov edi, 1; movabs rsi, vaddr; mov edx, len; syscall
+      emit1(ar, 184)
+      emit_u32(ar, 1)
+      emit1(ar, 191)
+      emit_u32(ar, 1)
+      emit1(ar, 72)
+      emit1(ar, 190)
+      ip = emit_u64(ar, 0)
+      record_ro_patch(ar, ip, ro_off)
+      emit1(ar, 186)
+      emit_u32(ar, sl + 1)
+      emit1(ar, 15)
+      emit1(ar, 5)
+   return 0
+
+fun flush_ops_prec(ar, min_prec):
+   st = ar + 65664
+   ostk = ar + 71936
+   done = 0
+   cyc done == 0:
+      otop = load64(st + 40)
+      if otop == 0:
+         done = 1
+      else:
+         kind = load64(ostk + (otop - 1) * 16)
+         val = load64(ostk + (otop - 1) * 16 + 8)
+         if kind == 1 and op_prec(val) >= min_prec:
+            store64(st + 40, otop - 1)
+            emit_binop(ar, val)
+         else:
+            done = 1
+   return 0
+
+fun flush_to_paren(ar):
+   st = ar + 65664
+   ostk = ar + 71936
+   done = 0
+   cyc done == 0:
+      otop = load64(st + 40)
+      if otop == 0:
+         done = 1
+      else:
+         kind = load64(ostk + (otop - 1) * 16)
+         val = load64(ostk + (otop - 1) * 16 + 8)
+         if kind == 1:
+            store64(st + 40, otop - 1)
+            emit_binop(ar, val)
+         else:
+            done = 1
+   return 0
+
+fun emit_expr(ar, start, end_pos):
+   st = ar + 65664
+   ostk = ar + 71936
+   ctab = ar + 76032
+   store64(st + 40, 0)
+   store64(st + 48, 0)
+   expect_val = 1
+   i = start
+   cyc i < end_pos:
+      k = tok_k(ar, i)
+      o = tok_o(ar, i)
+      ln = tok_l(ar, i)
+      if k == 5 and ln == 1 and load8(ar + o) == 58:
+         i = end_pos
+      else:
+         if k == 2:
+            val = parse_u64(ar, o, ln)
+            emit_movabs_rax(ar, val)
+            expect_val = 0
+            i = i + 1
+         else:
+            if k == 3:
+               ro_off = add_ro_str(ar, o, ln, 0)
+               ip = emit_movabs_rax(ar, 0)
+               record_ro_patch(ar, ip, ro_off)
+               expect_val = 0
+               i = i + 1
+            else:
+               if k == 4 and (match_kw(ar + o, ln, "true") == 1 or match_kw(ar + o, ln, "false") == 1 or match_kw(ar + o, ln, "none") == 1):
+                  if match_kw(ar + o, ln, "true") == 1:
+                     emit_movabs_rax(ar, 1)
+                  else:
+                     emit_movabs_rax(ar, 0)
+                  expect_val = 0
+                  i = i + 1
+               else:
+                  if k == 1:
+                     if i + 1 < end_pos and tok_k(ar, i + 1) == 5 and tok_l(ar, i + 1) == 1 and load8(ar + tok_o(ar, i + 1)) == 40:
+                        cc = load64(st + 48)
+                        store64(ctab + cc * 24, o)
+                        store64(ctab + cc * 24 + 8, ln)
+                        store64(ctab + cc * 24 + 16, 0)
+                        store64(st + 48, cc + 1)
+                        ot = load64(st + 40)
+                        store64(ostk + ot * 16, 3)
+                        store64(ostk + ot * 16 + 8, cc)
+                        store64(st + 40, ot + 1)
+                        expect_val = 1
+                        i = i + 2
+                     else:
+                        lidx = find_local(ar, o, ln)
+                        if lidx < 0:
+                           lidx = add_local(ar, o, ln)
+                        emit_load_local(ar, lidx)
+                        expect_val = 0
+                        i = i + 1
+                  else:
+                     if k == 5 and ln == 1 and load8(ar + o) == 40:
+                        ot = load64(st + 40)
+                        store64(ostk + ot * 16, 2)
+                        store64(ostk + ot * 16 + 8, 0)
+                        store64(st + 40, ot + 1)
+                        expect_val = 1
+                        i = i + 1
+                     else:
+                        if k == 5 and ln == 1 and load8(ar + o) == 44:
+                           flush_to_paren(ar)
+                           emit1(ar, 80)
+                           ot = load64(st + 40)
+                           if ot > 0:
+                              cc = load64(ostk + (ot - 1) * 16 + 8)
+                              store64(ctab + cc * 24 + 16, load64(ctab + cc * 24 + 16) + 1)
+                           expect_val = 1
+                           i = i + 1
+                        else:
+                           if k == 5 and ln == 1 and load8(ar + o) == 41:
+                              flush_to_paren(ar)
+                              ot = load64(st + 40)
+                              if ot > 0:
+                                 pk = load64(ostk + (ot - 1) * 16)
+                                 pv = load64(ostk + (ot - 1) * 16 + 8)
+                                 store64(st + 40, ot - 1)
+                                 if pk == 3:
+                                    na = load64(ctab + pv * 24 + 16)
+                                    if expect_val == 0:
+                                       emit1(ar, 80)
+                                       na = na + 1
+                                    no = load64(ctab + pv * 24)
+                                    nl = load64(ctab + pv * 24 + 8)
+                                    emit_call_finish(ar, no, nl, na)
+                              expect_val = 0
+                              i = i + 1
+                           else:
+                              oid = op_id_from_tok(ar, i)
+                              if oid > 0:
+                                 p = op_prec(oid)
+                                 flush_ops_prec(ar, p)
+                                 emit1(ar, 80)
+                                 ot = load64(st + 40)
+                                 store64(ostk + ot * 16, 1)
+                                 store64(ostk + ot * 16 + 8, oid)
+                                 store64(st + 40, ot + 1)
+                                 expect_val = 1
+                              i = i + 1
+   flush_ops_prec(ar, 1)
+   return 0
+
+fun patch_ro_table(ar):
+   st = ar + 65664
+   code_len = load64(st + 0) - 120
+   ro_base_va = 4194424 + code_len
+   rcnt = load64(st + 56)
+   rp = ar + 80128
+   elf = ar + 786432
+   i = 0
+   cyc i < rcnt:
+      ip = load64(rp + i * 16)
+      roff = load64(rp + i * 16 + 8)
+      va = ro_base_va + roff
+      put_u64(elf, ip, va)
+      i = i + 1
+   return 0
+
+fun write_elf_hdr(buf, total_sz):
+   i = 0
+   cyc i < 120:
+      store8(buf + i, 0)
+      i = i + 1
+   store8(buf + 0, 127)
+   store8(buf + 1, 69)
+   store8(buf + 2, 76)
+   store8(buf + 3, 70)
+   store8(buf + 4, 2)
+   store8(buf + 5, 1)
+   store8(buf + 6, 1)
+   # e_type = ET_EXEC (2), e_machine = EM_X86_64 (62)
+   put_u16(buf, 16, 2)
+   put_u16(buf, 18, 62)
+   put_u32(buf, 20, 1)
+   put_u64(buf, 24, 4194424)
+   put_u64(buf, 32, 64)
+   put_u16(buf, 52, 64)
+   put_u16(buf, 54, 56)
+   put_u16(buf, 56, 1)
+   put_u32(buf, 64, 1)
+   put_u32(buf, 68, 7)
+   put_u64(buf, 72, 0)
+   put_u64(buf, 80, 4194304)
+   put_u64(buf, 88, 4194304)
+   put_u64(buf, 96, total_sz)
+   put_u64(buf, 104, total_sz)
+   put_u64(buf, 112, 4096)
+   return 120
+
+fun compile_ir(ar):
+   st = ar + 65664
+   ir_base = ar + 131072
+   nir = load64(st + 80)
+   ctrl = ar + 69888
+
+   store64(st + 0, 120)
+   entry_dp = emit_jmp_ph(ar)
+   store64(st + 88, 0)
+
+   # Pass 1: all user functions
+   i = 0
+   in_f = 0
+   skip_else_dp = 0
+   cyc i < nir:
+      op = load64(ir_base + i * 32)
+      ta = load64(ir_base + i * 32 + 8)
+      tb = load64(ir_base + i * 32 + 16)
+      tc = load64(ir_base + i * 32 + 24)
+      if op == 1:
+         in_f = 1
+         store64(st + 88, 1)
+         store64(st + 24, 0)
+         add_fn(ar, ta, tb, load64(st + 0))
+         emit_fn_prologue(ar)
+      else:
+         if op == 2 and in_f == 1:
+            lidx = add_local(ar, ta, tb)
+            if tc < 6:
+               emit_store_param(ar, lidx, tc)
+         else:
+            if op == 3 and in_f == 1:
+               emit_movabs_rax(ar, 0)
+               emit_fn_epilogue(ar)
+               in_f = 0
+               store64(st + 88, 0)
+            else:
+               if in_f == 1:
+                  if op == 10:
+                     eol = find_eol(ar, tc)
+                     emit_expr(ar, tc, eol)
+                     lidx = add_local(ar, ta, tb)
+                     emit_store_local_rax(ar, lidx)
+                  else:
+                     if op == 11:
+                        emit_expr(ar, ta, tb)
+                        emit_fn_epilogue(ar)
+                     else:
+                        if op == 12:
+                           if ta + 2 < tb and tok_k(ar, ta) == 1 and match_kw(ar + tok_o(ar, ta), tok_l(ar, ta), "say") == 1:
+                              emit_say_stmt(ar, ta, tb)
+                           else:
+                              emit_expr(ar, ta, tb)
+                        else:
+                           if op == 13:
+                              emit_expr(ar, ta, tb)
+                              dp = emit_jz_ph(ar)
+                              ct = load64(st + 32)
+                              store64(ctrl + ct * 24, 3)
+                              store64(ctrl + ct * 24 + 8, dp)
+                              store64(ctrl + ct * 24 + 16, 0)
+                              store64(st + 32, ct + 1)
+                           else:
+                              if op == 14:
+                                 ct = load64(st + 32)
+                                 store64(ctrl + ct * 24, 7)
+                                 store64(ctrl + ct * 24 + 8, skip_else_dp)
+                                 store64(ctrl + ct * 24 + 16, 0)
+                                 store64(st + 32, ct + 1)
+                              else:
+                                 if op == 15:
+                                    ltop = load64(st + 0)
+                                    emit_expr(ar, ta, tb)
+                                    dp = emit_jz_ph(ar)
+                                    ct = load64(st + 32)
+                                    store64(ctrl + ct * 24, 4)
+                                    store64(ctrl + ct * 24 + 8, dp)
+                                    store64(ctrl + ct * 24 + 16, ltop)
+                                    store64(st + 32, ct + 1)
+                                 else:
+                                    if op == 16:
+                                       ct = load64(st + 32)
+                                       if ct > 0:
+                                          ct = ct - 1
+                                          store64(st + 32, ct)
+                                          bk = load64(ctrl + ct * 24)
+                                          p1 = load64(ctrl + ct * 24 + 8)
+                                          p2 = load64(ctrl + ct * 24 + 16)
+                                          if bk == 3:
+                                             if i + 1 < nir and load64(ir_base + (i + 1) * 32) == 14:
+                                                skip_else_dp = emit_jmp_ph(ar)
+                                             patch_rel32(ar, p1, load64(st + 0))
+                                          else:
+                                             if bk == 7:
+                                                patch_rel32(ar, p1, load64(st + 0))
+                                             else:
+                                                if bk == 4:
+                                                   bdp = emit_jmp_ph(ar)
+                                                   patch_rel32(ar, bdp, p2)
+                                                   patch_rel32(ar, p1, load64(st + 0))
+      i = i + 1
+
+   # Pass 2: top-level entry
+   patch_rel32(ar, entry_dp, load64(st + 0))
+   store64(st + 24, 0)
+   emit1(ar, 72)
+   emit1(ar, 129)
+   emit1(ar, 236)
+   emit_u32(ar, 512)
+   emit1(ar, 73)
+   emit1(ar, 137)
+   emit1(ar, 228)
+
+   i = 0
+   in_f = 0
+   skip_else_dp = 0
+   cyc i < nir:
+      op = load64(ir_base + i * 32)
+      ta = load64(ir_base + i * 32 + 8)
+      tb = load64(ir_base + i * 32 + 16)
+      tc = load64(ir_base + i * 32 + 24)
+      if op == 1:
+         in_f = 1
+      else:
+         if op == 3:
+            in_f = 0
+         else:
+            if in_f == 0:
+               if op == 10:
+                  eol = find_eol(ar, tc)
+                  emit_expr(ar, tc, eol)
+                  lidx = add_local(ar, ta, tb)
+                  emit_store_local_rax(ar, lidx)
+               else:
+                  if op == 11:
+                     emit_expr(ar, ta, tb)
+                     emit_exit_rax(ar)
+                  else:
+                     if op == 12:
+                        if ta + 2 < tb and tok_k(ar, ta) == 1 and match_kw(ar + tok_o(ar, ta), tok_l(ar, ta), "say") == 1:
+                           emit_say_stmt(ar, ta, tb)
+                        else:
+                           emit_expr(ar, ta, tb)
+                     else:
+                        if op == 13:
+                           emit_expr(ar, ta, tb)
+                           dp = emit_jz_ph(ar)
+                           ct = load64(st + 32)
+                           store64(ctrl + ct * 24, 3)
+                           store64(ctrl + ct * 24 + 8, dp)
+                           store64(ctrl + ct * 24 + 16, 0)
+                           store64(st + 32, ct + 1)
+                        else:
+                           if op == 14:
+                              ct = load64(st + 32)
+                              store64(ctrl + ct * 24, 7)
+                              store64(ctrl + ct * 24 + 8, skip_else_dp)
+                              store64(ctrl + ct * 24 + 16, 0)
+                              store64(st + 32, ct + 1)
+                           else:
+                              if op == 15:
+                                 ltop = load64(st + 0)
+                                 emit_expr(ar, ta, tb)
+                                 dp = emit_jz_ph(ar)
+                                 ct = load64(st + 32)
+                                 store64(ctrl + ct * 24, 4)
+                                 store64(ctrl + ct * 24 + 8, dp)
+                                 store64(ctrl + ct * 24 + 16, ltop)
+                                 store64(st + 32, ct + 1)
+                              else:
+                                 if op == 16:
+                                    ct = load64(st + 32)
+                                    if ct > 0:
+                                       ct = ct - 1
+                                       store64(st + 32, ct)
+                                       bk = load64(ctrl + ct * 24)
+                                       p1 = load64(ctrl + ct * 24 + 8)
+                                       p2 = load64(ctrl + ct * 24 + 16)
+                                       if bk == 3:
+                                          if i + 1 < nir and load64(ir_base + (i + 1) * 32) == 14:
+                                             skip_else_dp = emit_jmp_ph(ar)
+                                          patch_rel32(ar, p1, load64(st + 0))
+                                       else:
+                                          if bk == 7:
+                                             patch_rel32(ar, p1, load64(st + 0))
+                                          else:
+                                             if bk == 4:
+                                                bdp = emit_jmp_ph(ar)
+                                                patch_rel32(ar, bdp, p2)
+                                                patch_rel32(ar, p1, load64(st + 0))
+      i = i + 1
+
+   emit_movabs_rax(ar, 0)
+   emit_exit_rax(ar)
+   patch_ro_table(ar)
+   return 0
+
+fun main_x64():
+   ar = syscall(9, 0, 2097152, 3, 34, 0 - 1, 0)
+   if ar == 0 or ar == 0 - 1:
+      return 1
+   st = ar + 65664
+   z = 0
+   cyc z < 128:
+      store8(st + z, 0)
+      z = z + 1
+
+   fd_src = syscall(257, 0 - 100, "in.inq", 0, 0)
+   if fd_src < 0:
+      return 2
+   sread = syscall(0, fd_src, ar, 65535)
+   syscall(3, fd_src)
+   if sread < 0:
+      return 3
+   store8(ar + sread, 0)
+   store64(st + 64, sread)
+
+   fd_ir = syscall(257, 0 - 100, "ir.tmp", 0, 0)
+   if fd_ir < 0:
+      return 4
+   ir_read = syscall(0, fd_ir, ar + 131072, 131072)
+   syscall(3, fd_ir)
+   if ir_read <= 0:
+      return 5
+   store64(st + 80, ir_read / 32)
+
+   fd_tok = syscall(257, 0 - 100, "tok.tmp", 0, 0)
+   if fd_tok < 0:
+      return 6
+   tread = syscall(0, fd_tok, ar + 262144, 524280)
+   syscall(3, fd_tok)
+   if tread <= 0:
+      return 7
+   store64(st + 72, tread / 24)
+
+   compile_ir(ar)
+
+   code_end = load64(st + 0)
+   ro_len = load64(st + 8)
+   ro = ar + 96512
+   elf = ar + 786432
+   m = 0
+   cyc m < ro_len:
+      store8(elf + code_end + m, load8(ro + m))
+      m = m + 1
+   total_sz = code_end + ro_len
+   write_elf_hdr(elf, total_sz)
+
+   fd_out = syscall(257, 0 - 100, "out.elf.part", 577, 493)
+   if fd_out < 0:
+      return 8
+   syscall(1, fd_out, elf, total_sz)
+   syscall(3, fd_out)
+   rc = syscall(264, 0 - 100, "out.elf.part", 0 - 100, "out.elf")
+   if rc < 0:
+      return 9
+   syscall(268, 0 - 100, "out.elf", 493, 0)
+
+   nbuf = ar + 65536
+   say("INQ_SELFHOST_X64 OK")
+   syscall(1, 1, "elf=", 4)
+   print_u64(nbuf, total_sz)
+   syscall(1, 1, " code=", 6)
+   print_u64(nbuf, code_end - 120)
+   syscall(1, 1, " ro=", 4)
+   print_u64(nbuf, ro_len)
+   syscall(1, 1, " fn=", 4)
+   print_u64(nbuf, load64(st + 16))
+   say("")
+   syscall(11, ar, 2097152)
+   return 0
+
+return main_x64()
