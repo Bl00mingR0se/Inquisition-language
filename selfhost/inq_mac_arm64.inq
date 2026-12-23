@@ -100,13 +100,25 @@ fun emit_movk32(buf, off, rd, imm16):
    m = imm16 % 65536
    return emit32(buf, off, 4072669184 + (m * 32) + rd)
 
+fun put_cstr(buf, off, s):
+   i = 0
+   cyc load8(s + i) != 0:
+      store8(buf + off + i, load8(s + i))
+      i = i + 1
+   store8(buf + off + i, 0)
+   return off + i + 1
+
+fun emit_adr(buf, off, rd, delta):
+   immlo = delta % 4
+   immhi = (delta / 4) % 524288
+   return emit32(buf, off, 268435456 + (immlo * 536870912) + (immhi * 32) + rd)
+
 fun emit_darwin_write(buf, off, file_off, slen):
-   # vaddr = 0x100000000 + file_off
+   # PIE/ASLR-safe PC-relative ADR x1 -> string at file_off (5 insns = 20 bytes)
    o = off
    o = emit_movz(buf, o, 0, 1)
-   o = emit_movz(buf, o, 1, file_off % 65536)
-   o = emit_movk16(buf, o, 1, (file_off / 65536) % 65536)
-   o = emit_movk32(buf, o, 1, 1)
+   delta = file_off - o
+   o = emit_adr(buf, o, 1, delta)
    o = emit_movz(buf, o, 2, slen)
    # x16 = 4 (Darwin SYS_write), svc #0x80 (0xD4001001 = 3556773889)
    o = emit_movz(buf, o, 16, 4)
@@ -131,9 +143,9 @@ fun write_macho_hdr(buf, code_sz, ro_sz):
    put_u32(buf, 4, 16777228)     # CPU_TYPE_ARM64 = 0x0100000C
    put_u32(buf, 8, 0)            # CPU_SUBTYPE_ARM64_ALL
    put_u32(buf, 12, 2)           # MH_EXECUTE
-   put_u32(buf, 16, 3)           # ncmds = 3 (__PAGEZERO, __TEXT, LC_MAIN)
-   put_u32(buf, 20, 248)         # sizeofcmds = 72 + 152 + 24
-   put_u32(buf, 24, 2097153)     # MH_NOUNDEFS | MH_PIE
+   put_u32(buf, 16, 7)           # ncmds = 7 (__PAGEZERO, __TEXT, __LINKEDIT, LC_MAIN, LC_BUILD_VERSION, LC_LOAD_DYLINKER, LC_LOAD_DYLIB)
+   put_u32(buf, 20, 432)         # sizeofcmds = 72 + 152 + 72 + 24 + 24 + 32 + 56
+   put_u32(buf, 24, 2097285)     # MH_NOUNDEFS | MH_DYLDLINK | MH_TWOLEVEL | MH_PIE (0x00200085)
    put_u32(buf, 28, 0)
 
    # Cmd 1: __PAGEZERO (72 bytes @ offset 32)
@@ -176,11 +188,47 @@ fun write_macho_hdr(buf, code_sz, ro_sz):
    put_u32(buf, 248, 0)
    put_u32(buf, 252, 0)
 
-   # Cmd 3: LC_MAIN (24 bytes @ offset 256)
-   put_u32(buf, 256, 2147483688) # LC_MAIN = 0x80000028
-   put_u32(buf, 260, 24)
-   put_u64(buf, 264, 4096)       # entryoff = 0x1000
-   put_u64(buf, 272, 0)          # stacksize = 0
+   # Cmd 3: __LINKEDIT (72 bytes @ offset 256) — required for codesign strict validation
+   put_u32(buf, 256, 25)         # LC_SEGMENT_64
+   put_u32(buf, 260, 72)
+   put_cstr16(buf, 264, "__LINKEDIT")
+   put_u64_hilo(buf, 280, 16384, 1) # vmaddr = 0x100004000
+   put_u64(buf, 288, 16384)      # vmsize = 16KB
+   put_u64(buf, 296, 16384)      # fileoff = 16384
+   put_u64(buf, 304, 0)          # filesize = 0 (codesign populates)
+   put_u32(buf, 312, 1)          # maxprot = VM_PROT_READ
+   put_u32(buf, 316, 1)          # initprot = VM_PROT_READ
+   put_u32(buf, 320, 0)          # nsects
+   put_u32(buf, 324, 0)          # flags
+
+   # Cmd 4: LC_MAIN (24 bytes @ offset 328)
+   put_u32(buf, 328, 2147483688) # LC_MAIN = 0x80000028
+   put_u32(buf, 332, 24)
+   put_u64(buf, 336, 4096)       # entryoff = 0x1000
+   put_u64(buf, 344, 0)          # stacksize = 0
+
+   # Cmd 5: LC_BUILD_VERSION (24 bytes @ offset 352)
+   put_u32(buf, 352, 50)         # LC_BUILD_VERSION = 0x32
+   put_u32(buf, 356, 24)
+   put_u32(buf, 360, 1)          # platform = PLATFORM_MACOS
+   put_u32(buf, 364, 720896)     # minos = 11.0.0 (0x000B0000)
+   put_u32(buf, 368, 720896)     # sdk = 11.0.0
+   put_u32(buf, 372, 0)          # ntools = 0
+
+   # Cmd 6: LC_LOAD_DYLINKER (32 bytes @ offset 376)
+   put_u32(buf, 376, 14)         # LC_LOAD_DYLINKER = 0x0E
+   put_u32(buf, 380, 32)
+   put_u32(buf, 384, 12)         # name offset
+   put_cstr(buf, 388, "/usr/lib/dyld")
+
+   # Cmd 7: LC_LOAD_DYLIB (56 bytes @ offset 408)
+   put_u32(buf, 408, 12)         # LC_LOAD_DYLIB = 0x0C
+   put_u32(buf, 412, 56)
+   put_u32(buf, 416, 24)         # name offset
+   put_u32(buf, 420, 0)          # timestamp
+   put_u32(buf, 424, 65536)      # current_version = 1.0.0
+   put_u32(buf, 428, 65536)      # compatibility_version = 1.0.0
+   put_cstr(buf, 432, "/usr/lib/libSystem.B.dylib")
    return 4096
 
 fun main_mac():
@@ -245,7 +293,7 @@ fun main_mac():
             rc_val = parse_u64(ar, load64(tbase + ta * 24 + 8), load64(tbase + ta * 24 + 16))
       i = i + 1
 
-   code_sz = s_cnt * 28 + 12
+   code_sz = s_cnt * 20 + 12
    write_macho_hdr(mach, code_sz, 0)
    ro_file_off = 4096 + code_sz
    ro_pos = 0
