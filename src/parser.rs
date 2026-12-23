@@ -63,8 +63,16 @@ impl<'a> Parser<'a> {
             self.skip_newlines();
         }
         let mut out = Vec::with_capacity(stmts.len() + self.ctx.extra_defs.len());
-        out.append(&mut self.ctx.extra_defs);
-        out.append(&mut stmts);
+        for s in self.ctx.extra_defs.drain(..) {
+            if !matches!(s, Stmt::Expr(Expr::None)) {
+                out.push(s);
+            }
+        }
+        for s in stmts {
+            if !matches!(s, Stmt::Expr(Expr::None)) {
+                out.push(s);
+            }
+        }
         Ok(out)
     }
 
@@ -84,7 +92,11 @@ impl<'a> Parser<'a> {
             self.advance();
         }
         let defers = self.ctx.pop_defer_scope();
-        Ok(splice_defers_in_stmts(body, &defers))
+        let cleaned: Vec<Stmt> = body
+            .into_iter()
+            .filter(|s| !matches!(s, Stmt::Expr(Expr::None)))
+            .collect();
+        Ok(splice_defers_in_stmts(cleaned, &defers))
     }
     fn parse_stmt(&mut self) -> Result<Stmt, ParseError> {
         match self.peek().kind.clone() {
