@@ -1,0 +1,130 @@
+# Inquisition v0.8 Pillar 6 — Minimal Zero-GC Standard Library
+# Built strictly on flat mmap bump arenas (zero malloc/free, zero GC)
+# Primitives: Arena, Slice, Buf, Str, Map
+
+# --- Arena (3-word header: [base, cap, pos]) ---
+fun arena_init(hdr, base, cap):
+   store64(hdr + 0, base)
+   store64(hdr + 8, cap)
+   store64(hdr + 16, 0)
+   return hdr
+
+fun arena_alloc(hdr, sz):
+   base = load64(hdr + 0)
+   cap = load64(hdr + 8)
+   pos = load64(hdr + 16)
+   rem = pos & 7
+   if rem != 0:
+      pos = pos + (8 - rem)
+   if pos + sz > cap:
+      return 0
+   store64(hdr + 16, pos + sz)
+   return base + pos
+
+fun arena_reset(hdr):
+   store64(hdr + 16, 0)
+   return 0
+
+# --- Slice ([ptr, len]) ---
+fun slice_init(s, ptr, n):
+   store64(s + 0, ptr)
+   store64(s + 8, n)
+   return s
+
+fun slice_len(s):
+   return load64(s + 8)
+
+fun slice_get_u8(s, idx):
+   if idx < 0 or idx >= load64(s + 8):
+      return 0 - 1
+   return load8(load64(s + 0) + idx)
+
+fun slice_set_u8(s, idx, v):
+   if idx < 0 or idx >= load64(s + 8):
+      return 0 - 1
+   store8(load64(s + 0) + idx, v)
+   return 0
+
+# --- Buf ([ptr, cap, len]) ---
+fun buf_init(b, ptr, cap):
+   store64(b + 0, ptr)
+   store64(b + 8, cap)
+   store64(b + 16, 0)
+   return b
+
+fun buf_push_u8(b, v):
+   n = load64(b + 16)
+   if n >= load64(b + 8):
+      return 0 - 1
+   store8(load64(b + 0) + n, v)
+   store64(b + 16, n + 1)
+   return 0
+
+fun buf_len(b):
+   return load64(b + 16)
+
+fun buf_clear(b):
+   store64(b + 16, 0)
+   return 0
+
+# --- Str ([ptr, len], length-prefixed, zero NUL-scan) ---
+fun str_init(s, ptr, n):
+   store64(s + 0, ptr)
+   store64(s + 8, n)
+   return s
+
+fun str_eq(a, b):
+   na = load64(a + 8)
+   if na != load64(b + 8):
+      return 0
+   pa = load64(a + 0)
+   pb = load64(b + 0)
+   i = 0
+   cyc i < na:
+      if load8(pa + i) != load8(pb + i):
+         return 0
+      i = i + 1
+   return 1
+
+# --- Map (open-addressed u64->u64 table, 24 B slots: [used, key, val]) ---
+fun map_init(m, base, slots):
+   store64(m + 0, base)
+   store64(m + 8, slots)
+   i = 0
+   cyc i < slots:
+      store64(base + i * 24, 0)
+      i = i + 1
+   return m
+
+fun map_put(m, key, val):
+   base = load64(m + 0)
+   slots = load64(m + 8)
+   h = key % slots
+   i = 0
+   cyc i < slots:
+      idx = (h + i) % slots
+      ent = base + idx * 24
+      used = load64(ent + 0)
+      if used == 0 or load64(ent + 8) == key:
+         store64(ent + 0, 1)
+         store64(ent + 8, key)
+         store64(ent + 16, val)
+         return 0
+      i = i + 1
+   return 0 - 1
+
+fun map_get(m, key, fallback):
+   base = load64(m + 0)
+   slots = load64(m + 8)
+   h = key % slots
+   i = 0
+   cyc i < slots:
+      idx = (h + i) % slots
+      ent = base + idx * 24
+      used = load64(ent + 0)
+      if used == 0:
+         return fallback
+      if load64(ent + 8) == key:
+         return load64(ent + 16)
+      i = i + 1
+   return fallback
