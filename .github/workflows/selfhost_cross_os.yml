@@ -1,11 +1,15 @@
-name: Cross-OS macOS ARM64 + Windows PE64 (Zero-Cargo)
+name: Cross-OS macOS ARM64 + Windows PE64 (Full-Parity Zero-Cargo)
 on:
   push:
     paths:
+      - selfhost/inq_arm64.inq
       - selfhost/inq_mac_arm64.inq
       - selfhost/inq_win64.inq
       - .github/workflows/selfhost_cross_os.yml
   workflow_dispatch:
+concurrency:
+  group: cross-os-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   emit-cross:
     runs-on: ubuntu-24.04-arm
@@ -29,10 +33,9 @@ jobs:
           cp sh_work/inq-arm64-emit sh_work/inq_arm64
           cp sh_work/inq-arm64-driver sh_work/inq_driver
           chmod +x sh_work/inq_lex sh_work/inq_parse sh_work/inq_arm64 sh_work/inq_driver
-      - name: Cross-emit out.macho (macOS ARM64) & out.exe (Windows PE64)
+      - name: Build full-parity cross-emitters & emit out.macho / out.exe
         run: |
           cd sh_work
-          # Compile pure-.inq cross-emitters with our pure-.inq ARM64 compiler!
           cp ../selfhost/inq_mac_arm64.inq in.inq
           rm -f tok.tmp ir.tmp out.elf
           ./inq_driver
@@ -43,14 +46,30 @@ jobs:
           ./inq_driver
           cp out.elf inq_win64 && chmod +x inq_win64
 
-          # Emit macOS test program
-          printf 'say("MAC_ARM64_OK")\nreturn 42\n' > in.inq
+          cat > in.inq << 'TESTEOF'
+fun sum_to(n):
+   i = 1
+   s = 0
+   cyc i <= n:
+      s = s + i
+      i = i + 1
+   return s
+
+fun test_all():
+   defer say("DEFER_B")
+   defer say("DEFER_A")
+   say("PARITY_OK")
+   x = sum_to(10)
+   if x == 55:
+      return 42
+   return 1
+
+return test_all()
+TESTEOF
           rm -f tok.tmp ir.tmp out.macho
           ./inq_lex && ./inq_parse && ./inq_mac_arm64
           cp out.macho ../out_mac/
 
-          # Emit Windows PE64 test program
-          printf 'say("WIN_PE64_OK")\nreturn 42\n' > in.inq
           rm -f tok.tmp ir.tmp out.exe
           ./inq_lex && ./inq_parse && ./inq_win64
           cp out.exe ../out_win/
@@ -65,13 +84,13 @@ jobs:
 
   run-macos-arm64:
     needs: emit-cross
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 5
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: inq-cross-macos-arm64
-      - name: Ad-hoc sign & execute Mach-O ARM64 natively
+      - name: Ad-hoc sign & execute full-parity Mach-O ARM64
         run: |
           chmod +x out.macho
           codesign --force --sign - out.macho
@@ -80,8 +99,9 @@ jobs:
           OUT=$(./out.macho)
           RC=$?
           set -e
-          echo "OUT=$OUT RC=$RC"
-          test "$OUT" = "MAC_ARM64_OK"
+          printf "OUT=[%s] RC=[%s]\n" "$OUT" "$RC"
+          EXP=$(printf "PARITY_OK\nDEFER_A\nDEFER_B")
+          test "$OUT" = "$EXP"
           test "$RC" = "42"
 
   run-windows-pe64:
@@ -92,11 +112,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: inq-cross-windows-pe64
-      - name: Execute PE64 .exe natively on Windows
+      - name: Execute full-parity PE64 .exe natively on Windows
         shell: pwsh
         run: |
-          $out = (.\out.exe | Out-String).Trim()
+          $lines = .\out.exe
           $rc = $LASTEXITCODE
+          $out = ($lines -join "`n").Trim()
           Write-Host "OUT=[$out] RC=[$rc]"
-          if ($out -cne "WIN_PE64_OK" -or $rc -ne 42) { exit 1 }
+          $exp = "PARITY_OK`nDEFER_A`nDEFER_B"
+          if ($out -cne $exp -or $rc -ne 42) { exit 1 }
           exit 0
