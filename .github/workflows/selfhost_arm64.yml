@@ -89,8 +89,8 @@ jobs:
           smap = {"56":"257","63":"0","64":"1","57":"3","222":"9","215":"11","38":"264","53":"268","93":"60","221":"59","260":"61"}
           for name in ("inq_lex.inq", "inq_parse.inq", "inq_driver.inq"):
               s = open(f"selfhost/{name}").read()
-              s = re.sub(r'syscall\(220,\s*17,\s*0,\s*0,\s*0,\s*0\)', 'syscall(57)', s)
               s = re.sub(r'syscall\((\d+)', lambda m: f"syscall({smap.get(m.group(1), m.group(1))}", s)
+              s = re.sub(r'syscall\(220,\s*17,\s*0,\s*0,\s*0,\s*0\)', 'syscall(57)', s)
               s = s.replace("./inq_arm64", "./inq_x64")
               open(f"sh_x64/{name}", "w").write(s)
           PY
