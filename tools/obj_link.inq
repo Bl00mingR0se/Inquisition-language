@@ -1,0 +1,55 @@
+# Inquisition Batch 1 — Sequential Streaming Linker (tools/obj_link.inq)
+# Pure .inq port of src/obj_link.rs (64 KiB streaming concat, atomic .part -> rename)
+# AArch64 Linux syscalls: openat=56, read=63, write=64, close=57, renameat=38, unlinkat=35
+
+fun lnk_make_part(dst, out_part):
+   i = 0
+   cyc load8(dst + i) != 0:
+      store8(out_part + i, load8(dst + i))
+      i = i + 1
+   store8(out_part + i, 46)
+   store8(out_part + i + 1, 112)
+   store8(out_part + i + 2, 97)
+   store8(out_part + i + 3, 114)
+   store8(out_part + i + 4, 116)
+   store8(out_part + i + 5, 0)
+   return i + 5
+
+fun lnk_append_file(fd_out, chunk_path, io_buf, cleanup):
+   fd_in = syscall(56, 0 - 100, chunk_path, 0, 0)
+   if fd_in < 0:
+      return 0 - 1
+   bytes = 0
+   cyc 1 == 1:
+      n = syscall(63, fd_in, io_buf, 65536)
+      if n <= 0:
+         break
+      syscall(64, fd_out, io_buf, n)
+      bytes = bytes + n
+   syscall(57, fd_in)
+   if cleanup == 1:
+      syscall(35, 0 - 100, chunk_path, 0)
+   return bytes
+
+fun lnk_sequential(chunk_ptrs, count, out_path, part_buf, io_buf, cleanup):
+   if count <= 0:
+      return 0 - 1
+   lnk_make_part(out_path, part_buf)
+   fd_out = syscall(56, 0 - 100, part_buf, 577, 420)
+   if fd_out < 0:
+      return 0 - 2
+   total = 0
+   i = 0
+   cyc i < count:
+      cp = load64(chunk_ptrs + i * 8)
+      got = lnk_append_file(fd_out, cp, io_buf, cleanup)
+      if got < 0:
+         syscall(57, fd_out)
+         return 0 - 3
+      total = total + got
+      i = i + 1
+   syscall(57, fd_out)
+   rc = syscall(38, 0 - 100, part_buf, 0 - 100, out_path)
+   if rc < 0:
+      return 0 - 4
+   return total
