@@ -1,7 +1,9 @@
-# Inquisition Self-Host Piece 4/4: inq_driver.inq
+# Inquisition Self-Host Piece 4/4: inq_driver.inq (v0.3 CLI)
 # Pure .inq driver orchestrating: ./inq_lex -> ./inq_parse -> ./inq_arm64
-# Uses AArch64 Linux syscalls: clone(220), execve(221), wait4(260)
-# Usage: inq_driver   (compiles in.inq -> out.elf via pure-.inq pipeline)
+# Usage: inq_driver                  (compiles in.inq -> out.elf)
+#        inq_driver <src> <out>      (copies src -> in.inq, emits executable <out>)
+# Uses AArch64 Linux syscalls: openat(56), read(63), write(64), close(57),
+#   fchmodat(53), mmap(222), munmap(215), clone(220), execve(221), wait4(260)
 
 fun run_stage(arena, path):
    argv = arena + 0
@@ -12,20 +14,16 @@ fun run_stage(arena, path):
    store64(envp + 0, 0)
    store64(wstat + 0, 0)
 
-   # AArch64 fork via clone(SIGCHLD=17, 0, 0, 0, 0)
    pid = syscall(220, 17, 0, 0, 0, 0)
    if pid < 0:
       return 10
    if pid == 0:
-      # Child: execve(path, argv, envp)
       syscall(221, path, argv, envp)
       syscall(93, 127)
-   # Parent: wait4(pid, wstat, 0, 0)
    wr = syscall(260, pid, wstat, 0, 0)
    if wr < 0:
       return 11
    st = load64(wstat + 0)
-   # Low 7 bits != 0 means signaled
    sig = st % 128
    if sig != 0:
       return 128 + sig
@@ -46,18 +44,79 @@ fun print_u64(nbuf, v):
    syscall(64, 1, nbuf + pos, 24 - pos)
    return 0
 
+fun copy_file(buf, src_path, dst_path, mode):
+   fd_in = syscall(56, 0 - 100, src_path, 0, 0)
+   if fd_in < 0:
+      return 2
+   fd_out = syscall(56, 0 - 100, dst_path, 577, mode)
+   if fd_out < 0:
+      syscall(57, fd_in)
+      return 3
+   done = 0
+   cyc done == 0:
+      nr = syscall(63, fd_in, buf, 8192)
+      if nr <= 0:
+         done = 1
+      else:
+         syscall(64, fd_out, buf, nr)
+   syscall(57, fd_in)
+   syscall(57, fd_out)
+   return 0
+
+fun read_cmdline(arena):
+   fd = syscall(56, 0 - 100, "/proc/self/cmdline", 0, 0)
+   if fd < 0:
+      return 0
+   cb = arena + 256
+   nr = syscall(63, fd, cb, 1020)
+   syscall(57, fd)
+   if nr <= 0:
+      return 0
+   store8(cb + nr, 0)
+   store8(cb + nr + 1, 0)
+   return nr
+
+fun argv_ptr(cb, nr, target_idx):
+   cur = 0
+   i = 0
+   cyc i < nr:
+      if cur == target_idx:
+         if load8(cb + i) == 0:
+            return 0
+         return cb + i
+      cyc i < nr and load8(cb + i) != 0:
+         i = i + 1
+      i = i + 1
+      cur = cur + 1
+   return 0
+
 fun main_driver():
-   arena = syscall(222, 0, 4096, 3, 34, 0 - 1, 0)
+   arena = syscall(222, 0, 16384, 3, 34, 0 - 1, 0)
    if arena == 0 or arena == 0 - 1:
       return 1
    nbuf = arena + 128
+   cb = arena + 256
+   copy_buf = arena + 4096
+
+   cn = read_cmdline(arena)
+   arg_in = argv_ptr(cb, cn, 1)
+   arg_out = argv_ptr(cb, cn, 2)
+
+   if arg_in != 0:
+      rc_cp = copy_file(copy_buf, arg_in, "in.inq", 420)
+      if rc_cp != 0:
+         syscall(64, 1, "DRIVER_FAIL read_in rc=", 23)
+         print_u64(nbuf, rc_cp)
+         say("")
+         syscall(215, arena, 16384)
+         return rc_cp
 
    rc1 = run_stage(arena, "./inq_lex")
    if rc1 != 0:
       syscall(64, 1, "DRIVER_FAIL lex rc=", 19)
       print_u64(nbuf, rc1)
       say("")
-      syscall(215, arena, 4096)
+      syscall(215, arena, 16384)
       return rc1
 
    rc2 = run_stage(arena, "./inq_parse")
@@ -65,7 +124,7 @@ fun main_driver():
       syscall(64, 1, "DRIVER_FAIL parse rc=", 21)
       print_u64(nbuf, rc2)
       say("")
-      syscall(215, arena, 4096)
+      syscall(215, arena, 16384)
       return rc2
 
    rc3 = run_stage(arena, "./inq_arm64")
@@ -73,11 +132,21 @@ fun main_driver():
       syscall(64, 1, "DRIVER_FAIL arm64 rc=", 21)
       print_u64(nbuf, rc3)
       say("")
-      syscall(215, arena, 4096)
+      syscall(215, arena, 16384)
       return rc3
 
+   if arg_out != 0:
+      rc_out = copy_file(copy_buf, "out.elf", arg_out, 493)
+      if rc_out != 0:
+         syscall(64, 1, "DRIVER_FAIL write_out rc=", 25)
+         print_u64(nbuf, rc_out)
+         say("")
+         syscall(215, arena, 16384)
+         return rc_out
+      syscall(53, 0 - 100, arg_out, 493, 0)
+
    say("INQ_SELFHOST_DRIVER OK (3/3 stages)")
-   syscall(215, arena, 4096)
+   syscall(215, arena, 16384)
    return 0
 
 return main_driver()
