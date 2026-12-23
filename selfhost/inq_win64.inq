@@ -597,6 +597,10 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
    target = find_fn(ar, name_off, name_len)
    if target >= 0:
       emit_call_to(ar, target)
+   else:
+      emit1(ar, 232)
+      dp = emit_u32(ar, 0)
+      record_call_patch(ar, dp, name_off, name_len)
    return 0
 
 fun emit_say_stmt(ar, ta, tb):
@@ -799,6 +803,31 @@ fun emit_expr(ar, start, end_pos):
    flush_ops_prec(ar, 1)
    return 0
 
+fun record_call_patch(ar, disp_pos, name_off, name_len):
+   cnt = load64(ar + 290000)
+   if cnt >= 1024:
+      return 0
+   cp = ar + 262144 + cnt * 24
+   store64(cp + 0, disp_pos)
+   store64(cp + 8, name_off)
+   store64(cp + 16, name_len)
+   store64(ar + 290000, cnt + 1)
+   return 0
+
+fun patch_call_table(ar):
+   cnt = load64(ar + 290000)
+   i = 0
+   cyc i < cnt:
+      cp = ar + 262144 + i * 24
+      disp_pos = load64(cp + 0)
+      no = load64(cp + 8)
+      nl = load64(cp + 16)
+      target = find_fn(ar, no, nl)
+      if target >= 0:
+         patch_rel32(ar, disp_pos, target)
+      i = i + 1
+   return 0
+
 fun patch_ro_table(ar):
    st = ar + 65664
    rcnt = load64(st + 56)
@@ -936,6 +965,7 @@ fun compile_ir(ar):
    ir_base = ar + 131072
    nir = load64(st + 80)
    ctrl = ar + 69888
+   store64(ar + 290000, 0)
 
    store64(st + 0, 512)
    # sub rsp, 0x38; mov ecx, -11; call [rip + GetStdHandle IAT 0x11060]; mov r15, rax
@@ -1145,6 +1175,7 @@ fun compile_ir(ar):
 
    emit_movabs_rax(ar, 0)
    emit_exit_rax(ar)
+   patch_call_table(ar)
    patch_ro_table(ar)
    return 0
 
