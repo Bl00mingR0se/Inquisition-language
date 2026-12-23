@@ -14,7 +14,7 @@ fun put_u16(buf, off, v):
 fun put_u32(buf, off, v):
    x = v
    if x < 0:
-      x = x + 4294967296
+      x = x + 65536 * 65536
    i = 0
    cyc i < 4:
       store8(buf + off + i, x % 256)
@@ -29,6 +29,11 @@ fun put_u64(buf, off, v):
       store8(buf + off + i, x % 256)
       x = x / 256
       i = i + 1
+   return off + 8
+
+fun put_u64_hilo(buf, off, lo, hi):
+   put_u32(buf, off, lo)
+   put_u32(buf, off + 4, hi)
    return off + 8
 
 fun put_cstr16(buf, off, s):
@@ -136,7 +141,7 @@ fun write_macho_hdr(buf, code_sz, ro_sz):
    put_u32(buf, 36, 72)
    put_cstr16(buf, 40, "__PAGEZERO")
    put_u64(buf, 56, 0)           # vmaddr
-   put_u64(buf, 64, 4294967296)  # vmsize = 4GB
+   put_u64_hilo(buf, 64, 0, 1)   # vmsize = 4GB
    put_u64(buf, 72, 0)           # fileoff
    put_u64(buf, 80, 0)           # filesize
    put_u32(buf, 88, 0)           # maxprot
@@ -148,7 +153,7 @@ fun write_macho_hdr(buf, code_sz, ro_sz):
    put_u32(buf, 104, 25)         # LC_SEGMENT_64
    put_u32(buf, 108, 152)
    put_cstr16(buf, 112, "__TEXT")
-   put_u64(buf, 128, 4294967296) # vmaddr = 0x100000000
+   put_u64_hilo(buf, 128, 0, 1)  # vmaddr = 0x100000000
    put_u64(buf, 136, 16384)      # vmsize = 16KB
    put_u64(buf, 144, 0)          # fileoff
    put_u64(buf, 152, 16384)      # filesize = 16KB
@@ -160,7 +165,7 @@ fun write_macho_hdr(buf, code_sz, ro_sz):
    # __text section_64 (80 bytes @ offset 176)
    put_cstr16(buf, 176, "__text")
    put_cstr16(buf, 192, "__TEXT")
-   put_u64(buf, 208, 4294971392) # addr = 0x100001000
+   put_u64_hilo(buf, 208, 4096, 1) # addr = 0x100001000
    put_u64(buf, 216, code_sz + ro_sz)
    put_u32(buf, 224, 4096)       # file offset = 0x1000
    put_u32(buf, 228, 2)          # align = 2^2 = 4
