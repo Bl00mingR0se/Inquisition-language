@@ -17,6 +17,10 @@ pub enum TokenKind {
     And,
     Or,
     Not,
+    Mod,
+    Struct,
+    Iface,
+    Defer,
     // Punctuation & operators
     LParen,
     RParen,
@@ -27,6 +31,7 @@ pub enum TokenKind {
     Semicolon,
     Colon,
     Comma,
+    Dot,
     Eq,
     EqEq,
     NotEq,
@@ -151,6 +156,7 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
                 '}' => Some(TokenKind::RBrace),
                 ':' => Some(TokenKind::Colon),
                 ',' => Some(TokenKind::Comma),
+                '.' => Some(TokenKind::Dot),
                 '+' => Some(TokenKind::Plus),
                 '-' => Some(TokenKind::Minus),
                 '*' => Some(TokenKind::Star),
@@ -261,6 +267,10 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
                         "and" => TokenKind::And,
                         "or" => TokenKind::Or,
                         "not" => TokenKind::Not,
+                        "mod" => TokenKind::Mod,
+                        "struct" => TokenKind::Struct,
+                        "iface" => TokenKind::Iface,
+                        "defer" => TokenKind::Defer,
                         _ => TokenKind::Ident(word),
                     };
                     tokens.push(Token { kind, line: line_no, col });
