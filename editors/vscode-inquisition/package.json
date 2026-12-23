@@ -1,0 +1,46 @@
+{
+  "name": "inquisition-language",
+  "displayName": "Inquisition Language",
+  "description": "Syntax highlighting, snippets, and language support for Inquisition (.inq) \u2014 zero-dependency, self-hosting systems language targeting Linux ARM64, Linux x86-64, macOS ARM64, and Windows PE64.",
+  "version": "1.0.0",
+  "publisher": "Bl00mingR0se",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Bl00mingR0se/Inquisition-language"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "inquisition",
+        "aliases": [
+          "Inquisition",
+          "inq"
+        ],
+        "extensions": [
+          ".inq"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "inquisition",
+        "scopeName": "source.inquisition",
+        "path": "./syntaxes/inquisition.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "inquisition",
+        "path": "./snippets/inquisition.json"
+      }
+    ]
+  }
+}
