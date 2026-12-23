@@ -1,0 +1,137 @@
+name: Self-Host ARM64 + x86-64 Fixed-Point
+on:
+  push:
+    paths:
+      - selfhost/**
+      - .github/workflows/selfhost_arm64.yml
+  workflow_dispatch:
+jobs:
+  selfhost-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Stage-0 Rust compiler
+        run: cargo build --release
+      - name: Compile pure-.inq self-host toolchain (ARM64)
+        run: |
+          mkdir -p sh_work out
+          INQ="$PWD/target/release/inquisition"
+          cp selfhost/inq_lex.inq selfhost/inq_parse.inq selfhost/inq_arm64.inq selfhost/inq_driver.inq sh_work/
+          cd sh_work
+          "$INQ" --emit-arm64 inq_lex.inq inq_lex
+          "$INQ" --emit-arm64 inq_parse.inq inq_parse
+          "$INQ" --emit-arm64 inq_arm64.inq inq_arm64
+          "$INQ" --emit-arm64 inq_driver.inq inq_driver
+          chmod +x inq_lex inq_parse inq_arm64 inq_driver
+      - name: Verify ARM64 Stage-2 -> Stage-3 fixed-point SHA-256
+        run: |
+          cd sh_work
+          cp inq_lex.inq in.inq
+          rm -f tok.tmp ir.tmp out.elf
+          ./inq_driver
+          cp out.elf inq_lex_s2 && chmod +x inq_lex_s2
+
+          cp inq_parse.inq in.inq
+          rm -f tok.tmp ir.tmp out.elf
+          ./inq_driver
+          cp out.elf inq_parse_s2 && chmod +x inq_parse_s2
+
+          cp inq_driver.inq in.inq
+          rm -f tok.tmp ir.tmp out.elf
+          ./inq_driver
+          cp out.elf inq_driver_s2 && chmod +x inq_driver_s2
+
+          cp inq_arm64.inq in.inq
+          rm -f tok.tmp ir.tmp out.elf
+          ./inq_driver
+          cp out.elf inq_arm64_s2 && chmod +x inq_arm64_s2
+
+          ./inq_arm64_s2
+          cp out.elf inq_arm64_s3 && chmod +x inq_arm64_s3
+
+          H2=$(sha256sum inq_arm64_s2 | awk '{print $1}')
+          H3=$(sha256sum inq_arm64_s3 | awk '{print $1}')
+          echo "ARM64 inq_arm64_s2 SHA256=$H2"
+          echo "ARM64 inq_arm64_s3 SHA256=$H3"
+          test "$H2" = "$H3"
+          echo "ARM64_FIXED_POINT_OK"
+          cp inq_lex_s2 inq_parse_s2 inq_arm64_s3 inq_driver_s2 ../out/
+          sha256sum ../out/* > ../out/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inquisition-selfhost-arm64
+          path: out/*
+
+  selfhost-x64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Stage-0 Rust compiler
+        run: cargo build --release
+      - name: Compile pure-.inq self-host toolchain (x86-64)
+        run: |
+          mkdir -p sh_x64 out_x64
+          INQ="$PWD/target/release/inquisition"
+          python3 - << 'PY'
+          import re
+          smap = {"56":"257","63":"0","64":"1","57":"3","222":"9","215":"11","38":"264","53":"268","93":"60","221":"59","260":"61"}
+          for name in ("inq_lex.inq", "inq_parse.inq", "inq_driver.inq"):
+              s = open(f"selfhost/{name}").read()
+              s = re.sub(r'syscall\(220,\s*17,\s*0,\s*0,\s*0,\s*0\)', 'syscall(57)', s)
+              s = re.sub(r'syscall\((\d+)', lambda m: f"syscall({smap.get(m.group(1), m.group(1))}", s)
+              s = s.replace("./inq_arm64", "./inq_x64")
+              open(f"sh_x64/{name}", "w").write(s)
+          PY
+          cp selfhost/inq_x64.inq sh_x64/inq_x64.inq
+          cd sh_x64
+          "$INQ" --emit-elf inq_lex.inq inq_lex
+          "$INQ" --emit-elf inq_parse.inq inq_parse
+          "$INQ" --emit-elf inq_x64.inq inq_x64
+          "$INQ" --emit-elf inq_driver.inq inq_driver
+          chmod +x inq_lex inq_parse inq_x64 inq_driver
+      - name: Verify x86-64 Stage-2 execution + fixed-point SHA-256
+        run: |
+          cd sh_x64
+          printf 'fun add(a, b):\n   return a + b\nfun sum_to(n):\n   i = 1\n   acc = 0\n   cyc i <= n:\n      acc = add(acc, i)\n      i = i + 1\n   return acc\nr = sum_to(10)\nif r == 55:\n   say("STAGE2_X64_OK")\nelse:\n   say("STAGE2_X64_BAD")\nreturn r\n' > in.inq
+          rm -f tok.tmp ir.tmp out.elf
+          ./inq_driver
+          set +e
+          OUT=$(./out.elf)
+          RC=$?
+          set -e
+          echo "OUT=$OUT RC=$RC"
+          test "$OUT" = "STAGE2_X64_OK"
+          test "$RC" = "55"
+
+          cp inq_x64.inq in.inq
+          rm -f tok.tmp ir.tmp out.elf
+          ./inq_driver
+          cp out.elf inq_x64_s2 && chmod +x inq_x64_s2
+
+          ./inq_x64_s2
+          cp out.elf inq_x64_s3 && chmod +x inq_x64_s3
+
+          H2=$(sha256sum inq_x64_s2 | awk '{print $1}')
+          H3=$(sha256sum inq_x64_s3 | awk '{print $1}')
+          echo "X64 inq_x64_s2 SHA256=$H2"
+          echo "X64 inq_x64_s3 SHA256=$H3"
+          test "$H2" = "$H3"
+          echo "X64_FIXED_POINT_OK"
+          cp inq_lex inq_parse inq_x64_s3 inq_driver ../out_x64/
+          sha256sum ../out_x64/* > ../out_x64/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inquisition-selfhost-x64
+          path: out_x64/*
