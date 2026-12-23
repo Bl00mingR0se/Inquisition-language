@@ -46,26 +46,25 @@ jobs:
           ./inq_driver
           cp out.elf inq_win64 && chmod +x inq_win64
 
-          cat > in.inq << 'TESTEOF'
-fun sum_to(n):
-   i = 1
-   s = 0
-   cyc i <= n:
-      s = s + i
-      i = i + 1
-   return s
-
-fun test_all():
-   defer say("DEFER_B")
-   defer say("DEFER_A")
-   say("PARITY_OK")
-   x = sum_to(10)
-   if x == 55:
-      return 42
-   return 1
-
-return test_all()
-TESTEOF
+          printf '%s\n' \
+            'fun sum_to(n):' \
+            '   i = 1' \
+            '   s = 0' \
+            '   cyc i <= n:' \
+            '      s = s + i' \
+            '      i = i + 1' \
+            '   return s' \
+            '' \
+            'fun test_all():' \
+            '   defer say("DEFER_B")' \
+            '   defer say("DEFER_A")' \
+            '   say("PARITY_OK")' \
+            '   x = sum_to(10)' \
+            '   if x == 55:' \
+            '      return 42' \
+            '   return 1' \
+            '' \
+            'return test_all()' > in.inq
           rm -f tok.tmp ir.tmp out.macho
           ./inq_lex && ./inq_parse && ./inq_mac_arm64
           cp out.macho ../out_mac/
