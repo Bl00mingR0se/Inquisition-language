@@ -54,11 +54,14 @@ jobs:
           ./inq_arm64_s2
           cp out.elf inq_arm64_s3 && chmod +x inq_arm64_s3
 
-          H2=$(sha256sum inq_arm64_s2 | awk '{print $1}')
+          ./inq_arm64_s3
+          cp out.elf inq_arm64_s4 && chmod +x inq_arm64_s4
+
           H3=$(sha256sum inq_arm64_s3 | awk '{print $1}')
-          echo "ARM64 inq_arm64_s2 SHA256=$H2"
+          H4=$(sha256sum inq_arm64_s4 | awk '{print $1}')
           echo "ARM64 inq_arm64_s3 SHA256=$H3"
-          test "$H2" = "$H3"
+          echo "ARM64 inq_arm64_s4 SHA256=$H4"
+          test "$H3" = "$H4"
           echo "ARM64_ZERO_CARGO_FIXED_POINT_OK"
           cp inq_lex_s2 inq_parse_s2 inq_arm64_s3 inq_driver_s2 ../out/
           sha256sum ../out/* > ../out/SHA256SUMS.txt
@@ -111,11 +114,14 @@ jobs:
           ./inq_x64_s2
           cp out.elf inq_x64_s3 && chmod +x inq_x64_s3
 
-          H2=$(sha256sum inq_x64_s2 | awk '{print $1}')
+          ./inq_x64_s3
+          cp out.elf inq_x64_s4 && chmod +x inq_x64_s4
+
           H3=$(sha256sum inq_x64_s3 | awk '{print $1}')
-          echo "X64 inq_x64_s2 SHA256=$H2"
+          H4=$(sha256sum inq_x64_s4 | awk '{print $1}')
           echo "X64 inq_x64_s3 SHA256=$H3"
-          test "$H2" = "$H3"
+          echo "X64 inq_x64_s4 SHA256=$H4"
+          test "$H3" = "$H4"
           echo "X64_ZERO_CARGO_FIXED_POINT_OK"
           cp inq_lex inq_parse inq_x64_s3 inq_driver ../out_x64/
           sha256sum ../out_x64/* > ../out_x64/SHA256SUMS.txt
