@@ -287,25 +287,25 @@ fun record_ro_patch(ar, imm_pos, ro_off):
    return 0
 
 fun emit_fn_prologue(ar):
-   # push rbp; push r12; sub rsp, 512; mov r12, rsp
+   # push rbp; push r12; sub rsp, 2048; mov r12, rsp
    emit1(ar, 85)
    emit1(ar, 65)
    emit1(ar, 84)
    emit1(ar, 72)
    emit1(ar, 129)
    emit1(ar, 236)
-   emit_u32(ar, 512)
+   emit_u32(ar, 2048)
    emit1(ar, 73)
    emit1(ar, 137)
    emit1(ar, 228)
    return 0
 
 fun emit_fn_epilogue(ar):
-   # add rsp, 512; pop r12; pop rbp; ret
+   # add rsp, 2048; pop r12; pop rbp; ret
    emit1(ar, 72)
    emit1(ar, 129)
    emit1(ar, 196)
-   emit_u32(ar, 512)
+   emit_u32(ar, 2048)
    emit1(ar, 65)
    emit1(ar, 92)
    emit1(ar, 93)
@@ -956,7 +956,7 @@ fun compile_ir(ar):
    emit1(ar, 72)
    emit1(ar, 129)
    emit1(ar, 236)
-   emit_u32(ar, 512)
+   emit_u32(ar, 2048)
    emit1(ar, 73)
    emit1(ar, 137)
    emit1(ar, 228)
