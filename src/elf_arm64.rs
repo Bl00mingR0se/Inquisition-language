@@ -7,7 +7,7 @@ const BASE_VADDR: u64 = 0x40_0000;
 const ELF_HEADER_SIZE: usize = 64;
 const PROG_HEADER_SIZE: usize = 56;
 const ENTRY_OFFSET: usize = ELF_HEADER_SIZE + PROG_HEADER_SIZE; // 0x78
-const MAX_LOCALS: usize = 64; // 64 * 8 = 512 bytes (matches elf_x64.rs)
+const MAX_LOCALS: usize = 256; // 256 * 8 = 2048 bytes (matches elf_x64.rs)
 const MAX_ARGS: usize = 6;    // AAPCS64: x0..x5
 
 const PUSH_X9: u32 = 0xF81F_0FE9;  // str x9, [sp, #-16]!
@@ -122,10 +122,10 @@ impl Arm64Ctx {
     }
 
     fn emit_prologue(&mut self) {
-        // stp x29, x30, [sp, #-16]!; mov x29, sp; sub sp, sp, #512
+        // stp x29, x30, [sp, #-16]!; mov x29, sp; sub sp, sp, #2048
         self.insns.push(0xA9BF_7BFD);
         self.insns.push(0x9100_03FD);
-        self.insns.push(0xD108_03FF);
+        self.insns.push(0xD120_03FF);
     }
 
     fn emit_store_local(&mut self, rt: u32, neg_off: i32) {
