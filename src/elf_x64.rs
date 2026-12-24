@@ -7,7 +7,7 @@ const BASE_VADDR: u64 = 0x40_0000;
 const ELF_HEADER_SIZE: usize = 64;
 const PROG_HEADER_SIZE: usize = 56;
 const ENTRY_OFFSET: usize = ELF_HEADER_SIZE + PROG_HEADER_SIZE; // 0x78
-const MAX_LOCALS: usize = 64;
+const MAX_LOCALS: usize = 256;
 const MAX_ARGS: usize = 6; // System V AMD64: rdi, rsi, rdx, rcx, r8, r9
 
 struct X64Ctx {
@@ -49,7 +49,7 @@ impl X64Ctx {
     }
 
     fn emit_prologue(&mut self) {
-        // push rbp; mov rbp, rsp; sub rsp, MAX_LOCALS * 8 (512 bytes, 16-byte aligned)
+        // push rbp; mov rbp, rsp; sub rsp, MAX_LOCALS * 8 (2048 bytes, 16-byte aligned)
         self.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xE5]);
         self.code.extend_from_slice(&[0x48, 0x81, 0xEC]);
         self.code.extend_from_slice(&((MAX_LOCALS * 8) as u32).to_le_bytes());
