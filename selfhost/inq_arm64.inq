@@ -245,7 +245,7 @@ fun emit_ro_addr(ar, rd, ro_off):
 fun emit_fn_prologue(ar):
    emit32(ar, 2847898621)
    emit32(ar, 2847888371)
-   emit32(ar, 3506963455)
+   emit32(ar, 3508536319)
    emit32(ar, 2432697331)
    return 0
 
@@ -804,7 +804,7 @@ fun compile_ir(ar):
    emit_b(ar, entry_jmp, top_off)
    store64(st + 24, 0)
    store64(st + 112, 0)
-   emit32(ar, 3506963455)
+   emit32(ar, 3508536319)
    emit32(ar, 2432697331)
 
    i = 0
