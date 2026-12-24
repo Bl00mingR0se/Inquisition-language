@@ -1,4 +1,4 @@
-# Inquisition V1.1 Phase 1 — Front-End Desugarer (selfhost/inq_sugar.inq v0.2)
+# Inquisition V1.1 Phase 1 — Front-End Desugarer (selfhost/inq_sugar.inq v0.4 (LowRAM))
 # Reads 'in.inq' -> writes 'sugar.tmp' (zero runtime overhead across all 4 targets).
 # Supports:
 #   1. import "path.inq"        (single-file inline + deduplication, zero headers)
@@ -61,6 +61,33 @@ fun sug_hash_span(buf, off, len):
       i = i + 1
    return h
 
+
+fun sug_pool_intern(pool, pool_pos_ptr, pool_cap, src, off, len):
+   # Packs variable-length strings tightly into one flat byte pool [len:1B][bytes...]
+   cur = load64(pool_pos_ptr)
+   if len <= 0 or len > 250 or cur + len + 1 > pool_cap:
+      return 0 - 1
+   p = 0
+   cyc p < cur:
+      el = load8(pool + p)
+      if el == len:
+         eq = 1
+         k = 0
+         cyc k < len and eq == 1:
+            if load8(pool + p + 1 + k) != load8(src + off + k):
+               eq = 0
+            k = k + 1
+         if eq == 1:
+            return p
+      p = p + 1 + el
+   store8(pool + cur, len)
+   i = 0
+   cyc i < len:
+      store8(pool + cur + 1 + i, load8(src + off + i))
+      i = i + 1
+   store64(pool_pos_ptr, cur + 1 + len)
+   return cur
+
 fun sug_seen_add(seen, count_ptr, h):
    cnt = load64(count_ptr)
    i = 0
@@ -68,14 +95,14 @@ fun sug_seen_add(seen, count_ptr, h):
       if load64(seen + i * 8) == h:
          return 0
       i = i + 1
-   if cnt < 64:
+   if cnt < 256:
       store64(seen + cnt * 8, h)
       store64(count_ptr, cnt + 1)
    return 1
 
 fun sug_field_add(ftab, fcnt_ptr, h, off):
    cnt = load64(fcnt_ptr)
-   if cnt >= 64:
+   if cnt >= 256:
       return 0
    base = ftab + cnt * 16
    store64(base + 0, h)
@@ -103,22 +130,22 @@ fun sug_inline_import(path_buf, fd_out, seen, count_ptr):
    if mfd < 0:
       say("INQ_SUGAR WARN: import not found")
       return 1
-   mbuf = syscall(222, 0, 65536, 3, 34, 0 - 1, 0)
+   mbuf = syscall(222, 0, 262144, 3, 34, 0 - 1, 0)
    if mbuf == 0 or mbuf == 0 - 1:
       syscall(57, mfd)
       return 1
-   mn = syscall(63, mfd, mbuf, 65535)
+   mn = syscall(63, mfd, mbuf, 262143)
    syscall(57, mfd)
    if mn > 0:
       syscall(64, fd_out, mbuf, mn)
       if load8(mbuf + mn - 1) != 10:
          store8(mbuf, 10)
          syscall(64, fd_out, mbuf, 1)
-   syscall(215, mbuf, 65536)
+   syscall(215, mbuf, 262144)
    return 0
 
 fun sug_emit_with_fields(fd_out, ar, s, eol, ftab, fcnt):
-   nbuf = ftab + 1024
+   nbuf = ftab + 4096
    # Check for simple assignment: <obj>.<field> = <rhs>
    dot = s
    cyc dot < eol and load8(ar + dot) != 46 and load8(ar + dot) != 32 and load8(ar + dot) != 40:
@@ -177,27 +204,50 @@ fun sug_emit_with_fields(fd_out, ar, s, eol, ftab, fcnt):
          p = p + 1
    return 0
 
+
+fun sug_try_compound(fd_out, ar, s, eol, sbuf, ftab, fcnt):
+   # Matches: <lhs> (+=|-=|*=|/=|%=) <rhs>
+   p = s
+   cyc p + 3 < eol:
+      if load8(ar + p) == 32 and load8(ar + p + 2) == 61 and load8(ar + p + 3) == 32:
+         op = load8(ar + p + 1)
+         if op == 43 or op == 45 or op == 42 or op == 47 or op == 37:
+            syscall(64, fd_out, ar + s, p - s)
+            syscall(64, fd_out, " = ", 3)
+            syscall(64, fd_out, ar + s, p - s)
+            store8(sbuf + 4, 32)
+            store8(sbuf + 5, op)
+            store8(sbuf + 6, 32)
+            syscall(64, fd_out, sbuf + 4, 3)
+            sug_emit_with_fields(fd_out, ar, p + 4, eol, ftab, fcnt)
+            return 1
+      p = p + 1
+   return 0
+
 fun sug_run():
-   ar = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+   ar = syscall(222, 0, 524288, 3, 34, 0 - 1, 0)
    if ar == 0 or ar == 0 - 1:
       return 1
-   sbuf = ar + 65536
-   seen = ar + 66048
-   ftab = ar + 67072
-   cnt_ptr = ar + 66032
-   fcnt_ptr = ar + 66040
+   sbuf = ar + 262144
+   seen = ar + 262656
+   ftab = ar + 264704
+   cnt_ptr = ar + 262640
+   fcnt_ptr = ar + 262648
    store64(cnt_ptr, 0)
    store64(fcnt_ptr, 0)
 
    fd_in = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_in < 0:
+      syscall(215, ar, 524288)
       return 2
-   n = syscall(63, fd_in, ar, 65535)
+   n = syscall(63, fd_in, ar, 262143)
    syscall(57, fd_in)
    if n < 0:
+      syscall(215, ar, 524288)
       return 3
    fd_out = syscall(56, 0 - 100, "sugar.tmp", 577, 420)
    if fd_out < 0:
+      syscall(215, ar, 524288)
       return 4
 
    pos = 0
@@ -336,12 +386,25 @@ fun sug_run():
                            syscall(64, fd_out, ar + s, le - s)
                            syscall(64, fd_out, sbuf + 1, 1)
                      else:
-                        sug_write_spaces(fd_out, extra_ind, sbuf)
-                        if load64(fcnt_ptr) > 0 and s < eol and load8(ar + s) != 35:
-                           sug_write_spaces(fd_out, ind, sbuf)
-                           sug_emit_with_fields(fd_out, ar, s, eol, ftab, load64(fcnt_ptr))
+                        if sug_match(ar, s, eol, "while ") == 1:
+                           sug_write_spaces(fd_out, ind + extra_ind, sbuf)
+                           syscall(64, fd_out, "cyc ", 4)
+                           sug_emit_with_fields(fd_out, ar, s + 6, eol, ftab, load64(fcnt_ptr))
                         else:
-                           syscall(64, fd_out, ar + pos, eol - pos)
+                           if sug_match(ar, s, eol, "fn ") == 1:
+                              sug_write_spaces(fd_out, ind + extra_ind, sbuf)
+                              syscall(64, fd_out, "fun ", 4)
+                              syscall(64, fd_out, ar + s + 3, eol - (s + 3))
+                           else:
+                              did_cmp = 0
+                              if s < eol and load8(ar + s) != 35:
+                                 sug_write_spaces(fd_out, ind + extra_ind, sbuf)
+                                 did_cmp = sug_try_compound(fd_out, ar, s, eol, sbuf, ftab, load64(fcnt_ptr))
+                              if did_cmp == 0:
+                                 if load64(fcnt_ptr) > 0 and s < eol and load8(ar + s) != 35:
+                                    sug_emit_with_fields(fd_out, ar, s, eol, ftab, load64(fcnt_ptr))
+                                 else:
+                                    syscall(64, fd_out, ar + s, eol - s)
                         syscall(64, fd_out, sbuf + 1, 1)
          pos = eol + 1
 
@@ -354,8 +417,8 @@ fun sug_run():
       syscall(64, fd_out, sbuf + 1, 1)
 
    syscall(57, fd_out)
-   say("INQ_SUGAR v0.2 OK")
-   syscall(215, ar, 131072)
+   say("INQ_SUGAR v0.4 LowRAM OK")
+   syscall(215, ar, 524288)
    return 0
 
 return sug_run()
