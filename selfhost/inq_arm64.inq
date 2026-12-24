@@ -250,7 +250,7 @@ fun emit_fn_prologue(ar):
    return 0
 
 fun emit_fn_epilogue(ar):
-   emit32(ar, 2433221631)
+   emit32(ar, 2434794495)
    emit32(ar, 2831242227)
    emit32(ar, 2831252477)
    emit32(ar, 3596551104)
