@@ -8,7 +8,8 @@ const ELF_HEADER_SIZE: usize = 64;
 const PROG_HEADER_SIZE: usize = 56;
 const ENTRY_OFFSET: usize = ELF_HEADER_SIZE + PROG_HEADER_SIZE; // 0x78
 const MAX_LOCALS: usize = 256;
-const MAX_ARGS: usize = 6; // System V AMD64: rdi, rsi, rdx, rcx, r8, r9
+const MAX_ARGS: usize = 6; // System V AMD64 reg args: rdi, rsi, rdx, rcx, r8, r9
+const MAX_CALL_ARGS: usize = 32; // 6 reg args + up to 26 stack-spilled args
 
 struct X64Ctx {
     code: Vec<u8>,
@@ -221,23 +222,62 @@ impl X64Ctx {
                 Ok(())
             }
             Expr::Call { callee, args } => {
-                if args.len() > MAX_ARGS {
+                if args.len() > MAX_CALL_ARGS {
                     return Err(format!(
                         "native x86_64 call '{}' supports up to {} args, got {}",
                         callee,
-                        MAX_ARGS,
+                        MAX_CALL_ARGS,
                         args.len()
                     ));
                 }
                 for arg in args {
                     self.emit_expr(arg)?;
                 }
-                for i in (0..args.len()).rev() {
-                    self.emit_pop_arg_reg(i);
-                }
-                self.code.push(0xE8); // call rel32
-                let patch_pos = self.code.len();
-                self.code.extend_from_slice(&0i32.to_le_bytes());
+                let patch_pos = if args.len() <= MAX_ARGS {
+                    for i in (0..args.len()).rev() {
+                        self.emit_pop_arg_reg(i);
+                    }
+                    self.code.push(0xE8); // call rel32
+                    let pp = self.code.len();
+                    self.code.extend_from_slice(&0i32.to_le_bytes());
+                    pp
+                } else {
+                    // Blended arg-buffer SysV AMD64 stack spill:
+                    // r10 saves eval stack base; rsp reserves 16B-aligned buffer for args[6..].
+                    let extra = args.len() - MAX_ARGS;
+                    let spill_bytes = ((extra * 8) + 15) & !15;
+                    let total_cleanup = spill_bytes + args.len() * 8;
+                    self.code.extend_from_slice(&[0x49, 0x89, 0xE2]); // mov r10, rsp
+                    self.code.extend_from_slice(&[0x48, 0x81, 0xEC]); // sub rsp, spill_bytes
+                    self.code.extend_from_slice(&(spill_bytes as u32).to_le_bytes());
+                    for j in 0..extra {
+                        let arg_idx = MAX_ARGS + j;
+                        let src_off = ((args.len() - 1 - arg_idx) * 8) as i32;
+                        let dst_off = (j * 8) as i32;
+                        self.code.extend_from_slice(&[0x49, 0x8B, 0x82]); // mov rax, [r10 + src_off]
+                        self.code.extend_from_slice(&src_off.to_le_bytes());
+                        self.code.extend_from_slice(&[0x48, 0x89, 0x84, 0x24]); // mov [rsp + dst_off], rax
+                        self.code.extend_from_slice(&dst_off.to_le_bytes());
+                    }
+                    for i in 0..MAX_ARGS {
+                        let src_off = ((args.len() - 1 - i) * 8) as i32;
+                        match i {
+                            0 => self.code.extend_from_slice(&[0x49, 0x8B, 0xBA]), // mov rdi, [r10 + disp32]
+                            1 => self.code.extend_from_slice(&[0x49, 0x8B, 0xB2]), // mov rsi, [r10 + disp32]
+                            2 => self.code.extend_from_slice(&[0x49, 0x8B, 0x92]), // mov rdx, [r10 + disp32]
+                            3 => self.code.extend_from_slice(&[0x49, 0x8B, 0x8A]), // mov rcx, [r10 + disp32]
+                            4 => self.code.extend_from_slice(&[0x4D, 0x8B, 0x82]), // mov r8,  [r10 + disp32]
+                            _ => self.code.extend_from_slice(&[0x4D, 0x8B, 0x8A]), // mov r9,  [r10 + disp32]
+                        }
+                        self.code.extend_from_slice(&src_off.to_le_bytes());
+                    }
+                    self.code.push(0xE8); // call rel32
+                    let pp = self.code.len();
+                    self.code.extend_from_slice(&0i32.to_le_bytes());
+                    self.code.extend_from_slice(&[0x48, 0x81, 0xC4]); // add rsp, total_cleanup
+                    self.code.extend_from_slice(&(total_cleanup as u32).to_le_bytes());
+                    pp
+                };
                 self.call_patches.push((patch_pos, callee.clone()));
                 self.code.push(0x50); // push rax (return value)
                 Ok(())
@@ -436,11 +476,11 @@ impl X64Ctx {
     }
 
     fn emit_function(&mut self, name: &str, params: &[String], body: &[Stmt]) -> Result<(), String> {
-        if params.len() > MAX_ARGS {
+        if params.len() > MAX_CALL_ARGS {
             return Err(format!(
                 "native x86_64 function '{}' supports up to {} params, got {}",
                 name,
-                MAX_ARGS,
+                MAX_CALL_ARGS,
                 params.len()
             ));
         }
@@ -454,7 +494,16 @@ impl X64Ctx {
         self.emit_prologue();
         for (i, p) in params.iter().enumerate() {
             let off = self.slot_offset(p)?;
-            self.emit_store_arg_reg(i, off);
+            if i < MAX_ARGS {
+                self.emit_store_arg_reg(i, off);
+            } else {
+                // SysV AMD64 stack-spilled arg[i] lives at [rbp + 16 + (i - 6) * 8]
+                let stack_off = 16 + ((i - MAX_ARGS) as i32) * 8;
+                self.code.extend_from_slice(&[0x48, 0x8B, 0x85]); // mov rax, [rbp + stack_off]
+                self.code.extend_from_slice(&stack_off.to_le_bytes());
+                self.code.extend_from_slice(&[0x48, 0x89, 0x85]); // mov [rbp + off], rax
+                self.code.extend_from_slice(&off.to_le_bytes());
+            }
         }
         for s in body {
             self.emit_stmt(s)?;
