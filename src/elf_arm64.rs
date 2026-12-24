@@ -8,7 +8,9 @@ const ELF_HEADER_SIZE: usize = 64;
 const PROG_HEADER_SIZE: usize = 56;
 const ENTRY_OFFSET: usize = ELF_HEADER_SIZE + PROG_HEADER_SIZE; // 0x78
 const MAX_LOCALS: usize = 256; // 256 * 8 = 2048 bytes (matches elf_x64.rs)
-const MAX_ARGS: usize = 6;    // AAPCS64: x0..x5
+const MAX_ARGS: usize = 6;    // Linux AArch64 syscall ABI: x0..x5
+const MAX_REG_ARGS: usize = 8; // AAPCS64 call ABI: x0..x7
+const MAX_CALL_ARGS: usize = 32; // 8 reg args + up to 24 stack-spilled args
 
 const PUSH_X9: u32 = 0xF81F_0FE9;  // str x9, [sp, #-16]!
 const PUSH_X10: u32 = 0xF81F_0FEA; // str x10, [sp, #-16]!
@@ -270,23 +272,48 @@ impl Arm64Ctx {
                 Ok(())
             }
             Expr::Call { callee, args } => {
-                if args.len() > MAX_ARGS {
+                if args.len() > MAX_CALL_ARGS {
                     return Err(format!(
                         "native ARM64 call '{}' supports up to {} args, got {}",
                         callee,
-                        MAX_ARGS,
+                        MAX_CALL_ARGS,
                         args.len()
                     ));
                 }
                 for arg in args {
                     self.emit_expr(arg)?;
                 }
-                for i in (0..args.len()).rev() {
-                    self.insns.push(0xF841_07E0 | (i as u32)); // ldr x<i>, [sp], #16
+                if args.len() <= MAX_REG_ARGS {
+                    for i in (0..args.len()).rev() {
+                        self.insns.push(0xF841_07E0 | (i as u32)); // ldr x<i>, [sp], #16
+                    }
+                    let patch_idx = self.insns.len();
+                    self.insns.push(0); // bl callee
+                    self.call_patches.push((patch_idx, callee.clone()));
+                } else {
+                    // Blended arg-buffer AAPCS64 stack spill:
+                    // x10 saves eval stack base; sp reserves 16B-aligned buffer for args[8..].
+                    let extra = args.len() - MAX_REG_ARGS;
+                    let spill_bytes = ((extra * 8) + 15) & !15;
+                    let total_cleanup = spill_bytes + args.len() * 16;
+                    self.insns.push(0x9100_03EA); // add x10, sp, #0 (mov x10, sp)
+                    self.insns.push(0xD100_03FF | ((spill_bytes as u32) << 10)); // sub sp, sp, #spill_bytes
+                    for j in 0..extra {
+                        let arg_idx = MAX_REG_ARGS + j;
+                        let src_off = ((args.len() - 1 - arg_idx) * 16) as u32;
+                        let dst_off = (j * 8) as u32;
+                        self.insns.push(0xF940_0149 | ((src_off / 8) << 10)); // ldr x9, [x10, #src_off]
+                        self.insns.push(0xF900_03E9 | ((dst_off / 8) << 10)); // str x9, [sp, #dst_off]
+                    }
+                    for i in 0..MAX_REG_ARGS {
+                        let src_off = ((args.len() - 1 - i) * 16) as u32;
+                        self.insns.push(0xF940_0140 | ((src_off / 8) << 10) | (i as u32)); // ldr x<i>, [x10, #src_off]
+                    }
+                    let patch_idx = self.insns.len();
+                    self.insns.push(0); // bl callee
+                    self.call_patches.push((patch_idx, callee.clone()));
+                    self.insns.push(0x9100_03FF | ((total_cleanup as u32) << 10)); // add sp, sp, #total_cleanup
                 }
-                let patch_idx = self.insns.len();
-                self.insns.push(0); // bl callee
-                self.call_patches.push((patch_idx, callee.clone()));
                 // str x0, [sp, #-16]! (push return value)
                 self.insns.push(0xF81F_0FE0);
                 Ok(())
@@ -471,11 +498,11 @@ impl Arm64Ctx {
     }
 
     fn emit_function(&mut self, name: &str, params: &[String], body: &[Stmt]) -> Result<(), String> {
-        if params.len() > MAX_ARGS {
+        if params.len() > MAX_CALL_ARGS {
             return Err(format!(
                 "native ARM64 function '{}' supports up to {} params, got {}",
                 name,
-                MAX_ARGS,
+                MAX_CALL_ARGS,
                 params.len()
             ));
         }
@@ -489,7 +516,14 @@ impl Arm64Ctx {
         self.emit_prologue();
         for (i, p) in params.iter().enumerate() {
             let off = self.slot_offset(p)?;
-            self.emit_store_local(i as u32, off);
+            if i < MAX_REG_ARGS {
+                self.emit_store_local(i as u32, off);
+            } else {
+                // AAPCS64 stack-spilled arg[i] lives at [x29, #(16 + (i - 8) * 8)]
+                let stack_off = 16 + ((i - MAX_REG_ARGS) as u32) * 8;
+                self.insns.push(0xF940_03A9 | ((stack_off / 8) << 10)); // ldr x9, [x29, #stack_off]
+                self.emit_store_local(9, off);
+            }
         }
         for s in body {
             self.emit_stmt(s)?;
