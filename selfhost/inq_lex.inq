@@ -109,7 +109,7 @@ fun is_dump_mode(arena):
    fd = syscall(56, 0 - 100, "/proc/self/cmdline", 0, 0)
    if fd < 0:
       return 0
-   cb = arena + 65536
+   cb = arena + 262144
    nr = syscall(63, fd, cb, 255)
    syscall(57, fd)
    if nr <= 0:
@@ -129,8 +129,8 @@ fun dump_toks(arena):
    fd = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd < 0:
       return 2
-   rec = arena + 65856
-   nbuf = arena + 66048
+   rec = arena + 262464
+   nbuf = arena + 262656
    cnt = 0
    idents = 0
    kws = 0
@@ -185,7 +185,7 @@ fun lex_file(arena):
    fd_in = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_in < 0:
       return 2
-   nread = syscall(63, fd_in, arena, 65535)
+   nread = syscall(63, fd_in, arena, 262143)
    syscall(57, fd_in)
    if nread < 0:
       return 3
@@ -195,9 +195,9 @@ fun lex_file(arena):
    if fd_out < 0:
       return 4
 
-   rec = arena + 65856
-   istk = arena + 66560
-   nbuf = arena + 66048
+   rec = arena + 262464
+   istk = arena + 263168
+   nbuf = arena + 262656
    store64(istk, 0)
    itop = 0
    tok_cnt = 0
@@ -326,7 +326,7 @@ fun lex_file(arena):
    say("")
    return 0
 
-arena = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+arena = syscall(222, 0, 524288, 3, 34, 0 - 1, 0)
 if arena == 0 or arena == 0 - 1:
    return 1
 rc = 0
@@ -334,5 +334,5 @@ if is_dump_mode(arena) == 1:
    rc = dump_toks(arena)
 else:
    rc = lex_file(arena)
-syscall(215, arena, 131072)
+syscall(215, arena, 524288)
 return rc
