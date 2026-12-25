@@ -297,7 +297,7 @@ fun parse_file(arena):
                                           ir_cnt = ir_cnt + 1
                                           pos = lend
                                        else:
-                                          if match_kw(arena + o, ln, "if") == 1:
+                                          if match_kw(arena + o, ln, "if") == 1 or match_kw(arena + o, ln, "elif") == 1:
                                              emit_ir(fd_out, rec, 13, pos + 1, lend)
                                              ir_cnt = ir_cnt + 1
                                              store64(blk_stk + btop * 8, 3)
