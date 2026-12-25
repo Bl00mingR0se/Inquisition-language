@@ -1,0 +1,277 @@
+# Apache License 2.0
+# Inquisition Self-Host: Image Emitter (port of src/img_emit.rs)
+# Formats: flat | android-v0 | android-v4 | arm64-hdr
+# Reads 'img.cfg' (lines: format=<fmt>, payload=<path>, ramdisk=<path|none>, out=<path>)
+# Pure .inq | ARM64 Linux syscalls | Zero libc | Streaming 64 KiB buffer + atomic .part
+
+fun eq_s(a, alen, b, blen):
+   if alen != blen:
+      return 0
+   i = 0
+   cyc i < alen:
+      if load8(a + i) != load8(b + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun copy_z(dst, src, n):
+   i = 0
+   cyc i < n:
+      store8(dst + i, load8(src + i))
+      i = i + 1
+   store8(dst + n, 0)
+   return 0
+
+fun store32_le(p, v):
+   store8(p, v & 255)
+   store8(p + 1, (v >> 8) & 255)
+   store8(p + 2, (v >> 16) & 255)
+   store8(p + 3, (v >> 24) & 255)
+   return 0
+
+fun store64_le(p, v):
+   store32_le(p, v)
+   store32_le(p + 4, v >> 32)
+   return 0
+
+fun align_up(n, align):
+   q = n / align
+   rem = n - q * align
+   if rem == 0:
+      return n
+   return n + (align - rem)
+
+fun stream_copy_fd(fd_in, fd_out, buf):
+   total = 0
+   done = 0
+   cyc done == 0:
+      nr = syscall(63, fd_in, buf, 65536)
+      if nr < 0:
+         return 0 - 1
+      if nr == 0:
+         done = 1
+      else:
+         nw = syscall(64, fd_out, buf, nr)
+         if nw != nr:
+            return 0 - 2
+         total = total + nr
+   return total
+
+fun write_zeros(fd_out, count, zbuf):
+   cyc count > 0:
+      ch = count
+      if ch > 65536:
+         ch = 65536
+      nw = syscall(64, fd_out, zbuf, ch)
+      if nw != ch:
+         return 1
+      count = count - ch
+   return 0
+
+fun zero_buf(p, n):
+   i = 0
+   cyc i < n:
+      store8(p + i, 0)
+      i = i + 1
+   return 0
+
+arena = syscall(222, 0, 196608, 3, 34, 0 - 1, 0)
+if arena <= 0:
+   say("ERR:mmap")
+   return 1
+
+io_buf = arena
+z_buf = arena + 65536
+hdr = arena + 131072
+cfg_buf = arena + 135168
+fmt_buf = arena + 143360
+pay_buf = arena + 144384
+rd_buf = arena + 145408
+out_buf = arena + 146432
+part_buf = arena + 147456
+
+fmt_len = 0
+pay_len = 0
+rd_len = 0
+out_len = 0
+
+fd_cfg = syscall(56, 0 - 100, "img.cfg", 0, 0)
+if fd_cfg < 0:
+   syscall(215, arena, 196608)
+   say("ERR:open_img_cfg")
+   return 1
+cn = syscall(63, fd_cfg, cfg_buf, 8000)
+syscall(57, fd_cfg)
+if cn <= 0:
+   syscall(215, arena, 196608)
+   say("ERR:empty_img_cfg")
+   return 1
+
+pos = 0
+cyc pos < cn:
+   ls = pos
+   cyc pos < cn and load8(cfg_buf + pos) != 10:
+      pos = pos + 1
+   le = pos
+   if pos < cn and load8(cfg_buf + pos) == 10:
+      pos = pos + 1
+   if le > ls and load8(cfg_buf + le - 1) == 13:
+      le = le - 1
+   eqp = 0 - 1
+   i = ls
+   cyc i < le:
+      if load8(cfg_buf + i) == 61:
+         eqp = i
+         i = le
+      else:
+         i = i + 1
+   if eqp > ls:
+      kl = eqp - ls
+      vp = cfg_buf + eqp + 1
+      vl = le - eqp - 1
+      if vl > 0 and vl < 1000:
+         if eq_s(cfg_buf + ls, kl, "format", 6) == 1:
+            copy_z(fmt_buf, vp, vl)
+            fmt_len = vl
+         else:
+            if eq_s(cfg_buf + ls, kl, "payload", 7) == 1:
+               copy_z(pay_buf, vp, vl)
+               pay_len = vl
+            else:
+               if eq_s(cfg_buf + ls, kl, "ramdisk", 7) == 1:
+                  copy_z(rd_buf, vp, vl)
+                  rd_len = vl
+               else:
+                  if eq_s(cfg_buf + ls, kl, "out", 3) == 1:
+                     copy_z(out_buf, vp, vl)
+                     out_len = vl
+
+if fmt_len == 0 or pay_len == 0 or out_len == 0:
+   syscall(215, arena, 196608)
+   say("ERR:missing_img_cfg")
+   return 2
+
+has_rd = 0
+if rd_len > 0 and eq_s(rd_buf, rd_len, "none", 4) == 0:
+   has_rd = 1
+
+fd_pay = syscall(56, 0 - 100, pay_buf, 0, 0)
+if fd_pay < 0:
+   syscall(215, arena, 196608)
+   say("ERR:open_payload")
+   return 3
+pay_sz = syscall(62, fd_pay, 0, 2)
+syscall(62, fd_pay, 0, 0)
+
+rd_sz = 0
+fd_rd = 0 - 1
+if has_rd == 1:
+   fd_rd = syscall(56, 0 - 100, rd_buf, 0, 0)
+   if fd_rd < 0:
+      syscall(57, fd_pay)
+      syscall(215, arena, 196608)
+      say("ERR:open_ramdisk")
+      return 4
+   rd_sz = syscall(62, fd_rd, 0, 2)
+   syscall(62, fd_rd, 0, 0)
+
+i = 0
+cyc i < out_len:
+   store8(part_buf + i, load8(out_buf + i))
+   i = i + 1
+store8(part_buf + out_len, 46)
+store8(part_buf + out_len + 1, 112)
+store8(part_buf + out_len + 2, 97)
+store8(part_buf + out_len + 3, 114)
+store8(part_buf + out_len + 4, 116)
+store8(part_buf + out_len + 5, 0)
+
+fd_out = syscall(56, 0 - 100, part_buf, 577, 420)
+if fd_out < 0:
+   syscall(57, fd_pay)
+   if fd_rd >= 0:
+      syscall(57, fd_rd)
+   syscall(215, arena, 196608)
+   say("ERR:create_part")
+   return 5
+
+zero_buf(z_buf, 65536)
+handled = 0
+
+if eq_s(fmt_buf, fmt_len, "flat", 4) == 1:
+   handled = 1
+   stream_copy_fd(fd_pay, fd_out, io_buf)
+   if fd_rd >= 0:
+      stream_copy_fd(fd_rd, fd_out, io_buf)
+
+if handled == 0 and eq_s(fmt_buf, fmt_len, "android-v0", 10) == 1:
+   handled = 1
+   zero_buf(hdr, 2048)
+   store8(hdr, 65)
+   store8(hdr + 1, 78)
+   store8(hdr + 2, 68)
+   store8(hdr + 3, 82)
+   store8(hdr + 4, 79)
+   store8(hdr + 5, 73)
+   store8(hdr + 6, 68)
+   store8(hdr + 7, 33)
+   store32_le(hdr + 8, pay_sz)
+   store32_le(hdr + 16, rd_sz)
+   store32_le(hdr + 36, 2048)
+   store32_le(hdr + 40, 0)
+   syscall(64, fd_out, hdr, 2048)
+   wk = stream_copy_fd(fd_pay, fd_out, io_buf)
+   write_zeros(fd_out, align_up(wk, 2048) - wk, z_buf)
+   if fd_rd >= 0:
+      wr = stream_copy_fd(fd_rd, fd_out, io_buf)
+      write_zeros(fd_out, align_up(wr, 2048) - wr, z_buf)
+
+if handled == 0 and eq_s(fmt_buf, fmt_len, "android-v4", 10) == 1:
+   handled = 1
+   zero_buf(hdr, 4096)
+   store8(hdr, 65)
+   store8(hdr + 1, 78)
+   store8(hdr + 2, 68)
+   store8(hdr + 3, 82)
+   store8(hdr + 4, 79)
+   store8(hdr + 5, 73)
+   store8(hdr + 6, 68)
+   store8(hdr + 7, 33)
+   store32_le(hdr + 8, pay_sz)
+   store32_le(hdr + 12, rd_sz)
+   store32_le(hdr + 40, 4)
+   syscall(64, fd_out, hdr, 4096)
+   wk = stream_copy_fd(fd_pay, fd_out, io_buf)
+   write_zeros(fd_out, align_up(wk, 4096) - wk, z_buf)
+   if fd_rd >= 0:
+      wr = stream_copy_fd(fd_rd, fd_out, io_buf)
+      write_zeros(fd_out, align_up(wr, 4096) - wr, z_buf)
+
+if handled == 0 and eq_s(fmt_buf, fmt_len, "arm64-hdr", 9) == 1:
+   handled = 1
+   zero_buf(hdr, 64)
+   store64_le(hdr + 8, 524288)
+   store64_le(hdr + 16, 64 + pay_sz)
+   store32_le(hdr + 56, 1682788929)
+   syscall(64, fd_out, hdr, 64)
+   stream_copy_fd(fd_pay, fd_out, io_buf)
+
+syscall(57, fd_pay)
+if fd_rd >= 0:
+   syscall(57, fd_rd)
+syscall(82, fd_out)
+syscall(57, fd_out)
+
+if handled == 0:
+   syscall(215, arena, 196608)
+   say("ERR:unknown_format")
+   return 6
+
+rc = syscall(38, 0 - 100, part_buf, 0 - 100, out_buf)
+syscall(215, arena, 196608)
+if rc < 0:
+   say("ERR:rename_fail")
+   return 7
+
+say("OK: emitted image")
+return 0
