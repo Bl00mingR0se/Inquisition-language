@@ -76,6 +76,22 @@ impl<'a> Parser<'a> {
         Ok(out)
     }
 
+    fn parse_if_stmt(&mut self) -> Result<Stmt, ParseError> {
+        self.advance();
+        let cond = self.parse_expr()?;
+        let then_body = self.parse_block()?;
+        self.skip_newlines();
+        let else_body = if self.peek().kind == TokenKind::Elif {
+            vec![self.parse_if_stmt()?]
+        } else if self.peek().kind == TokenKind::Else {
+            self.advance();
+            self.parse_block()?
+        } else {
+            Vec::new()
+        };
+        Ok(Stmt::If { cond, then_body, else_body })
+    }
+
     fn parse_block(&mut self) -> Result<Vec<Stmt>, ParseError> {
         self.expect(TokenKind::Colon, "':'")?;
         self.skip_newlines();
@@ -251,19 +267,7 @@ impl<'a> Parser<'a> {
                 }
                 Ok(Stmt::Expr(Expr::None))
             }
-            TokenKind::If => {
-                self.advance();
-                let cond = self.parse_expr()?;
-                let then_body = self.parse_block()?;
-                self.skip_newlines();
-                let else_body = if self.peek().kind == TokenKind::Else {
-                    self.advance();
-                    self.parse_block()?
-                } else {
-                    Vec::new()
-                };
-                Ok(Stmt::If { cond, then_body, else_body })
-            }
+            TokenKind::If => self.parse_if_stmt(),
             TokenKind::While => {
                 self.advance();
                 let cond = self.parse_expr()?;
