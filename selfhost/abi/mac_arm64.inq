@@ -1,0 +1,75 @@
+# Apache License 2.0
+# Inquisition Self-Host OS-ABI Shim: macOS ARM64 (Darwin BSD syscalls, 0x2000000 + n)
+# Note: 33554432 == 0x2000000 (SYSCALL_CLASS_UNIX)
+# Note: Darwin has no /proc/self/cmdline or /proc/self/status
+
+fun sys_write(fd, buf, n):
+   return syscall(33554436, fd, buf, n)
+
+fun sys_read(fd, buf, n):
+   return syscall(33554435, fd, buf, n)
+
+fun sys_open(path, flags, mode):
+   return syscall(33554437, path, flags, mode)
+
+fun sys_close(fd):
+   return syscall(33554438, fd)
+
+fun sys_lseek(fd, off, whence):
+   return syscall(33554631, fd, off, whence)
+
+fun sys_fsync(fd):
+   return syscall(33554527, fd)
+
+fun sys_rename(old_p, new_p):
+   return syscall(33554560, old_p, new_p)
+
+fun sys_unlink(path):
+   return syscall(33554442, path)
+
+fun sys_chmod(path, mode):
+   return syscall(33554447, path, mode)
+
+fun sys_mmap_anon(sz):
+   # MAP_PRIVATE (2) | MAP_ANON (0x1000 = 4096) = 4098
+   return syscall(33554629, 0, sz, 3, 4098, 0 - 1, 0)
+
+fun sys_mmap_ro(fd, sz):
+   return syscall(33554629, 0, sz, 1, 2, fd, 0)
+
+fun sys_munmap(ptr, sz):
+   return syscall(33554505, ptr, sz)
+
+fun sys_exit(code):
+   return syscall(33554433, code)
+
+fun sys_clock_sec(ts):
+   # gettimeofday = BSD 116 (tv_sec at ts+0)
+   syscall(33554548, ts, 0)
+   return load64(ts + 0)
+
+fun sys_exec_wait(arena, path):
+   argv = arena + 0
+   envp = arena + 32
+   wstat = arena + 64
+   store64(argv + 0, path)
+   store64(argv + 8, 0)
+   store64(envp + 0, 0)
+   store64(wstat + 0, 0)
+   pid = syscall(33554434)
+   if pid < 0:
+      return 10
+   if pid == 0:
+      syscall(33554491, path, argv, envp)
+      syscall(33554433, 127)
+   wr = syscall(33554439, pid, wstat, 0, 0)
+   if wr < 0:
+      return 11
+   st = load64(wstat + 0)
+   sig = st % 128
+   if sig != 0:
+      return 128 + sig
+   return (st / 256) % 256
+
+say("ABI mac_arm64 OK")
+return 0
