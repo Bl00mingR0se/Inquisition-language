@@ -1,0 +1,265 @@
+# Inquisition Self-Host Unified CLI Driver: inq_driver.inq (v1.0)
+# Orchestrates the full pure-.inq toolchain (zero Rust, zero libc, zero external tools)
+# Usage:
+#   inq_driver                          (check -> lex -> parse -> emit in.inq -> out.elf)
+#   inq_driver <src> <out>              (Linux ARM64 ELF64)
+#   inq_driver <src> <out> --target <t> (t = linux-arm64|linux-x64|mac-arm64|win64)
+#   inq_driver --run <src>              (compile to inq_run.tmp, execute, clean up)
+#   inq_driver --check <src>            (syntax/indent/delimiter/block checker)
+#   inq_driver --sha256 <file>          (FIPS 180-4 SHA-256 digest)
+#   inq_driver --link-seq <chunks.list> (streaming sequential chunk linker)
+#   inq_driver --emit-img <img.cfg>     (flat|android-v0|android-v4|arm64-hdr)
+#   inq_driver --manifest <file>        (validate build.inq_manifest)
+#   inq_driver --journal <journal.cfg>  (append-only manifest journal + atomic stage)
+#   inq_driver --run-stages <list>      (sequential stage runner w/ budget yield)
+#   inq_driver --ram                    (live/peak RSS telemetry)
+
+fun streq_c(a, b):
+   i = 0
+   cyc 1 == 1:
+      ca = load8(a + i)
+      cb = load8(b + i)
+      if ca != cb:
+         return 0
+      if ca == 0:
+         return 1
+      i = i + 1
+   return 0
+
+fun run_stage(arena, path):
+   argv = arena + 0
+   envp = arena + 32
+   wstat = arena + 64
+   store64(argv + 0, path)
+   store64(argv + 8, 0)
+   store64(envp + 0, 0)
+   store64(wstat + 0, 0)
+
+   pid = syscall(56, 17, 0, 0, 0, 0)
+   if pid < 0:
+      return 10
+   if pid == 0:
+      syscall(59, path, argv, envp)
+      syscall(60, 127)
+   wr = syscall(61, pid, wstat, 0, 0)
+   if wr < 0:
+      return 11
+   st = load64(wstat + 0)
+   sig = st % 128
+   if sig != 0:
+      return 128 + sig
+   rc = (st / 256) % 256
+   return rc
+
+fun print_u64(nbuf, v):
+   if v == 0:
+      syscall(1, 1, "0", 1)
+      return 0
+   pos = 24
+   x = v
+   cyc x > 0 and pos > 0:
+      pos = pos - 1
+      d = x % 10
+      store8(nbuf + pos, 48 + d)
+      x = x / 10
+   syscall(1, 1, nbuf + pos, 24 - pos)
+   return 0
+
+fun copy_file(buf, src_path, dst_path, mode):
+   fd_in = syscall(257, 0 - 100, src_path, 0, 0)
+   if fd_in < 0:
+      return 2
+   fd_out = syscall(257, 0 - 100, dst_path, 577, mode)
+   if fd_out < 0:
+      syscall(3, fd_in)
+      return 3
+   done = 0
+   cyc done == 0:
+      nr = syscall(0, fd_in, buf, 8192)
+      if nr <= 0:
+         done = 1
+      else:
+         syscall(1, fd_out, buf, nr)
+   syscall(3, fd_in)
+   syscall(3, fd_out)
+   return 0
+
+fun read_cmdline(arena):
+   fd = syscall(257, 0 - 100, "/proc/self/cmdline", 0, 0)
+   if fd < 0:
+      return 0
+   cb = arena + 256
+   nr = syscall(0, fd, cb, 1020)
+   syscall(3, fd)
+   if nr <= 0:
+      return 0
+   store8(cb + nr, 0)
+   store8(cb + nr + 1, 0)
+   return nr
+
+fun argv_ptr(cb, nr, target_idx):
+   cur = 0
+   i = 0
+   cyc i < nr:
+      if cur == target_idx:
+         if load8(cb + i) == 0:
+            return 0
+         return cb + i
+      cyc i < nr and load8(cb + i) != 0:
+         i = i + 1
+      i = i + 1
+      cur = cur + 1
+   return 0
+
+fun dispatch_one(arena, copy_buf, arg_path, stage_name, tool_path):
+   if arg_path != 0:
+      rc_cp = copy_file(copy_buf, arg_path, stage_name, 420)
+      if rc_cp != 0:
+         return rc_cp
+   return run_stage(arena, tool_path)
+
+fun main_driver():
+   arena = syscall(9, 0, 16384, 3, 34, 0 - 1, 0)
+   if arena == 0 or arena == 0 - 1:
+      return 1
+   nbuf = arena + 128
+   cb = arena + 256
+   copy_buf = arena + 4096
+
+   cn = read_cmdline(arena)
+   a1 = argv_ptr(cb, cn, 1)
+   a2 = argv_ptr(cb, cn, 2)
+   a3 = argv_ptr(cb, cn, 3)
+   a4 = argv_ptr(cb, cn, 4)
+
+   if a1 != 0:
+      if streq_c(a1, "--ram") == 1:
+         rc = run_stage(arena, "./inq_telemetry")
+         syscall(11, arena, 16384)
+         return rc
+      if streq_c(a1, "--check") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "in.inq", "./inq_checker")
+         syscall(11, arena, 16384)
+         return rc
+      if streq_c(a1, "--sha256") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "in.bin", "./inq_sha256")
+         syscall(11, arena, 16384)
+         return rc
+      if streq_c(a1, "--link-seq") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "chunks.list", "./inq_obj_link")
+         syscall(11, arena, 16384)
+         return rc
+      if streq_c(a1, "--emit-img") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "img.cfg", "./inq_img_emit")
+         syscall(11, arena, 16384)
+         return rc
+      if streq_c(a1, "--manifest") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "build.inq_manifest", "./inq_manifest")
+         syscall(11, arena, 16384)
+         return rc
+      if streq_c(a1, "--journal") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "journal.cfg", "./inq_journal")
+         syscall(11, arena, 16384)
+         return rc
+      if streq_c(a1, "--run-stages") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "stages.list", "./inq_runner")
+         syscall(11, arena, 16384)
+         return rc
+
+   run_mode = 0
+   arg_in = a1
+   arg_out = a2
+   target = 0
+
+   if a1 != 0 and streq_c(a1, "--run") == 1:
+      run_mode = 1
+      arg_in = a2
+      arg_out = 0
+   else:
+      if a3 != 0 and streq_c(a3, "--target") == 1 and a4 != 0:
+         if streq_c(a4, "win64") == 1:
+            target = 1
+         if streq_c(a4, "mac-arm64") == 1:
+            target = 2
+         if streq_c(a4, "linux-x64") == 1:
+            target = 3
+
+   if arg_in != 0:
+      rc_cp = copy_file(copy_buf, arg_in, "in.inq", 420)
+      if rc_cp != 0:
+         syscall(1, 1, "DRIVER_FAIL read_in rc=", 23)
+         print_u64(nbuf, rc_cp)
+         say("")
+         syscall(11, arena, 16384)
+         return rc_cp
+
+   rc0 = run_stage(arena, "./inq_checker")
+   if rc0 != 0:
+      syscall(1, 1, "DRIVER_FAIL check rc=", 21)
+      print_u64(nbuf, rc0)
+      say("")
+      syscall(11, arena, 16384)
+      return rc0
+
+   rc1 = run_stage(arena, "./inq_lex")
+   if rc1 != 0:
+      syscall(1, 1, "DRIVER_FAIL lex rc=", 19)
+      print_u64(nbuf, rc1)
+      say("")
+      syscall(11, arena, 16384)
+      return rc1
+
+   rc2 = run_stage(arena, "./inq_parse")
+   if rc2 != 0:
+      syscall(1, 1, "DRIVER_FAIL parse rc=", 21)
+      print_u64(nbuf, rc2)
+      say("")
+      syscall(11, arena, 16384)
+      return rc2
+
+   emitter = "./inq_x64"
+   gen_file = "out.elf"
+   if target == 1:
+      emitter = "./inq_win64"
+      gen_file = "out.exe"
+   if target == 2:
+      emitter = "./inq_mac_arm64"
+      gen_file = "out.macho"
+   if target == 3:
+      emitter = "./inq_x64"
+      gen_file = "out.elf"
+
+   rc3 = run_stage(arena, emitter)
+   if rc3 != 0:
+      syscall(1, 1, "DRIVER_FAIL emit rc=", 20)
+      print_u64(nbuf, rc3)
+      say("")
+      syscall(11, arena, 16384)
+      return rc3
+
+   if run_mode == 1:
+      rc_cp2 = copy_file(copy_buf, "out.elf", "inq_run.tmp", 493)
+      if rc_cp2 != 0:
+         syscall(11, arena, 16384)
+         return rc_cp2
+      syscall(268, 0 - 100, "inq_run.tmp", 493, 0)
+      rrc = run_stage(arena, "./inq_run.tmp")
+      syscall(263, 0 - 100, "inq_run.tmp", 0)
+      syscall(11, arena, 16384)
+      return rrc
+
+   if arg_out != 0:
+      rc_out = copy_file(copy_buf, gen_file, arg_out, 493)
+      if rc_out != 0:
+         syscall(1, 1, "DRIVER_FAIL write_out rc=", 25)
+         print_u64(nbuf, rc_out)
+         say("")
+         syscall(11, arena, 16384)
+         return rc_out
+      syscall(268, 0 - 100, arg_out, 493, 0)
+
+   say("INQ_SELFHOST_DRIVER OK (4/4 stages)")
+   syscall(11, arena, 16384)
+   return 0
+
+return main_driver()
