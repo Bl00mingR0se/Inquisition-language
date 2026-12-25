@@ -18,10 +18,12 @@ jobs:
             arch: x64
             prefix: inq-x64
             emit: inq_x64
+            sfx: _x64
           - os: ubuntu-24.04-arm
             arch: arm64
             prefix: inq-arm64
             emit: inq_arm64
+            sfx: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -44,8 +46,8 @@ jobs:
       - name: Build Stage-2/3/4 and verify fixed-point SHA-256 (zero Rust)
         run: |
           cd sh_work
-          for mod in inq_lex inq_parse inq_driver; do
-            cp "../selfhost/${mod}.inq" in.inq
+          for mod in inq_checker inq_lex inq_parse inq_driver; do
+            cp "../selfhost/${mod}${{ matrix.sfx }}.inq" in.inq
             rm -f tok.tmp ir.tmp out.elf
             ./inq_driver
             cp out.elf "${mod}_s2" && chmod +x "${mod}_s2"
@@ -61,6 +63,22 @@ jobs:
           echo "${{ matrix.arch }} emit_s3=$H3"
           echo "${{ matrix.arch }} emit_s4=$H4"
           test "$H3" = "$H4"
+          mkdir -p smoke
+          cp inq_checker_s2 smoke/inq_checker
+          cp inq_lex_s2 smoke/inq_lex
+          cp inq_parse_s2 smoke/inq_parse
+          cp emit_s3 "smoke/${{ matrix.emit }}"
+          cp inq_driver_s2 smoke/inq_driver
+          (
+            cd smoke
+            printf 'x = 2\nif x == 1:\n   say("one")\nelif x == 2:\n   say("ELIF_OK")\nelse:\n   say("other")\nreturn 0\n' > in.inq
+            ./inq_driver
+            chmod +x out.elf
+            RES=$(./out.elf)
+            echo "SMOKE_RES=$RES"
+            test "$RES" = "ELIF_OK"
+          )
+          cp inq_checker_s2 "../out/${{ matrix.prefix }}-checker"
           cp inq_lex_s2 "../out/${{ matrix.prefix }}-lex"
           cp inq_parse_s2 "../out/${{ matrix.prefix }}-parse"
           cp emit_s3 "../out/${{ matrix.prefix }}-emit"
