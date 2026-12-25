@@ -1,20 +1,41 @@
 # Apache License 2.0
 # Inquisition Self-Host OS-ABI Shim: Windows x64 (PE32+)
-# Honest contract: inq_win64.inq currently imports only kernel32 GetStdHandle,
-# WriteFile, and ExitProcess (no CreateFileA/ReadFile/VirtualAlloc/CreateProcessA yet).
-# All unimplemented OS ops return explicit -38 (-ENOSYS) — zero silent stubs.
+# Live kernel32.dll IAT9 wrappers (requires PE32+ output from inq_win64.inq):
+#   sys_open, sys_read, sys_write, sys_close, sys_mmap_anon, sys_munmap, sys_exit
+# Remaining ops without IAT entries / full Win32 struct wrappers return explicit
+# -38 (-ENOSYS) — zero silent stubs.
 
 fun sys_write(fd, buf, n):
-   return 0 - 38
+   outp = win_virtual_alloc(0, 8, 12288, 4)
+   if outp == 0:
+      return 0 - 12
+   store64(outp, 0)
+   ok = win_write_file(fd, buf, n, outp)
+   got = load64(outp)
+   win_virtual_free(outp, 0, 32768)
+   if ok == 0:
+      return 0 - 5
+   return got
 
 fun sys_read(fd, buf, n):
-   return 0 - 38
+   outp = win_virtual_alloc(0, 8, 12288, 4)
+   if outp == 0:
+      return 0 - 12
+   store64(outp, 0)
+   ok = win_read_file(fd, buf, n, outp)
+   got = load64(outp)
+   win_virtual_free(outp, 0, 32768)
+   if ok == 0:
+      return 0 - 5
+   return got
 
 fun sys_open(path, flags, mode):
-   return 0 - 38
+   if flags == 0:
+      return win_open_r(path)
+   return win_open_w(path)
 
 fun sys_close(fd):
-   return 0 - 38
+   return win_close_handle(fd)
 
 fun sys_lseek(fd, off, whence):
    return 0 - 38
@@ -32,15 +53,16 @@ fun sys_chmod(path, mode):
    return 0 - 38
 
 fun sys_mmap_anon(sz):
-   return 0 - 38
+   return win_virtual_alloc(0, sz, 12288, 4)
 
 fun sys_mmap_ro(fd, sz):
    return 0 - 38
 
 fun sys_munmap(ptr, sz):
-   return 0 - 38
+   return win_virtual_free(ptr, 0, 32768)
 
 fun sys_exit(code):
+   win_exit(code)
    return code
 
 fun sys_clock_sec(ts):
@@ -49,5 +71,5 @@ fun sys_clock_sec(ts):
 fun sys_exec_wait(arena, path):
    return 38
 
-say("ABI win64 PENDING_IAT (-38 ENOSYS on file/mmap/exec)")
+say("ABI win64 LIVE_IO_IAT9 (lseek/fsync/rename/unlink/chmod/mmap_ro/clock/exec still -38)")
 return 0
