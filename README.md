@@ -28,7 +28,7 @@
 
 ---
 
-## Verified Release Footprints (`v1.0.2`)
+## Verified Release Footprints (`v1.3.4`)
 
 | Binary | Size |
 | :--- | :--- |
