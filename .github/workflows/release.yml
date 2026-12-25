@@ -1,4 +1,4 @@
-name: Release
+name: Release (Zero-Cargo Self-Host)
 
 on:
   push:
@@ -15,27 +15,61 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-            asset: inquisition-linux-x86_64
+            arch: x64
+            prefix: inq-x64
+            emit: inq_x64
           - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-            asset: inquisition-linux-aarch64
+            arch: arm64
+            prefix: inq-arm64
+            emit: inq_arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
-      - name: Build static release binary
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Fetch prebuilt seed binaries (zero cargo / zero Rust)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          rustup target add "${{ matrix.target }}"
-          cargo build --release --target "${{ matrix.target }}"
-          cp "target/${{ matrix.target }}/release/inquisition" "${{ matrix.asset }}"
-          chmod +x "${{ matrix.asset }}"
-          sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
+          mkdir -p sh_work out
+          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "${{ matrix.prefix }}-*" -D sh_work
+          cp "sh_work/${{ matrix.prefix }}-lex" sh_work/inq_lex
+          cp "sh_work/${{ matrix.prefix }}-parse" sh_work/inq_parse
+          cp "sh_work/${{ matrix.prefix }}-emit" "sh_work/${{ matrix.emit }}"
+          cp "sh_work/${{ matrix.prefix }}-driver" sh_work/inq_driver
+          chmod +x sh_work/inq_lex sh_work/inq_parse "sh_work/${{ matrix.emit }}" sh_work/inq_driver
+      - name: Build Stage-2/3/4 and verify fixed-point SHA-256 (zero Rust)
+        run: |
+          cd sh_work
+          for mod in inq_lex inq_parse inq_driver; do
+            cp "../selfhost/${mod}.inq" in.inq
+            rm -f tok.tmp ir.tmp out.elf
+            ./inq_driver
+            cp out.elf "${mod}_s2" && chmod +x "${mod}_s2"
+          done
+          cp "../selfhost/${{ matrix.emit }}.inq" in.inq
+          rm -f tok.tmp ir.tmp out.elf
+          ./inq_driver
+          cp out.elf emit_s2 && chmod +x emit_s2
+          ./emit_s2 && cp out.elf emit_s3 && chmod +x emit_s3
+          ./emit_s3 && cp out.elf emit_s4 && chmod +x emit_s4
+          H3=$(sha256sum emit_s3 | awk '{print $1}')
+          H4=$(sha256sum emit_s4 | awk '{print $1}')
+          echo "${{ matrix.arch }} emit_s3=$H3"
+          echo "${{ matrix.arch }} emit_s4=$H4"
+          test "$H3" = "$H4"
+          cp inq_lex_s2 "../out/${{ matrix.prefix }}-lex"
+          cp inq_parse_s2 "../out/${{ matrix.prefix }}-parse"
+          cp emit_s3 "../out/${{ matrix.prefix }}-emit"
+          cp inq_driver_s2 "../out/${{ matrix.prefix }}-driver"
+          (cd ../out && sha256sum * > "${{ matrix.prefix }}.sha256")
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.asset }}
-          path: |
-            ${{ matrix.asset }}
-            ${{ matrix.asset }}.sha256
+          name: inquisition-selfhost-${{ matrix.arch }}
+          path: out/*
 
   publish:
     needs: build
