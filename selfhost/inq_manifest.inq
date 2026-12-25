@@ -1,0 +1,200 @@
+# Apache License 2.0
+# Inquisition Self-Host: Build Manifest Parser & Validator (port of src/manifest.rs)
+# Reads 'build.inq_manifest' -> validates manifest/journal/[stage.*] & required keys
+# Pure .inq | ARM64 Linux syscalls | Zero libc
+
+fun out_u64(dbuf, v):
+   if v == 0:
+      store8(dbuf, 48)
+      syscall(64, 1, dbuf, 1)
+      return 0
+   n = 0
+   cyc v > 0:
+      q = v / 10
+      r = v - q * 10
+      store8(dbuf + n, 48 + r)
+      n = n + 1
+      v = q
+   cyc n > 0:
+      n = n - 1
+      syscall(64, 1, dbuf + n, 1)
+   return 0
+
+fun eq_s(a, alen, b, blen):
+   if alen != blen:
+      return 0
+   i = 0
+   cyc i < alen:
+      if load8(a + i) != load8(b + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun copy_b(dst, src, n):
+   i = 0
+   cyc i < n:
+      store8(dst + i, load8(src + i))
+      i = i + 1
+   return 0
+
+fun trim_s(buf, s, e):
+   cyc s < e and (load8(buf + s) == 32 or load8(buf + s) == 9):
+      s = s + 1
+   return s
+
+fun trim_e(buf, s, e):
+   cyc e > s and (load8(buf + e - 1) == 32 or load8(buf + e - 1) == 9):
+      e = e - 1
+   return e
+
+fun finish_stage(has_cmd, has_src, has_dst, stg_name, stg_nlen, dbuf, line):
+   if has_cmd == 0:
+      syscall(64, 1, "MAN_ERR: stage missing cmd: ", 28)
+      syscall(64, 1, stg_name, stg_nlen)
+      syscall(64, 1, "\n", 1)
+      return 1
+   if has_src == 0:
+      syscall(64, 1, "MAN_ERR: stage missing out_src: ", 32)
+      syscall(64, 1, stg_name, stg_nlen)
+      syscall(64, 1, "\n", 1)
+      return 1
+   if has_dst == 0:
+      syscall(64, 1, "MAN_ERR: stage missing out_dst: ", 32)
+      syscall(64, 1, stg_name, stg_nlen)
+      syscall(64, 1, "\n", 1)
+      return 1
+   syscall(64, 1, "PLAN [", 6)
+   syscall(64, 1, stg_name, stg_nlen)
+   syscall(64, 1, "] OK\n", 5)
+   return 0
+
+arena = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+if arena <= 0:
+   say("ERR:mmap")
+   return 1
+
+dbuf = arena
+stg_name = arena + 128
+
+fd = syscall(56, 0 - 100, "build.inq_manifest", 0, 0)
+if fd < 0:
+   syscall(215, arena, 131072)
+   say("ERR:open_manifest")
+   return 1
+
+m_sz = syscall(62, fd, 0, 2)
+if m_sz <= 0:
+   syscall(57, fd)
+   syscall(215, arena, 131072)
+   say("ERR:empty_manifest")
+   return 1
+
+m_ptr = syscall(222, 0, m_sz, 1, 2, fd, 0)
+syscall(57, fd)
+if m_ptr <= 0:
+   syscall(215, arena, 131072)
+   say("ERR:mmap_manifest")
+   return 1
+
+has_man = 0
+has_jrn = 0
+in_stage = 0
+stg_nlen = 0
+has_cmd = 0
+has_src = 0
+has_dst = 0
+stages = 0
+errs = 0
+line_no = 0
+pos = 0
+
+cyc pos < m_sz:
+   line_no = line_no + 1
+   ls = pos
+   cyc pos < m_sz and load8(m_ptr + pos) != 10:
+      pos = pos + 1
+   le = pos
+   if pos < m_sz and load8(m_ptr + pos) == 10:
+      pos = pos + 1
+   if le > ls and load8(m_ptr + le - 1) == 13:
+      le = le - 1
+   s = trim_s(m_ptr, ls, le)
+   e = trim_e(m_ptr, s, le)
+   if s < e and load8(m_ptr + s) != 35:
+      if load8(m_ptr + s) == 91 and load8(m_ptr + e - 1) == 93:
+         if in_stage == 1:
+            errs = errs + finish_stage(has_cmd, has_src, has_dst, stg_name, stg_nlen, dbuf, line_no)
+         sec_s = s + 1
+         sec_l = e - s - 2
+         if sec_l > 6 and eq_s(m_ptr + sec_s, 6, "stage.", 6) == 1:
+            in_stage = 1
+            stg_nlen = sec_l - 6
+            if stg_nlen > 250:
+               stg_nlen = 250
+            copy_b(stg_name, m_ptr + sec_s + 6, stg_nlen)
+            has_cmd = 0
+            has_src = 0
+            has_dst = 0
+            stages = stages + 1
+         else:
+            say("MAN_ERR: unknown section header")
+            errs = errs + 1
+            in_stage = 0
+      else:
+         eqp = 0 - 1
+         i = s
+         cyc i < e:
+            if load8(m_ptr + i) == 61:
+               eqp = i
+               i = e
+            else:
+               i = i + 1
+         if eqp <= s:
+            say("MAN_ERR: expected key = value")
+            errs = errs + 1
+         else:
+            ke = trim_e(m_ptr, s, eqp)
+            vs = trim_s(m_ptr, eqp + 1, e)
+            kl = ke - s
+            vl = e - vs
+            if in_stage == 0:
+               if eq_s(m_ptr + s, kl, "manifest", 8) == 1 and vl > 0:
+                  has_man = 1
+               else:
+                  if eq_s(m_ptr + s, kl, "journal", 7) == 1 and vl > 0:
+                     has_jrn = 1
+            else:
+               if eq_s(m_ptr + s, kl, "cmd", 3) == 1 and vl > 0:
+                  has_cmd = 1
+               else:
+                  if eq_s(m_ptr + s, kl, "out_src", 7) == 1 and vl > 0:
+                     has_src = 1
+                  else:
+                     if eq_s(m_ptr + s, kl, "out_dst", 7) == 1 and vl > 0:
+                        has_dst = 1
+
+if in_stage == 1:
+   errs = errs + finish_stage(has_cmd, has_src, has_dst, stg_name, stg_nlen, dbuf, line_no)
+
+syscall(215, m_ptr, m_sz)
+
+if has_man == 0:
+   say("MAN_ERR: missing top-level 'manifest'")
+   errs = errs + 1
+if has_jrn == 0:
+   say("MAN_ERR: missing top-level 'journal'")
+   errs = errs + 1
+if stages == 0:
+   say("MAN_ERR: zero [stage.*] entries")
+   errs = errs + 1
+
+if errs > 0:
+   syscall(215, arena, 131072)
+   say("MANIFEST FAIL")
+   return 1
+
+syscall(64, 1, "MANIFEST OK (", 13)
+out_u64(dbuf, stages)
+syscall(64, 1, " stage(s))\n", 11)
+syscall(215, arena, 131072)
+return 0
