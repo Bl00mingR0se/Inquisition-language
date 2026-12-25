@@ -1,0 +1,199 @@
+# Apache License 2.0
+# Inquisition Self-Host: Syntax & Structure Checker (port of src/checker.rs)
+# Reads 'in.inq' -> checks 3-space indent, balanced ()[]{}, block ':' headers
+# Pure .inq | ARM64 Linux syscalls | Zero libc | Includes 'elif'
+
+fun out_u64(dbuf, v):
+   if v == 0:
+      store8(dbuf, 48)
+      syscall(64, 1, dbuf, 1)
+      return 0
+   n = 0
+   cyc v > 0:
+      q = v / 10
+      r = v - q * 10
+      store8(dbuf + n, 48 + r)
+      n = n + 1
+      v = q
+   cyc n > 0:
+      n = n - 1
+      syscall(64, 1, dbuf + n, 1)
+   return 0
+
+fun eq_s(a, alen, b, blen):
+   if alen != blen:
+      return 0
+   i = 0
+   cyc i < alen:
+      if load8(a + i) != load8(b + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun is_block_kw(p, n):
+   if eq_s(p, n, "fun", 3) == 1:
+      return 1
+   if eq_s(p, n, "if", 2) == 1:
+      return 1
+   if eq_s(p, n, "elif", 4) == 1:
+      return 1
+   if eq_s(p, n, "else", 4) == 1:
+      return 1
+   if eq_s(p, n, "cyc", 3) == 1:
+      return 1
+   if eq_s(p, n, "struct", 6) == 1:
+      return 1
+   if eq_s(p, n, "iface", 5) == 1:
+      return 1
+   return 0
+
+fun is_ident_ch(c):
+   if c >= 65 and c <= 90:
+      return 1
+   if c >= 97 and c <= 122:
+      return 1
+   if c >= 48 and c <= 57:
+      return 1
+   if c == 95:
+      return 1
+   return 0
+
+fun closer_of(op):
+   if op == 40:
+      return 41
+   if op == 91:
+      return 93
+   if op == 123:
+      return 125
+   return op
+
+fun report_err(dbuf, line, msg, mlen):
+   syscall(64, 1, "CHECK_ERR L", 11)
+   out_u64(dbuf, line)
+   syscall(64, 1, ": ", 2)
+   syscall(64, 1, msg, mlen)
+   syscall(64, 1, "\n", 1)
+   return 1
+
+arena = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+if arena <= 0:
+   say("ERR:mmap")
+   return 1
+
+dstk_c = arena
+dstk_l = arena + 4096
+dbuf = arena + 8192
+
+fd = syscall(56, 0 - 100, "in.inq", 0, 0)
+if fd < 0:
+   syscall(215, arena, 131072)
+   say("ERR:open_in_inq")
+   return 1
+
+in_sz = syscall(62, fd, 0, 2)
+if in_sz <= 0:
+   syscall(57, fd)
+   syscall(215, arena, 131072)
+   say("CHECK OK (0 lines)")
+   return 0
+
+in_ptr = syscall(222, 0, in_sz, 1, 2, fd, 0)
+syscall(57, fd)
+if in_ptr <= 0:
+   syscall(215, arena, 131072)
+   say("ERR:mmap_in_inq")
+   return 1
+
+dtop = 0
+errs = 0
+line_no = 0
+pos = 0
+
+cyc pos < in_sz:
+   line_no = line_no + 1
+   ls = pos
+   cyc pos < in_sz and load8(in_ptr + pos) != 10:
+      pos = pos + 1
+   le = pos
+   if pos < in_sz and load8(in_ptr + pos) == 10:
+      pos = pos + 1
+   if le > ls and load8(in_ptr + le - 1) == 13:
+      le = le - 1
+
+   sp = 0
+   p = ls
+   tab_hit = 0
+   cyc p < le and (load8(in_ptr + p) == 32 or load8(in_ptr + p) == 9):
+      if load8(in_ptr + p) == 9:
+         tab_hit = 1
+      sp = sp + 1
+      p = p + 1
+
+   if p < le and load8(in_ptr + p) != 35:
+      if tab_hit == 1:
+         errs = errs + report_err(dbuf, line_no, "tab indentation forbidden", 25)
+      else:
+         if dtop == 0 and (sp - (sp / 3) * 3) != 0:
+            errs = errs + report_err(dbuf, line_no, "indent not multiple of 3", 24)
+
+      kw_s = p
+      kw_e = p
+      cyc kw_e < le and is_ident_ch(load8(in_ptr + kw_e)) == 1:
+         kw_e = kw_e + 1
+      if kw_e > kw_s and is_block_kw(in_ptr + kw_s, kw_e - kw_s) == 1:
+         end_c = le - 1
+         cyc end_c > p and (load8(in_ptr + end_c) == 32 or load8(in_ptr + end_c) == 9):
+            end_c = end_c - 1
+         if load8(in_ptr + end_c) != 58:
+            errs = errs + report_err(dbuf, line_no, "block header missing ':'", 24)
+
+      in_str = 0
+      qch = 0
+      i = p
+      cyc i < le:
+         c = load8(in_ptr + i)
+         if in_str == 1:
+            if c == 92 and i + 1 < le:
+               i = i + 2
+            else:
+               if c == qch:
+                  in_str = 0
+               i = i + 1
+         else:
+            if c == 35:
+               i = le
+            else:
+               if c == 34 or c == 39:
+                  in_str = 1
+                  qch = c
+               else:
+                  if c == 40 or c == 91 or c == 123:
+                     if dtop < 500:
+                        store64(dstk_c + dtop * 8, c)
+                        store64(dstk_l + dtop * 8, line_no)
+                        dtop = dtop + 1
+                  else:
+                     if c == 41 or c == 93 or c == 125:
+                        if dtop == 0:
+                           errs = errs + report_err(dbuf, line_no, "unexpected closing delimiter", 28)
+                        else:
+                           dtop = dtop - 1
+                           op = load64(dstk_c + dtop * 8)
+                           if closer_of(op) != c:
+                              errs = errs + report_err(dbuf, line_no, "mismatched closing delimiter", 28)
+               i = i + 1
+
+cyc dtop > 0:
+   dtop = dtop - 1
+   ol = load64(dstk_l + dtop * 8)
+   errs = errs + report_err(dbuf, ol, "unclosed opening delimiter", 26)
+
+syscall(215, in_ptr, in_sz)
+syscall(215, arena, 131072)
+
+if errs > 0:
+   say("CHECK FAIL")
+   return 1
+
+say("CHECK OK")
+return 0
