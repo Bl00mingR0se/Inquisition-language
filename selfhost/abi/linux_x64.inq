@@ -1,0 +1,72 @@
+# Apache License 2.0
+# Inquisition Self-Host OS-ABI Shim: Linux x86-64 (amd64)
+# Uniform sys_* interface backed by raw Linux x86-64 syscalls
+
+fun sys_write(fd, buf, n):
+   return syscall(1, fd, buf, n)
+
+fun sys_read(fd, buf, n):
+   return syscall(0, fd, buf, n)
+
+fun sys_open(path, flags, mode):
+   return syscall(257, 0 - 100, path, flags, mode)
+
+fun sys_close(fd):
+   return syscall(3, fd)
+
+fun sys_lseek(fd, off, whence):
+   return syscall(8, fd, off, whence)
+
+fun sys_fsync(fd):
+   return syscall(74, fd)
+
+fun sys_rename(old_p, new_p):
+   return syscall(264, 0 - 100, old_p, 0 - 100, new_p)
+
+fun sys_unlink(path):
+   return syscall(263, 0 - 100, path, 0)
+
+fun sys_chmod(path, mode):
+   return syscall(268, 0 - 100, path, mode, 0)
+
+fun sys_mmap_anon(sz):
+   return syscall(9, 0, sz, 3, 34, 0 - 1, 0)
+
+fun sys_mmap_ro(fd, sz):
+   return syscall(9, 0, sz, 1, 2, fd, 0)
+
+fun sys_munmap(ptr, sz):
+   return syscall(11, ptr, sz)
+
+fun sys_exit(code):
+   return syscall(60, code)
+
+fun sys_clock_sec(ts):
+   syscall(228, 1, ts)
+   return load64(ts + 0)
+
+fun sys_exec_wait(arena, path):
+   argv = arena + 0
+   envp = arena + 32
+   wstat = arena + 64
+   store64(argv + 0, path)
+   store64(argv + 8, 0)
+   store64(envp + 0, 0)
+   store64(wstat + 0, 0)
+   pid = syscall(57)
+   if pid < 0:
+      return 10
+   if pid == 0:
+      syscall(59, path, argv, envp)
+      syscall(60, 127)
+   wr = syscall(61, pid, wstat, 0, 0)
+   if wr < 0:
+      return 11
+   st = load64(wstat + 0)
+   sig = st % 128
+   if sig != 0:
+      return 128 + sig
+   return (st / 256) % 256
+
+say("ABI linux_x64 OK")
+return 0
