@@ -758,16 +758,20 @@ fun emit_expr(ar, start, end_pos):
       k = tok_k(ar, i)
       o = tok_o(ar, i)
       ln = tok_l(ar, i)
+      handled_top = 0
       if k == 5 and ln == 1 and load8(ar + o) == 58:
          i = end_pos
-      elif k == 4 and match_kw(ar + o, ln, "not") == 1:
-         ot = load64(st + 40)
-         store64(ostk + ot * 16, 1)
-         store64(ostk + ot * 16 + 8, 19)
-         store64(st + 40, ot + 1)
-         expect_val = 1
-         i = i + 1
-      else:
+         handled_top = 1
+      if handled_top == 0:
+         if k == 4 and match_kw(ar + o, ln, "not") == 1:
+            ot = load64(st + 40)
+            store64(ostk + ot * 16, 1)
+            store64(ostk + ot * 16 + 8, 19)
+            store64(st + 40, ot + 1)
+            expect_val = 1
+            i = i + 1
+            handled_top = 1
+      if handled_top == 0:
          if k == 2:
             val = parse_u64(ar, o, ln)
             emit_movabs_rax(ar, val)
