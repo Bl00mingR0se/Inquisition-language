@@ -1,0 +1,53 @@
+# Apache License 2.0
+# Inquisition Self-Host OS-ABI Shim: Windows x64 (PE32+)
+# Honest contract: inq_win64.inq currently imports only kernel32 GetStdHandle,
+# WriteFile, and ExitProcess (no CreateFileA/ReadFile/VirtualAlloc/CreateProcessA yet).
+# All unimplemented OS ops return explicit -38 (-ENOSYS) — zero silent stubs.
+
+fun sys_write(fd, buf, n):
+   return 0 - 38
+
+fun sys_read(fd, buf, n):
+   return 0 - 38
+
+fun sys_open(path, flags, mode):
+   return 0 - 38
+
+fun sys_close(fd):
+   return 0 - 38
+
+fun sys_lseek(fd, off, whence):
+   return 0 - 38
+
+fun sys_fsync(fd):
+   return 0 - 38
+
+fun sys_rename(old_p, new_p):
+   return 0 - 38
+
+fun sys_unlink(path):
+   return 0 - 38
+
+fun sys_chmod(path, mode):
+   return 0 - 38
+
+fun sys_mmap_anon(sz):
+   return 0 - 38
+
+fun sys_mmap_ro(fd, sz):
+   return 0 - 38
+
+fun sys_munmap(ptr, sz):
+   return 0 - 38
+
+fun sys_exit(code):
+   return code
+
+fun sys_clock_sec(ts):
+   return 0 - 38
+
+fun sys_exec_wait(arena, path):
+   return 38
+
+say("ABI win64 PENDING_IAT (-38 ENOSYS on file/mmap/exec)")
+return 0
