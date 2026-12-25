@@ -1,0 +1,96 @@
+# Apache License 2.0
+# Inquisition Self-Host: Telemetry (port of src/telemetry.rs)
+# Reads Linux/Android /proc/self/status -> VmRSS and VmHWM in KB
+# Pure .inq | ARM64 Linux syscalls | Zero libc
+
+fun out_u64(dbuf, v):
+   if v == 0:
+      store8(dbuf, 48)
+      syscall(64, 1, dbuf, 1)
+      return 0
+   n = 0
+   cyc v > 0:
+      q = v / 10
+      r = v - q * 10
+      store8(dbuf + n, 48 + r)
+      n = n + 1
+      v = q
+   cyc n > 0:
+      n = n - 1
+      syscall(64, 1, dbuf + n, 1)
+   return 0
+
+fun eq_prefix(buf, pos, end, lit, llen):
+   if pos + llen > end:
+      return 0
+   i = 0
+   cyc i < llen:
+      if load8(buf + pos + i) != load8(lit + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun parse_kb(buf, pos, end):
+   cyc pos < end and (load8(buf + pos) == 32 or load8(buf + pos) == 9):
+      pos = pos + 1
+   v = 0
+   got = 0
+   cyc pos < end:
+      c = load8(buf + pos)
+      if c < 48 or c > 57:
+         pos = end
+      else:
+         v = v * 10 + (c - 48)
+         got = 1
+         pos = pos + 1
+   if got == 0:
+      return 0 - 1
+   return v
+
+arena = syscall(222, 0, 16384, 3, 34, 0 - 1, 0)
+if arena <= 0:
+   say("RAM  [self]: unavailable")
+   return 1
+
+fd = syscall(56, 0 - 100, "/proc/self/status", 0, 0)
+if fd < 0:
+   syscall(215, arena, 16384)
+   say("RAM  [self]: unavailable")
+   return 0
+
+nread = syscall(63, fd, arena, 12000)
+syscall(57, fd)
+if nread <= 0:
+   syscall(215, arena, 16384)
+   say("RAM  [self]: unavailable")
+   return 0
+
+dbuf = arena + 12288
+rss = 0 - 1
+hwm = 0 - 1
+pos = 0
+cyc pos < nread:
+   ls = pos
+   cyc pos < nread and load8(arena + pos) != 10:
+      pos = pos + 1
+   le = pos
+   if pos < nread and load8(arena + pos) == 10:
+      pos = pos + 1
+   if eq_prefix(arena, ls, le, "VmRSS:", 6) == 1:
+      rss = parse_kb(arena, ls + 6, le)
+   else:
+      if eq_prefix(arena, ls, le, "VmHWM:", 6) == 1:
+         hwm = parse_kb(arena, ls + 6, le)
+
+if rss < 0 or hwm < 0:
+   syscall(215, arena, 16384)
+   say("RAM  [self]: unavailable")
+   return 0
+
+syscall(64, 1, "RAM  [self]: rss=", 17)
+out_u64(dbuf, rss)
+syscall(64, 1, " KB, peak=", 10)
+out_u64(dbuf, hwm)
+syscall(64, 1, " KB\n", 4)
+syscall(215, arena, 16384)
+return 0
