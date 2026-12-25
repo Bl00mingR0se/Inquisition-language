@@ -7,6 +7,34 @@
     ],
     "description": "Define an Inquisition function (3-space indent)"
   },
+  "If block": {
+    "prefix": "if",
+    "body": [
+      "if ${1:cond}:",
+      "   ${2:return 0}"
+    ],
+    "description": "Inquisition if block (3-space indent)"
+  },
+  "Elif block": {
+    "prefix": "elif",
+    "body": [
+      "elif ${1:cond}:",
+      "   ${2:return 0}"
+    ],
+    "description": "Inquisition elif branch (3-space indent)"
+  },
+  "If / Elif / Else": {
+    "prefix": "ifelse",
+    "body": [
+      "if ${1:cond}:",
+      "   ${2:x = 1}",
+      "elif ${3:cond2}:",
+      "   ${4:x = 2}",
+      "else:",
+      "   ${5:x = 0}"
+    ],
+    "description": "Inquisition if / elif / else chain"
+  },
   "Loop (cyc)": {
     "prefix": "cyc",
     "body": [
@@ -16,6 +44,14 @@
       "   ${1:i} = ${1:i} + 1"
     ],
     "description": "Inquisition cyc loop"
+  },
+  "Struct definition": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name}:",
+      "   ${2:field}"
+    ],
+    "description": "Define an Inquisition struct (3-space indent)"
   },
   "Defer statement": {
     "prefix": "defer",
@@ -30,5 +66,19 @@
       "say(\"${1:hello}\")"
     ],
     "description": "Print string literal to stdout"
+  },
+  "Syscall": {
+    "prefix": "syscall",
+    "body": [
+      "syscall(${1:num}, ${2:arg1}, ${3:arg2}, ${4:arg3})"
+    ],
+    "description": "Invoke Linux/ARM64 syscall directly"
+  },
+  "Anon mmap arena": {
+    "prefix": "mmap",
+    "body": [
+      "arena = syscall(222, 0, ${1:131072}, 3, 34, 0 - 1, 0)"
+    ],
+    "description": "Allocate anonymous RW mmap arena (ARM64 Linux)"
   }
 }
