@@ -11,7 +11,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/license-Apache--2.0-d97706?style=flat-square" alt="License: Apache-2.0" />
-  <img src="https://img.shields.io/badge/release-v1.3.4-f59e0b?style=flat-square" alt="Release v1.0.2" />
+  <img src="https://img.shields.io/badge/release-v1.3.6-f59e0b?style=flat-square" alt="Release v1.0.2" />
   <img src="https://img.shields.io/badge/targets-arm64%20%7C%20x86__64-0ea5e9?style=flat-square" alt="Targets: arm64 | x86_64" />
   <img src="https://img.shields.io/badge/CI-5%2F5%20workflows%20green-22c55e?style=flat-square" alt="CI 5/5 green" />
 </p>
@@ -28,7 +28,7 @@
 
 ---
 
-## Verified Release Footprints (`v1.3.4`)
+## Verified Release Footprints (`v1.3.6`)
 
 | Binary | Size |
 | :--- | :--- |
