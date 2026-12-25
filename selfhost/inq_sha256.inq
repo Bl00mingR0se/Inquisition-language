@@ -1,0 +1,231 @@
+# Apache License 2.0
+# Inquisition Self-Host: SHA-256 (port of src/sha256.rs)
+# Exact FIPS 180-4 streaming file hasher (reads 'in.bin' -> prints 64-hex digest)
+# Pure .inq | Zero libc | Zero external tools | 32-bit masked ops on 64-bit regs
+
+fun rotr32(x, n):
+   m = x & 4294967295
+   return ((m >> n) | (m << (32 - n))) & 4294967295
+
+fun add32(a, b):
+   return (a + b) & 4294967295
+
+fun store32_tab(p, idx, v):
+   store64(p + idx * 8, v & 4294967295)
+   return 0
+
+fun load32_tab(p, idx):
+   return load64(p + idx * 8) & 4294967295
+
+fun sha_init_k(kt):
+   store32_tab(kt, 0, 1116352408)
+   store32_tab(kt, 1, 1899447441)
+   store32_tab(kt, 2, 3049323471)
+   store32_tab(kt, 3, 3921009573)
+   store32_tab(kt, 4, 961987163)
+   store32_tab(kt, 5, 1508970993)
+   store32_tab(kt, 6, 2453635748)
+   store32_tab(kt, 7, 2870763221)
+   store32_tab(kt, 8, 3624381080)
+   store32_tab(kt, 9, 310598401)
+   store32_tab(kt, 10, 607225278)
+   store32_tab(kt, 11, 1426881987)
+   store32_tab(kt, 12, 1925078388)
+   store32_tab(kt, 13, 2162078206)
+   store32_tab(kt, 14, 2614888103)
+   store32_tab(kt, 15, 3248222580)
+   store32_tab(kt, 16, 3835390401)
+   store32_tab(kt, 17, 4022224774)
+   store32_tab(kt, 18, 264347078)
+   store32_tab(kt, 19, 604807628)
+   store32_tab(kt, 20, 770255983)
+   store32_tab(kt, 21, 1249150122)
+   store32_tab(kt, 22, 1555081692)
+   store32_tab(kt, 23, 1996064986)
+   store32_tab(kt, 24, 2554220882)
+   store32_tab(kt, 25, 2821834349)
+   store32_tab(kt, 26, 2952996808)
+   store32_tab(kt, 27, 3210313671)
+   store32_tab(kt, 28, 3336571891)
+   store32_tab(kt, 29, 3584528711)
+   store32_tab(kt, 30, 113926993)
+   store32_tab(kt, 31, 338241895)
+   store32_tab(kt, 32, 666307205)
+   store32_tab(kt, 33, 773529912)
+   store32_tab(kt, 34, 1294757372)
+   store32_tab(kt, 35, 1396182291)
+   store32_tab(kt, 36, 1695183700)
+   store32_tab(kt, 37, 1986661051)
+   store32_tab(kt, 38, 2177026350)
+   store32_tab(kt, 39, 2456956037)
+   store32_tab(kt, 40, 2730485921)
+   store32_tab(kt, 41, 2820302411)
+   store32_tab(kt, 42, 3259730800)
+   store32_tab(kt, 43, 3345764771)
+   store32_tab(kt, 44, 3516065817)
+   store32_tab(kt, 45, 3600352804)
+   store32_tab(kt, 46, 4094571909)
+   store32_tab(kt, 47, 275423344)
+   store32_tab(kt, 48, 430227734)
+   store32_tab(kt, 49, 506948616)
+   store32_tab(kt, 50, 659060556)
+   store32_tab(kt, 51, 883997877)
+   store32_tab(kt, 52, 958139571)
+   store32_tab(kt, 53, 1322822218)
+   store32_tab(kt, 54, 1537002063)
+   store32_tab(kt, 55, 1747873779)
+   store32_tab(kt, 56, 1955562222)
+   store32_tab(kt, 57, 2024104815)
+   store32_tab(kt, 58, 2227730452)
+   store32_tab(kt, 59, 2361852424)
+   store32_tab(kt, 60, 2428436474)
+   store32_tab(kt, 61, 2756734187)
+   store32_tab(kt, 62, 3204031479)
+   store32_tab(kt, 63, 3329325298)
+   return 0
+
+fun sha_init_h(ht):
+   store32_tab(ht, 0, 1779033703)
+   store32_tab(ht, 1, 3144134277)
+   store32_tab(ht, 2, 1013904242)
+   store32_tab(ht, 3, 2773480762)
+   store32_tab(ht, 4, 1359893119)
+   store32_tab(ht, 5, 2600822924)
+   store32_tab(ht, 6, 528734635)
+   store32_tab(ht, 7, 1541459225)
+   return 0
+
+fun sha_compress(ht, kt, wt, blk):
+   i = 0
+   cyc i < 16:
+      b0 = load8(blk + i * 4)
+      b1 = load8(blk + i * 4 + 1)
+      b2 = load8(blk + i * 4 + 2)
+      b3 = load8(blk + i * 4 + 3)
+      store32_tab(wt, i, (b0 << 24) | (b1 << 16) | (b2 << 8) | b3)
+      i = i + 1
+   i = 16
+   cyc i < 64:
+      w15 = load32_tab(wt, i - 15)
+      w2 = load32_tab(wt, i - 2)
+      s0 = rotr32(w15, 7) ^ rotr32(w15, 18) ^ (w15 >> 3)
+      s1 = rotr32(w2, 17) ^ rotr32(w2, 19) ^ (w2 >> 10)
+      wv = add32(add32(load32_tab(wt, i - 16), s0), add32(load32_tab(wt, i - 7), s1))
+      store32_tab(wt, i, wv)
+      i = i + 1
+   a = load32_tab(ht, 0)
+   b = load32_tab(ht, 1)
+   c = load32_tab(ht, 2)
+   d = load32_tab(ht, 3)
+   e = load32_tab(ht, 4)
+   f = load32_tab(ht, 5)
+   g = load32_tab(ht, 6)
+   h = load32_tab(ht, 7)
+   i = 0
+   cyc i < 64:
+      s1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)
+      ne = (e ^ 4294967295) & 4294967295
+      ch = (e & f) ^ (ne & g)
+      t1 = add32(add32(add32(h, s1), add32(ch, load32_tab(kt, i))), load32_tab(wt, i))
+      s0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)
+      maj = (a & b) ^ (a & c) ^ (b & c)
+      t2 = add32(s0, maj)
+      h = g
+      g = f
+      f = e
+      e = add32(d, t1)
+      d = c
+      c = b
+      b = a
+      a = add32(t1, t2)
+      i = i + 1
+   store32_tab(ht, 0, add32(load32_tab(ht, 0), a))
+   store32_tab(ht, 1, add32(load32_tab(ht, 1), b))
+   store32_tab(ht, 2, add32(load32_tab(ht, 2), c))
+   store32_tab(ht, 3, add32(load32_tab(ht, 3), d))
+   store32_tab(ht, 4, add32(load32_tab(ht, 4), e))
+   store32_tab(ht, 5, add32(load32_tab(ht, 5), f))
+   store32_tab(ht, 6, add32(load32_tab(ht, 6), g))
+   store32_tab(ht, 7, add32(load32_tab(ht, 7), h))
+   return 0
+
+fun sha_update_b(ht, kt, wt, blk, blen_p, total_p, b):
+   bl = load64(blen_p)
+   store8(blk + bl, b & 255)
+   bl = bl + 1
+   store64(blen_p, bl)
+   store64(total_p, load64(total_p) + 1)
+   if bl == 64:
+      sha_compress(ht, kt, wt, blk)
+      store64(blen_p, 0)
+   return 0
+
+fun hex_nibble(n):
+   if n < 10:
+      return 48 + n
+   return 87 + n
+
+fun sha_write_hex(ht, outb):
+   i = 0
+   cyc i < 8:
+      w = load32_tab(ht, i)
+      s = 28
+      cyc s >= 0:
+         nib = (w >> s) & 15
+         store8(outb + i * 8 + ((28 - s) >> 2), hex_nibble(nib))
+         s = s - 4
+      i = i + 1
+   store8(outb + 64, 10)
+   return 0
+
+arena = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+if arena <= 0:
+   say("ERR:mmap")
+   return 1
+
+io_buf = arena
+ht = arena + 65536
+kt = arena + 65664
+wt = arena + 66176
+blk = arena + 66688
+blen_p = arena + 66816
+total_p = arena + 66824
+hex_out = arena + 66880
+
+sha_init_h(ht)
+sha_init_k(kt)
+store64(blen_p, 0)
+store64(total_p, 0)
+
+fd = syscall(56, 0 - 100, "in.bin", 0, 0)
+if fd < 0:
+   syscall(215, arena, 131072)
+   say("ERR:open_in_bin")
+   return 1
+
+done = 0
+cyc done == 0:
+   nr = syscall(63, fd, io_buf, 65536)
+   if nr <= 0:
+      done = 1
+   else:
+      i = 0
+      cyc i < nr:
+         sha_update_b(ht, kt, wt, blk, blen_p, total_p, load8(io_buf + i))
+         i = i + 1
+syscall(57, fd)
+
+bits = load64(total_p) * 8
+sha_update_b(ht, kt, wt, blk, blen_p, total_p, 128)
+cyc load64(blen_p) != 56:
+   sha_update_b(ht, kt, wt, blk, blen_p, total_p, 0)
+
+sh = 56
+cyc sh >= 0:
+   sha_update_b(ht, kt, wt, blk, blen_p, total_p, (bits >> sh) & 255)
+   sh = sh - 8
+
+sha_write_hex(ht, hex_out)
+syscall(64, 1, hex_out, 65)
+syscall(215, arena, 131072)
+return 0
