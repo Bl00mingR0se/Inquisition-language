@@ -4,6 +4,10 @@
 #   inq_driver                          (check -> lex -> parse -> emit in.inq -> out.elf)
 #   inq_driver <src> <out>              (Linux ARM64 ELF64)
 #   inq_driver <src> <out> --target <t> (t = linux-arm64|linux-x64|mac-arm64|win64)
+#   inq_driver --emit-arm64 <src> <out> (Linux ARM64 ELF64, v1.0.2-compat CLI)
+#   inq_driver --emit-elf <src> <out>   (Linux x86-64 ELF64, v1.0.2-compat CLI)
+#   inq_driver --emit-mac <src> <out>   (macOS ARM64 Mach-O)
+#   inq_driver --emit-win64 <src> <out> (Windows x64 PE32+)
 #   inq_driver --run <src>              (compile to inq_run.tmp, execute, clean up)
 #   inq_driver --check <src>            (syntax/indent/delimiter/block checker)
 #   inq_driver --sha256 <file>          (FIPS 180-4 SHA-256 digest)
@@ -167,6 +171,7 @@ fun main_driver():
          return rc
 
    run_mode = 0
+   flag_cli = 0
    arg_in = a1
    arg_out = a2
    target = 0
@@ -174,9 +179,30 @@ fun main_driver():
    if a1 != 0:
       if streq_c(a1, "--run") == 1:
          run_mode = 1
+         flag_cli = 1
          arg_in = a2
          arg_out = 0
-   if run_mode == 0:
+      if streq_c(a1, "--emit-arm64") == 1:
+         flag_cli = 1
+         arg_in = a2
+         arg_out = a3
+         target = 0
+      if streq_c(a1, "--emit-elf") == 1:
+         flag_cli = 1
+         arg_in = a2
+         arg_out = a3
+         target = 3
+      if streq_c(a1, "--emit-mac") == 1:
+         flag_cli = 1
+         arg_in = a2
+         arg_out = a3
+         target = 2
+      if streq_c(a1, "--emit-win64") == 1:
+         flag_cli = 1
+         arg_in = a2
+         arg_out = a3
+         target = 1
+   if flag_cli == 0:
       if a3 != 0:
          if a4 != 0:
             if streq_c(a3, "--target") == 1:
