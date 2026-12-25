@@ -13,6 +13,9 @@
       "include": "#numbers"
     },
     {
+      "include": "#funcdef"
+    },
+    {
       "include": "#keywords"
     },
     {
@@ -20,9 +23,6 @@
     },
     {
       "include": "#builtins"
-    },
-    {
-      "include": "#funcdef"
     },
     {
       "include": "#operators"
@@ -42,12 +42,22 @@
         {
           "name": "string.quoted.double.inquisition",
           "begin": "\"",
-          "end": "\""
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.inquisition",
+              "match": "\\\\."
+            }
+          ]
         }
       ]
     },
     "numbers": {
       "patterns": [
+        {
+          "name": "constant.numeric.hex.inquisition",
+          "match": "\\b0[xX][0-9a-fA-F]+\\b"
+        },
         {
           "name": "constant.numeric.integer.inquisition",
           "match": "\\b[0-9]+\\b"
@@ -58,7 +68,7 @@
       "patterns": [
         {
           "name": "keyword.control.inquisition",
-          "match": "\\b(fun|return|if|else|cyc|defer|break|continue|struct|iface|mod|and|or|not)\\b"
+          "match": "\\b(fun|return|if|elif|else|cyc|defer|stop|skip|break|continue|struct|iface|mod|and|or|not)\\b"
         }
       ]
     },
@@ -97,7 +107,7 @@
       "patterns": [
         {
           "name": "keyword.operator.inquisition",
-          "match": "(==|!=|<=|>=|[=+\\-*/%<>])"
+          "match": "(==|!=|<=|>=|<<|>>|[=+\\-*/%<>&|^])"
         }
       ]
     }
