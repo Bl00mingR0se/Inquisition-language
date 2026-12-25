@@ -266,9 +266,46 @@ fun add_ro_str(ar, src_off, slen, add_nl):
    start = rpos
    m = 0
    cyc m < slen and rpos < 32700:
-      store8(ro + rpos, load8(ar + src_off + m))
-      rpos = rpos + 1
-      m = m + 1
+      ch = load8(ar + src_off + m)
+      if ch == 92 and m + 1 < slen:
+         nx = load8(ar + src_off + m + 1)
+         if nx == 110:
+            store8(ro + rpos, 10)
+            rpos = rpos + 1
+            m = m + 2
+         else:
+            if nx == 116:
+               store8(ro + rpos, 9)
+               rpos = rpos + 1
+               m = m + 2
+            else:
+               if nx == 114:
+                  store8(ro + rpos, 13)
+                  rpos = rpos + 1
+                  m = m + 2
+               else:
+                  if nx == 92:
+                     store8(ro + rpos, 92)
+                     rpos = rpos + 1
+                     m = m + 2
+                  else:
+                     if nx == 34:
+                        store8(ro + rpos, 34)
+                        rpos = rpos + 1
+                        m = m + 2
+                     else:
+                        if nx == 48:
+                           store8(ro + rpos, 0)
+                           rpos = rpos + 1
+                           m = m + 2
+                        else:
+                           store8(ro + rpos, ch)
+                           rpos = rpos + 1
+                           m = m + 1
+      else:
+         store8(ro + rpos, ch)
+         rpos = rpos + 1
+         m = m + 1
    if add_nl == 1:
       store8(ro + rpos, 10)
       rpos = rpos + 1
@@ -329,12 +366,20 @@ fun op_prec(oid):
       return 1
    if oid == 12:
       return 2
-   if oid >= 6 and oid <= 11:
+   if oid == 15:
       return 3
-   if oid == 1 or oid == 2:
+   if oid == 16:
       return 4
-   if oid >= 3 and oid <= 5:
+   if oid == 14:
       return 5
+   if oid >= 6 and oid <= 11:
+      return 6
+   if oid == 17 or oid == 18:
+      return 7
+   if oid == 1 or oid == 2:
+      return 8
+   if oid >= 3 and oid <= 5:
+      return 9
    return 0
 
 fun op_id_from_tok(ar, ti):
@@ -365,6 +410,12 @@ fun op_id_from_tok(ar, ti):
          return 8
       if c == 62:
          return 10
+      if c == 38:
+         return 14
+      if c == 124:
+         return 15
+      if c == 94:
+         return 16
       return 0
    if ln == 2:
       c2 = load8(ar + o + 1)
@@ -376,6 +427,10 @@ fun op_id_from_tok(ar, ti):
          return 9
       if c == 62 and c2 == 61:
          return 11
+      if c == 60 and c2 == 60:
+         return 17
+      if c == 62 and c2 == 62:
+         return 18
    return 0
 
 fun emit_setcc_rax(ar, cc):
@@ -478,6 +533,36 @@ fun emit_binop(ar, oid):
       emit1(ar, 72)
       emit1(ar, 9)
       emit1(ar, 200)
+      return 0
+   if oid == 14:
+      # and rax, rcx
+      emit1(ar, 72)
+      emit1(ar, 33)
+      emit1(ar, 200)
+      return 0
+   if oid == 15:
+      # or rax, rcx
+      emit1(ar, 72)
+      emit1(ar, 9)
+      emit1(ar, 200)
+      return 0
+   if oid == 16:
+      # xor rax, rcx
+      emit1(ar, 72)
+      emit1(ar, 49)
+      emit1(ar, 200)
+      return 0
+   if oid == 17:
+      # shl rax, cl
+      emit1(ar, 72)
+      emit1(ar, 211)
+      emit1(ar, 224)
+      return 0
+   if oid == 18:
+      # shr rax, cl
+      emit1(ar, 72)
+      emit1(ar, 211)
+      emit1(ar, 232)
       return 0
    return 0
 
@@ -594,6 +679,7 @@ fun emit_say_stmt(ar, ta, tb):
       so = tok_o(ar, ta + 2)
       sl = tok_l(ar, ta + 2)
       ro_off = add_ro_str(ar, so, sl, 1)
+      dec_len = load64(ar + 524416 + 8) - ro_off - 1
       # mov eax, 1; mov edi, 1; movabs rsi, vaddr; mov edx, len; syscall
       emit1(ar, 184)
       emit_u32(ar, 1)
@@ -604,7 +690,7 @@ fun emit_say_stmt(ar, ta, tb):
       ip = emit_u64(ar, 0)
       record_ro_patch(ar, ip, ro_off)
       emit1(ar, 186)
-      emit_u32(ar, sl + 1)
+      emit_u32(ar, dec_len)
       emit1(ar, 15)
       emit1(ar, 5)
    return 0
