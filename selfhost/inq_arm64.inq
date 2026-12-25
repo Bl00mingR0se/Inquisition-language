@@ -299,20 +299,22 @@ fun op_prec(oid):
       return 1
    if oid == 12:
       return 2
-   if oid == 15:
+   if oid == 19:
       return 3
-   if oid == 16:
+   if oid == 15:
       return 4
-   if oid == 14:
+   if oid == 16:
       return 5
-   if oid >= 6 and oid <= 11:
+   if oid == 14:
       return 6
-   if oid == 17 or oid == 18:
+   if oid >= 6 and oid <= 11:
       return 7
-   if oid == 1 or oid == 2:
+   if oid == 17 or oid == 18:
       return 8
-   if oid >= 3 and oid <= 5:
+   if oid == 1 or oid == 2:
       return 9
+   if oid >= 3 and oid <= 5:
+      return 10
    return 0
 
 fun op_id_from_tok(ar, ti):
@@ -367,6 +369,11 @@ fun op_id_from_tok(ar, ti):
    return 0
 
 fun emit_binop(ar, oid):
+   if oid == 19:
+      # Unary not: cmp x0, #0; cset x0, eq (no stack pop)
+      emit32(ar, 4043309087)
+      emit32(ar, 2594117600)
+      return 0
    # Right operand is in x0, left operand was pushed to stack
    emit32(ar, 4165011425)
    if oid == 1:
@@ -563,6 +570,13 @@ fun emit_expr(ar, start, end_pos):
       # Stop before trailing ':' on if/cyc headers
       if k == 5 and ln == 1 and load8(ar + o) == 58:
          i = end_pos
+      elif k == 4 and match_kw(ar + o, ln, "not") == 1:
+         ot = load64(st + 40)
+         store64(ostk + ot * 16, 1)
+         store64(ostk + ot * 16 + 8, 19)
+         store64(st + 40, ot + 1)
+         expect_val = 1
+         i = i + 1
       else:
          if k == 2:
             val = parse_u64(ar, o, ln)
