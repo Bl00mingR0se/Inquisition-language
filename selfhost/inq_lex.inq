@@ -54,6 +54,8 @@ fun is_keyword(ptr, n):
       return 1
    if match_kw(ptr, n, "else") == 1:
       return 1
+   if match_kw(ptr, n, "elif") == 1:
+      return 1
    if match_kw(ptr, n, "cyc") == 1:
       return 1
    if match_kw(ptr, n, "stop") == 1:
