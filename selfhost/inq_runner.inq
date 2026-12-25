@@ -1,0 +1,142 @@
+# Apache License 2.0
+# Inquisition Self-Host: Stage Runner (port of src/runner.rs)
+# Reads 'stages.list' (one executable path per line; first optional line 'budget=<secs>')
+# Executes each stage sequentially via clone/execve/wait4 with wall-clock budget yield
+# Pure .inq | ARM64 Linux syscalls | Zero libc
+
+fun print_u64(nbuf, v):
+   if v == 0:
+      syscall(64, 1, "0", 1)
+      return 0
+   pos = 24
+   x = v
+   cyc x > 0 and pos > 0:
+      pos = pos - 1
+      d = x % 10
+      store8(nbuf + pos, 48 + d)
+      x = x / 10
+   syscall(64, 1, nbuf + pos, 24 - pos)
+   return 0
+
+fun eq_prefix(buf, s, e, lit, llen):
+   if s + llen > e:
+      return 0
+   i = 0
+   cyc i < llen:
+      if load8(buf + s + i) != load8(lit + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun parse_u64(buf, s, e):
+   v = 0
+   i = s
+   cyc i < e:
+      c = load8(buf + i)
+      if c < 48 or c > 57:
+         return v
+      v = v * 10 + (c - 48)
+      i = i + 1
+   return v
+
+fun clock_sec(ts):
+   syscall(113, 1, ts)
+   return load64(ts + 0)
+
+fun run_stage(arena, path):
+   argv = arena + 0
+   envp = arena + 32
+   wstat = arena + 64
+   store64(argv + 0, path)
+   store64(argv + 8, 0)
+   store64(envp + 0, 0)
+   store64(wstat + 0, 0)
+   pid = syscall(220, 17, 0, 0, 0, 0)
+   if pid < 0:
+      return 10
+   if pid == 0:
+      syscall(221, path, argv, envp)
+      syscall(93, 127)
+   wr = syscall(260, pid, wstat, 0, 0)
+   if wr < 0:
+      return 11
+   st = load64(wstat + 0)
+   sig = st % 128
+   if sig != 0:
+      return 128 + sig
+   return (st / 256) % 256
+
+arena = syscall(222, 0, 65536, 3, 34, 0 - 1, 0)
+if arena <= 0:
+   say("ERR:mmap")
+   return 1
+
+ts = arena + 128
+nbuf = arena + 256
+list_buf = arena + 4096
+path_buf = arena + 36864
+
+fd = syscall(56, 0 - 100, "stages.list", 0, 0)
+if fd < 0:
+   syscall(215, arena, 65536)
+   say("ERR:open_stages_list")
+   return 1
+
+nread = syscall(63, fd, list_buf, 32000)
+syscall(57, fd)
+if nread <= 0:
+   syscall(215, arena, 65536)
+   say("ERR:empty_stages_list")
+   return 1
+
+t_start = clock_sec(ts)
+budget = 0
+ran = 0
+pos = 0
+
+cyc pos < nread:
+   ls = pos
+   cyc pos < nread and load8(list_buf + pos) != 10:
+      pos = pos + 1
+   le = pos
+   if pos < nread and load8(list_buf + pos) == 10:
+      pos = pos + 1
+   if le > ls and load8(list_buf + le - 1) == 13:
+      le = le - 1
+   if le > ls and load8(list_buf + ls) != 35:
+      if eq_prefix(list_buf, ls, le, "budget=", 7) == 1:
+         budget = parse_u64(list_buf, ls + 7, le)
+      else:
+         plen = le - ls
+         if plen < 1000:
+            if budget > 0 and (clock_sec(ts) - t_start) >= budget:
+               syscall(64, 1, "YIELD after ", 12)
+               print_u64(nbuf, ran)
+               say(" stage(s)")
+               syscall(215, arena, 65536)
+               return 0
+            i = 0
+            cyc i < plen:
+               store8(path_buf + i, load8(list_buf + ls + i))
+               i = i + 1
+            store8(path_buf + plen, 0)
+            syscall(64, 1, "RUN  ", 5)
+            syscall(64, 1, path_buf, plen)
+            say("")
+            rc = run_stage(arena, path_buf)
+            if rc != 0:
+               syscall(64, 1, "RUNNER_FAIL rc=", 15)
+               print_u64(nbuf, rc)
+               say("")
+               syscall(215, arena, 65536)
+               return rc
+            ran = ran + 1
+            syscall(64, 1, "DONE ", 5)
+            syscall(64, 1, path_buf, plen)
+            say("")
+
+syscall(64, 1, "COMPLETE (", 10)
+print_u64(nbuf, ran)
+say(" stage(s))")
+syscall(215, arena, 65536)
+return 0
