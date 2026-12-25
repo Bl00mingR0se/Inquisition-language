@@ -346,7 +346,7 @@ fun emit_exit_rax(ar):
    emit1(ar, 131)
    emit1(ar, 236)
    emit1(ar, 32)
-   emit_call_iat(ar, 69744)
+   emit_call_iat(ar, 69792)
    return 0
 
 fun op_prec(oid):
@@ -660,7 +660,7 @@ fun emit_say_stmt(ar, ta, tb):
       emit1(ar, 32)
       emit_u32(ar, 0)
       # call [rip + WriteFile IAT 0x11068]
-      emit_call_iat(ar, 69736)
+      emit_call_iat(ar, 69784)
       # mov rsp, rbp; pop rbp
       emit1(ar, 72)
       emit1(ar, 137)
@@ -837,7 +837,7 @@ fun patch_ro_table(ar):
    cyc i < rcnt:
       dp = load64(rp + i * 16)
       roff = load64(rp + i * 16 + 8)
-      target_rva = 69888 + roff
+      target_rva = 70144 + roff
       next_rva = 4096 + (dp - 512) + 4
       put_u32(pe, dp, target_rva - next_rva)
       i = i + 1
@@ -849,7 +849,7 @@ fun write_pe_headers(pe):
       store8(pe + i, 0)
       i = i + 1
    i = 66048
-   cyc i < 66304:
+   cyc i < 66560:
       store8(pe + i, 0)
       i = i + 1
    # DOS header: MZ + e_lfanew = 0x80 (128)
@@ -889,9 +889,9 @@ fun write_pe_headers(pe):
    # DataDirectory[1] Import Table @ 272 -> RVA 0x11000 (69632), size 40
    put_u32(pe, 272, 69632)
    put_u32(pe, 276, 40)
-   # DataDirectory[12] IAT @ 360 -> RVA 0x11060 (69728), size 32
-   put_u32(pe, 360, 69728)
-   put_u32(pe, 364, 32)
+   # DataDirectory[12] IAT @ 360 -> RVA 0x11090 (69776), size 80 (9 imports + null)
+   put_u32(pe, 360, 69776)
+   put_u32(pe, 364, 80)
 
    # Section 1: .text @ 392 (file 0x200..0x10200, RVA 0x1000..0x11000)
    put_cstr(pe, 392, ".text")
@@ -910,25 +910,43 @@ fun write_pe_headers(pe):
    put_u32(pe, 468, 1073741888)       # 0x40000040 CNT_INITIALIZED_DATA|MEM_READ
 
    # .rdata @ file offset 66048 (0x10200) == RVA 69632 (0x11000)
-   put_u32(pe, 66048, 69680)          # OFT = 0x11030
-   put_u32(pe, 66060, 69776)          # Name = 0x11090
-   put_u32(pe, 66064, 69728)          # FT = 0x11060
+   put_u32(pe, 66048, 69696)          # OFT = 0x11040 (file 66112)
+   put_u32(pe, 66060, 69856)          # Name = 0x110E0 (file 66272)
+   put_u32(pe, 66064, 69776)          # FT = 0x11090 (file 66192)
 
-   # INT @ 0x10230 (66096) -> RVA 0x11030
-   put_u64(pe, 66096, 69792)          # 0x110A0 GetStdHandle
-   put_u64(pe, 66104, 69808)          # 0x110B0 WriteFile
-   put_u64(pe, 66112, 69826)          # 0x110C2 ExitProcess
+   # INT @ 0x10240 (66112) -> RVA 0x11040 (9 kernel32 imports + null)
+   put_u64(pe, 66112, 69872)          # GetStdHandle
+   put_u64(pe, 66120, 69888)          # WriteFile
+   put_u64(pe, 66128, 69904)          # ExitProcess
+   put_u64(pe, 66136, 69920)          # CreateFileA
+   put_u64(pe, 66144, 69936)          # ReadFile
+   put_u64(pe, 66152, 69952)          # CloseHandle
+   put_u64(pe, 66160, 69968)          # VirtualAlloc
+   put_u64(pe, 66168, 69984)          # VirtualFree
+   put_u64(pe, 66176, 70000)          # CreateProcessA
 
-   # IAT @ 0x10260 (66144) -> RVA 0x11060
-   put_u64(pe, 66144, 69792)          # 0x110A0 GetStdHandle (IAT 69728)
-   put_u64(pe, 66152, 69808)          # 0x110B0 WriteFile    (IAT 69736)
-   put_u64(pe, 66160, 69826)          # 0x110C2 ExitProcess  (IAT 69744)
+   # IAT @ 0x10290 (66192) -> RVA 0x11090 (9 kernel32 imports + null)
+   put_u64(pe, 66192, 69872)          # GetStdHandle   (IAT 69776)
+   put_u64(pe, 66200, 69888)          # WriteFile      (IAT 69784)
+   put_u64(pe, 66208, 69904)          # ExitProcess    (IAT 69792)
+   put_u64(pe, 66216, 69920)          # CreateFileA    (IAT 69800)
+   put_u64(pe, 66224, 69936)          # ReadFile       (IAT 69808)
+   put_u64(pe, 66232, 69952)          # CloseHandle    (IAT 69816)
+   put_u64(pe, 66240, 69968)          # VirtualAlloc   (IAT 69824)
+   put_u64(pe, 66248, 69984)          # VirtualFree    (IAT 69832)
+   put_u64(pe, 66256, 70000)          # CreateProcessA (IAT 69840)
 
-   # Strings @ 0x10290..0x102D0
-   put_cstr(pe, 66192, "kernel32.dll") # RVA 0x11090
-   put_cstr(pe, 66210, "GetStdHandle") # RVA 0x110A2
-   put_cstr(pe, 66226, "WriteFile")    # RVA 0x110B2
-   put_cstr(pe, 66244, "ExitProcess")  # RVA 0x110C4
+   # DLL + Hint/Name table @ 0x102E0..0x10383 (rodata starts at 0x10400 = RVA 70144)
+   put_cstr(pe, 66272, "kernel32.dll")   # RVA 69856
+   put_cstr(pe, 66290, "GetStdHandle")   # Hint/Name RVA 69872
+   put_cstr(pe, 66306, "WriteFile")      # Hint/Name RVA 69888
+   put_cstr(pe, 66322, "ExitProcess")    # Hint/Name RVA 69904
+   put_cstr(pe, 66338, "CreateFileA")    # Hint/Name RVA 69920
+   put_cstr(pe, 66354, "ReadFile")       # Hint/Name RVA 69936
+   put_cstr(pe, 66370, "CloseHandle")    # Hint/Name RVA 69952
+   put_cstr(pe, 66386, "VirtualAlloc")   # Hint/Name RVA 69968
+   put_cstr(pe, 66402, "VirtualFree")    # Hint/Name RVA 69984
+   put_cstr(pe, 66418, "CreateProcessA") # Hint/Name RVA 70000
    return 512
 
 fun push_defer(ar, ta, tb):
@@ -975,7 +993,7 @@ fun compile_ir(ar):
    emit1(ar, 56)
    emit1(ar, 185)
    emit_u32(ar, 0 - 11)
-   emit_call_iat(ar, 69728)
+   emit_call_iat(ar, 69776)
    emit1(ar, 73)
    emit1(ar, 137)
    emit1(ar, 199)
@@ -1228,14 +1246,14 @@ fun main_win64():
    cyc zp < 66048:
       store8(pe + zp, 0)
       zp = zp + 1
-   zp = 66304
+   zp = 66560
    cyc zp < 74240:
       store8(pe + zp, 0)
       zp = zp + 1
    # Copy user .rodata strings to file offset 0x10300 (66304) == RVA 0x11100 (69888)
    m = 0
    cyc m < ro_len and m < 7900:
-      store8(pe + 66304 + m, load8(ro + m))
+      store8(pe + 66560 + m, load8(ro + m))
       m = m + 1
    write_pe_headers(pe)
 
