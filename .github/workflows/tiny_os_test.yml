@@ -6,13 +6,21 @@ on:
 jobs:
   build-tinyos:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout repo
         uses: actions/checkout@v6
 
 
-      - name: Build Inquisition
-        run: cargo build --release
+      - name: Fetch prebuilt Inquisition compiler (zero cargo / zero Rust)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p target/release
+          gh release download -R "${{ github.repository }}" -p "inquisition-linux-x86_64" -D target/release
+          mv target/release/inquisition-linux-x86_64 target/release/inquisition
+          chmod +x target/release/inquisition
 
       - name: Install zstd (if missing)
         run: |
