@@ -22,7 +22,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p target/release
-          gh release download -R "${{ github.repository }}" -p "inquisition-linux-x86_64" -D target/release
+          gh release download v1.0.2 -R "${{ github.repository }}" -p "inquisition-linux-x86_64" -D target/release
           mv target/release/inquisition-linux-x86_64 target/release/inquisition
           chmod +x target/release/inquisition
 
