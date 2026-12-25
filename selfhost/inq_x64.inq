@@ -366,20 +366,22 @@ fun op_prec(oid):
       return 1
    if oid == 12:
       return 2
-   if oid == 15:
+   if oid == 19:
       return 3
-   if oid == 16:
+   if oid == 15:
       return 4
-   if oid == 14:
+   if oid == 16:
       return 5
-   if oid >= 6 and oid <= 11:
+   if oid == 14:
       return 6
-   if oid == 17 or oid == 18:
+   if oid >= 6 and oid <= 11:
       return 7
-   if oid == 1 or oid == 2:
+   if oid == 17 or oid == 18:
       return 8
-   if oid >= 3 and oid <= 5:
+   if oid == 1 or oid == 2:
       return 9
+   if oid >= 3 and oid <= 5:
+      return 10
    return 0
 
 fun op_id_from_tok(ar, ti):
@@ -472,6 +474,19 @@ fun emit_bool_norm(ar):
    return 0
 
 fun emit_binop(ar, oid):
+   if oid == 19:
+      # Unary not: test rax, rax; sete al; movzx rax, al (no stack pop)
+      emit1(ar, 72)
+      emit1(ar, 133)
+      emit1(ar, 192)
+      emit1(ar, 15)
+      emit1(ar, 148)
+      emit1(ar, 192)
+      emit1(ar, 72)
+      emit1(ar, 15)
+      emit1(ar, 182)
+      emit1(ar, 192)
+      return 0
    # Right in rax, left on stack -> mov rcx, rax; pop rax
    emit1(ar, 72)
    emit1(ar, 137)
@@ -745,6 +760,13 @@ fun emit_expr(ar, start, end_pos):
       ln = tok_l(ar, i)
       if k == 5 and ln == 1 and load8(ar + o) == 58:
          i = end_pos
+      elif k == 4 and match_kw(ar + o, ln, "not") == 1:
+         ot = load64(st + 40)
+         store64(ostk + ot * 16, 1)
+         store64(ostk + ot * 16 + 8, 19)
+         store64(st + 40, ot + 1)
+         expect_val = 1
+         i = i + 1
       else:
          if k == 2:
             val = parse_u64(ar, o, ln)
