@@ -271,11 +271,13 @@ fun emit_ro_addr(ar, rd, ro_off):
    st = ar + 524416
    cpos = load64(st + 0)
    rcnt = load64(st + 56)
-   rp = ar + 538880
-   if rcnt < 1024:
+   rp = ar + 6291456
+   if rcnt < 8192:
       store64(rp + rcnt * 16, cpos)
       store64(rp + rcnt * 16 + 8, ro_off)
       store64(st + 56, rcnt + 1)
+   else:
+      say("EMIT_FAIL ro_cap_8192")
    # Placeholder MOVZ xD, #0; MOVK xD, #0, LSL #16
    emit_movz(ar, rd, 0)
    emit_movk16(ar, rd, 0)
@@ -456,14 +458,15 @@ fun emit_binop(ar, oid):
    return 0
 
 fun record_call_patch(ar, cpos, name_off, name_len):
-   cnt = load64(ar + 2686976)
-   if cnt >= 1024:
+   cnt = load64(ar + 6422528)
+   if cnt >= 8192:
+      say("EMIT_FAIL call_cap_8192")
       return 0
-   cp = ar + 2686984 + cnt * 24
+   cp = ar + 6422536 + cnt * 24
    store64(cp + 0, cpos)
    store64(cp + 8, name_off)
    store64(cp + 16, name_len)
-   store64(ar + 2686976, cnt + 1)
+   store64(ar + 6422528, cnt + 1)
    return 0
 
 fun emit_call_finish(ar, name_off, name_len, nargs):
@@ -685,10 +688,10 @@ fun emit_expr(ar, start, end_pos):
    return 0
 
 fun patch_call_table(ar):
-   cnt = load64(ar + 2686976)
+   cnt = load64(ar + 6422528)
    i = 0
    cyc i < cnt:
-      cp = ar + 2686984 + i * 24
+      cp = ar + 6422536 + i * 24
       cpos = load64(cp + 0)
       no = load64(cp + 8)
       nl = load64(cp + 16)
@@ -707,7 +710,7 @@ fun patch_ro_table(ar):
    code_len = load64(st + 0) - 120
    ro_base_va = 4194424 + code_len
    rcnt = load64(st + 56)
-   rp = ar + 538880
+   rp = ar + 6291456
    elf = ar + 1900544
    i = 0
    cyc i < rcnt:
@@ -760,6 +763,8 @@ fun push_defer(ar, ta, tb):
       store64(dt + dc * 16, ta)
       store64(dt + dc * 16 + 8, tb)
       store64(st + 112, dc + 1)
+   else:
+      say("EMIT_FAIL defer_cap_16")
    return 0
 
 fun flush_defers(ar):
@@ -793,7 +798,7 @@ fun compile_ir(ar):
    store64(st + 96, entry_jmp)
    store64(st + 88, 0)
    store64(st + 104, 0)
-   store64(ar + 2686976, 0)
+   store64(ar + 6422528, 0)
 
    # Emit all function definitions first (pass 1 = FUN bodies)
    i = 0
