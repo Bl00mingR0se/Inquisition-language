@@ -83,7 +83,7 @@ jobs:
 
   run-macos-arm64:
     needs: emit-cross
-    runs-on: macos-14
+    runs-on: macos-26
     timeout-minutes: 5
     steps:
       - uses: actions/download-artifact@v4
