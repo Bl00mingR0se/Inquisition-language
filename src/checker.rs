@@ -150,6 +150,7 @@ pub fn check(tokens: &[Token]) -> Vec<CheckError> {
                 in_if_header = true;
             }
             TokenKind::Else => block_kw = Some(("else", tok.line, tok.col)),
+            TokenKind::Elif => block_kw = Some(("elif", tok.line, tok.col)),
             TokenKind::Colon => {
                 if let Some(p) = prev {
                     if p.kind == TokenKind::Colon {
