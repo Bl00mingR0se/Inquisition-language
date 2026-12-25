@@ -1,0 +1,129 @@
+# Apache License 2.0
+# Inquisition Self-Host: Sequential Object/Chunk Linker (port of src/obj_link.rs)
+# Reads chunk paths (one per line) from 'chunks.list' -> streams 64 KiB chunks
+# into 'linked.out.part' -> atomic rename to 'linked.out'
+# Pure .inq | ARM64 Linux syscalls | Zero libc | Bounded 128 KiB RAM
+
+fun out_u64(dbuf, v):
+   if v == 0:
+      store8(dbuf, 48)
+      syscall(64, 1, dbuf, 1)
+      return 0
+   n = 0
+   cyc v > 0:
+      q = v / 10
+      r = v - q * 10
+      store8(dbuf + n, 48 + r)
+      n = n + 1
+      v = q
+   cyc n > 0:
+      n = n - 1
+      syscall(64, 1, dbuf + n, 1)
+   return 0
+
+fun stream_fd(fd_in, fd_out, buf):
+   total = 0
+   done = 0
+   cyc done == 0:
+      nr = syscall(63, fd_in, buf, 65536)
+      if nr < 0:
+         return 0 - 1
+      if nr == 0:
+         done = 1
+      else:
+         nw = syscall(64, fd_out, buf, nr)
+         if nw != nr:
+            return 0 - 2
+         total = total + nr
+   return total
+
+arena = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+if arena <= 0:
+   say("ERR:mmap")
+   return 1
+
+io_buf = arena
+list_buf = arena + 65536
+path_buf = arena + 122880
+dbuf = arena + 123904
+
+fd_list = syscall(56, 0 - 100, "chunks.list", 0, 0)
+if fd_list < 0:
+   syscall(215, arena, 131072)
+   say("ERR:open_chunks_list")
+   return 1
+
+l_sz = syscall(63, fd_list, list_buf, 57000)
+syscall(57, fd_list)
+if l_sz <= 0:
+   syscall(215, arena, 131072)
+   say("ERR:empty_chunks_list")
+   return 1
+
+fd_out = syscall(56, 0 - 100, "linked.out.part", 577, 420)
+if fd_out < 0:
+   syscall(215, arena, 131072)
+   say("ERR:create_part")
+   return 2
+
+total_bytes = 0
+chunks = 0
+pos = 0
+cyc pos < l_sz:
+   ls = pos
+   cyc pos < l_sz and load8(list_buf + pos) != 10:
+      pos = pos + 1
+   le = pos
+   if pos < l_sz and load8(list_buf + pos) == 10:
+      pos = pos + 1
+   if le > ls and load8(list_buf + le - 1) == 13:
+      le = le - 1
+   plen = le - ls
+   if plen > 0 and plen < 1000:
+      i = 0
+      cyc i < plen:
+         store8(path_buf + i, load8(list_buf + ls + i))
+         i = i + 1
+      store8(path_buf + plen, 0)
+      fd_c = syscall(56, 0 - 100, path_buf, 0, 0)
+      if fd_c < 0:
+         syscall(57, fd_out)
+         syscall(215, arena, 131072)
+         say("ERR:open_chunk")
+         return 3
+      cb = stream_fd(fd_c, fd_out, io_buf)
+      syscall(57, fd_c)
+      if cb < 0:
+         syscall(57, fd_out)
+         syscall(215, arena, 131072)
+         say("ERR:stream_chunk")
+         return 4
+      total_bytes = total_bytes + cb
+      chunks = chunks + 1
+      syscall(64, 1, "LINK [", 6)
+      out_u64(dbuf, chunks)
+      syscall(64, 1, "]: ", 3)
+      syscall(64, 1, path_buf, plen)
+      syscall(64, 1, " (", 2)
+      out_u64(dbuf, cb)
+      syscall(64, 1, " bytes)\n", 8)
+
+syscall(57, fd_out)
+if chunks == 0:
+   syscall(215, arena, 131072)
+   say("ERR:zero_chunks")
+   return 5
+
+rc = syscall(38, 0 - 100, "linked.out.part", 0 - 100, "linked.out")
+if rc < 0:
+   syscall(215, arena, 131072)
+   say("ERR:rename_out")
+   return 6
+
+syscall(64, 1, "OK: linked ", 11)
+out_u64(dbuf, chunks)
+syscall(64, 1, " chunk(s) -> 'linked.out' (", 27)
+out_u64(dbuf, total_bytes)
+syscall(64, 1, " bytes)\n", 8)
+syscall(215, arena, 131072)
+return 0
