@@ -212,7 +212,7 @@ fun find_eol(ar, pos):
 fun find_local(ar, off, ln):
    st = ar + 524416
    cnt = load64(st + 24)
-   lt = ar + 526592
+   lt = ar + 7929856
    i = 0
    cyc i < cnt:
       if streq_src(ar, load64(lt + i * 24), load64(lt + i * 24 + 8), off, ln) == 1:
@@ -226,9 +226,10 @@ fun add_local(ar, off, ln):
       return idx
    st = ar + 524416
    cnt = load64(st + 24)
-   if cnt >= 64:
-      return 63
-   lt = ar + 526592
+   if cnt >= 256:
+      say("EMIT_FAIL local_cap_256")
+      return 255
+   lt = ar + 7929856
    store64(lt + cnt * 24, off)
    store64(lt + cnt * 24 + 8, ln)
    store64(lt + cnt * 24 + 16, cnt)
