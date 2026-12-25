@@ -1,0 +1,246 @@
+# Apache License 2.0
+# Inquisition Self-Host: Build Journal & Verified Staging (port of src/journal.rs)
+# Reads 'journal.cfg' (lines: journal=<path>, manifest=<rev>, stage=<name>, src=<p>, dst=<p>)
+# Opens append-only journal, resets if manifest changed, streams src -> dst.part -> dst
+# Pure .inq | ARM64 Linux syscalls | Zero libc | Bounded 128 KiB RAM
+
+fun eq_s(a, alen, b, blen):
+   if alen != blen:
+      return 0
+   i = 0
+   cyc i < alen:
+      if load8(a + i) != load8(b + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun copy_z(dst, src, n):
+   i = 0
+   cyc i < n:
+      store8(dst + i, load8(src + i))
+      i = i + 1
+   store8(dst + n, 0)
+   return 0
+
+fun stream_copy_fd(fd_in, fd_out, buf):
+   done = 0
+   total = 0
+   cyc done == 0:
+      nr = syscall(63, fd_in, buf, 65536)
+      if nr < 0:
+         return 0 - 1
+      if nr == 0:
+         done = 1
+      else:
+         nw = syscall(64, fd_out, buf, nr)
+         if nw != nr:
+            return 0 - 2
+         total = total + nr
+   return total
+
+fun append_kv(fd, k, kl, v, vl):
+   syscall(64, fd, k, kl)
+   syscall(64, fd, "=", 1)
+   syscall(64, fd, v, vl)
+   syscall(64, fd, "\n", 1)
+   return 0
+
+arena = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+if arena <= 0:
+   say("ERR:mmap")
+   return 1
+
+io_buf = arena
+cfg_buf = arena + 65536
+j_buf = arena + 81920
+j_path = arena + 114688
+man_buf = arena + 115712
+stg_buf = arena + 116736
+src_buf = arena + 117760
+dst_buf = arena + 118784
+part_buf = arena + 119808
+saved_man = arena + 120832
+
+j_len = 0
+man_len = 0
+stg_len = 0
+src_len = 0
+dst_len = 0
+sm_len = 0
+
+fd_cfg = syscall(56, 0 - 100, "journal.cfg", 0, 0)
+if fd_cfg < 0:
+   syscall(215, arena, 131072)
+   say("ERR:open_journal_cfg")
+   return 1
+cn = syscall(63, fd_cfg, cfg_buf, 16000)
+syscall(57, fd_cfg)
+if cn <= 0:
+   syscall(215, arena, 131072)
+   say("ERR:empty_journal_cfg")
+   return 1
+
+pos = 0
+cyc pos < cn:
+   ls = pos
+   cyc pos < cn and load8(cfg_buf + pos) != 10:
+      pos = pos + 1
+   le = pos
+   if pos < cn and load8(cfg_buf + pos) == 10:
+      pos = pos + 1
+   if le > ls and load8(cfg_buf + le - 1) == 13:
+      le = le - 1
+   eqp = 0 - 1
+   i = ls
+   cyc i < le:
+      if load8(cfg_buf + i) == 61:
+         eqp = i
+         i = le
+      else:
+         i = i + 1
+   if eqp > ls:
+      kl = eqp - ls
+      vp = cfg_buf + eqp + 1
+      vl = le - eqp - 1
+      if vl > 0 and vl < 1000:
+         if eq_s(cfg_buf + ls, kl, "journal", 7) == 1:
+            copy_z(j_path, vp, vl)
+            j_len = vl
+         else:
+            if eq_s(cfg_buf + ls, kl, "manifest", 8) == 1:
+               copy_z(man_buf, vp, vl)
+               man_len = vl
+            else:
+               if eq_s(cfg_buf + ls, kl, "stage", 5) == 1:
+                  copy_z(stg_buf, vp, vl)
+                  stg_len = vl
+               else:
+                  if eq_s(cfg_buf + ls, kl, "src", 3) == 1:
+                     copy_z(src_buf, vp, vl)
+                     src_len = vl
+                  else:
+                     if eq_s(cfg_buf + ls, kl, "dst", 3) == 1:
+                        copy_z(dst_buf, vp, vl)
+                        dst_len = vl
+
+if j_len == 0 or man_len == 0 or stg_len == 0 or src_len == 0 or dst_len == 0:
+   syscall(215, arena, 131072)
+   say("ERR:missing_cfg_key")
+   return 2
+
+stage_done = 0
+fd_j = syscall(56, 0 - 100, j_path, 0, 0)
+if fd_j >= 0:
+   jn = syscall(63, fd_j, j_buf, 32000)
+   syscall(57, fd_j)
+   pos = 0
+   cyc pos < jn:
+      ls = pos
+      cyc pos < jn and load8(j_buf + pos) != 10:
+         pos = pos + 1
+      le = pos
+      if pos < jn and load8(j_buf + pos) == 10:
+         pos = pos + 1
+      if le > ls and load8(j_buf + le - 1) == 13:
+         le = le - 1
+      eqp = 0 - 1
+      i = ls
+      cyc i < le:
+         if load8(j_buf + i) == 61:
+            eqp = i
+            i = le
+         else:
+            i = i + 1
+      if eqp > ls:
+         kl = eqp - ls
+         vp = j_buf + eqp + 1
+         vl = le - eqp - 1
+         if eq_s(j_buf + ls, kl, "manifest", 8) == 1:
+            copy_z(saved_man, vp, vl)
+            sm_len = vl
+         else:
+            if eq_s(j_buf + ls, kl, stg_buf, stg_len) == 1:
+               stage_done = 1
+
+if sm_len > 0 and eq_s(saved_man, sm_len, man_buf, man_len) == 0:
+   fd_jw = syscall(56, 0 - 100, j_path, 577, 420)
+   if fd_jw < 0:
+      syscall(215, arena, 131072)
+      say("ERR:reset_journal")
+      return 3
+   append_kv(fd_jw, "manifest", 8, man_buf, man_len)
+   syscall(57, fd_jw)
+   stage_done = 0
+else:
+   if sm_len == 0:
+      fd_jw = syscall(56, 0 - 100, j_path, 1089, 420)
+      if fd_jw < 0:
+         syscall(215, arena, 131072)
+         say("ERR:create_journal")
+         return 3
+      append_kv(fd_jw, "manifest", 8, man_buf, man_len)
+      syscall(57, fd_jw)
+
+if stage_done == 1:
+   fd_chk = syscall(56, 0 - 100, dst_buf, 0, 0)
+   if fd_chk >= 0:
+      syscall(57, fd_chk)
+      syscall(64, 1, "SKIP [", 6)
+      syscall(64, 1, stg_buf, stg_len)
+      syscall(64, 1, "]\n", 2)
+      syscall(215, arena, 131072)
+      return 0
+
+i = 0
+cyc i < dst_len:
+   store8(part_buf + i, load8(dst_buf + i))
+   i = i + 1
+store8(part_buf + dst_len, 46)
+store8(part_buf + dst_len + 1, 112)
+store8(part_buf + dst_len + 2, 97)
+store8(part_buf + dst_len + 3, 114)
+store8(part_buf + dst_len + 4, 116)
+store8(part_buf + dst_len + 5, 0)
+
+fd_s = syscall(56, 0 - 100, src_buf, 0, 0)
+if fd_s < 0:
+   syscall(215, arena, 131072)
+   say("ERR:open_src")
+   return 4
+
+fd_p = syscall(56, 0 - 100, part_buf, 577, 420)
+if fd_p < 0:
+   syscall(57, fd_s)
+   syscall(215, arena, 131072)
+   say("ERR:create_part")
+   return 5
+
+wb = stream_copy_fd(fd_s, fd_p, io_buf)
+syscall(57, fd_s)
+syscall(82, fd_p)
+syscall(57, fd_p)
+if wb < 0:
+   syscall(215, arena, 131072)
+   say("ERR:copy_fail")
+   return 6
+
+rc = syscall(38, 0 - 100, part_buf, 0 - 100, dst_buf)
+if rc < 0:
+   syscall(215, arena, 131072)
+   say("ERR:rename_fail")
+   return 7
+
+fd_ja = syscall(56, 0 - 100, j_path, 1089, 420)
+if fd_ja < 0:
+   syscall(215, arena, 131072)
+   say("ERR:append_journal")
+   return 8
+append_kv(fd_ja, stg_buf, stg_len, "ok", 2)
+syscall(82, fd_ja)
+syscall(57, fd_ja)
+
+syscall(64, 1, "DONE [", 6)
+syscall(64, 1, stg_buf, stg_len)
+syscall(64, 1, "]\n", 2)
+syscall(215, arena, 131072)
+return 0
