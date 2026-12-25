@@ -1,10 +1,18 @@
-# Inquisition Self-Host Piece 4/4: inq_driver.inq (v0.4 CLI + Cross-Target + --run)
-# Pure .inq driver orchestrating: ./inq_lex -> ./inq_parse -> <target emitter>
+# Inquisition Self-Host Unified CLI Driver: inq_driver.inq (v1.0)
+# Orchestrates the full pure-.inq toolchain (zero Rust, zero libc, zero external tools)
 # Usage:
-#   inq_driver                          (compiles in.inq -> out.elf)
+#   inq_driver                          (check -> lex -> parse -> emit in.inq -> out.elf)
 #   inq_driver <src> <out>              (Linux ARM64 ELF64)
 #   inq_driver <src> <out> --target <t> (t = linux-arm64|linux-x64|mac-arm64|win64)
 #   inq_driver --run <src>              (compile to inq_run.tmp, execute, clean up)
+#   inq_driver --check <src>            (syntax/indent/delimiter/block checker)
+#   inq_driver --sha256 <file>          (FIPS 180-4 SHA-256 digest)
+#   inq_driver --link-seq <chunks.list> (streaming sequential chunk linker)
+#   inq_driver --emit-img <img.cfg>     (flat|android-v0|android-v4|arm64-hdr)
+#   inq_driver --manifest <file>        (validate build.inq_manifest)
+#   inq_driver --journal <journal.cfg>  (append-only manifest journal + atomic stage)
+#   inq_driver --run-stages <list>      (sequential stage runner w/ budget yield)
+#   inq_driver --ram                    (live/peak RSS telemetry)
 
 fun streq_c(a, b):
    i = 0
@@ -103,6 +111,13 @@ fun argv_ptr(cb, nr, target_idx):
       cur = cur + 1
    return 0
 
+fun dispatch_one(arena, copy_buf, arg_path, stage_name, tool_path):
+   if arg_path != 0:
+      rc_cp = copy_file(copy_buf, arg_path, stage_name, 420)
+      if rc_cp != 0:
+         return rc_cp
+   return run_stage(arena, tool_path)
+
 fun main_driver():
    arena = syscall(222, 0, 16384, 3, 34, 0 - 1, 0)
    if arena == 0 or arena == 0 - 1:
@@ -116,6 +131,40 @@ fun main_driver():
    a2 = argv_ptr(cb, cn, 2)
    a3 = argv_ptr(cb, cn, 3)
    a4 = argv_ptr(cb, cn, 4)
+
+   if a1 != 0:
+      if streq_c(a1, "--ram") == 1:
+         rc = run_stage(arena, "./inq_telemetry")
+         syscall(215, arena, 16384)
+         return rc
+      if streq_c(a1, "--check") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "in.inq", "./inq_checker")
+         syscall(215, arena, 16384)
+         return rc
+      if streq_c(a1, "--sha256") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "in.bin", "./inq_sha256")
+         syscall(215, arena, 16384)
+         return rc
+      if streq_c(a1, "--link-seq") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "chunks.list", "./inq_obj_link")
+         syscall(215, arena, 16384)
+         return rc
+      if streq_c(a1, "--emit-img") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "img.cfg", "./inq_img_emit")
+         syscall(215, arena, 16384)
+         return rc
+      if streq_c(a1, "--manifest") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "build.inq_manifest", "./inq_manifest")
+         syscall(215, arena, 16384)
+         return rc
+      if streq_c(a1, "--journal") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "journal.cfg", "./inq_journal")
+         syscall(215, arena, 16384)
+         return rc
+      if streq_c(a1, "--run-stages") == 1:
+         rc = dispatch_one(arena, copy_buf, a2, "stages.list", "./inq_runner")
+         syscall(215, arena, 16384)
+         return rc
 
    run_mode = 0
    arg_in = a1
@@ -143,6 +192,14 @@ fun main_driver():
          say("")
          syscall(215, arena, 16384)
          return rc_cp
+
+   rc0 = run_stage(arena, "./inq_checker")
+   if rc0 != 0:
+      syscall(64, 1, "DRIVER_FAIL check rc=", 21)
+      print_u64(nbuf, rc0)
+      say("")
+      syscall(215, arena, 16384)
+      return rc0
 
    rc1 = run_stage(arena, "./inq_lex")
    if rc1 != 0:
@@ -201,7 +258,7 @@ fun main_driver():
          return rc_out
       syscall(53, 0 - 100, arg_out, 493, 0)
 
-   say("INQ_SELFHOST_DRIVER OK (3/3 stages)")
+   say("INQ_SELFHOST_DRIVER OK (4/4 stages)")
    syscall(215, arena, 16384)
    return 0
 
