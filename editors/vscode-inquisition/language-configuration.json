@@ -10,6 +10,10 @@
     [
       "[",
       "]"
+    ],
+    [
+      "{",
+      "}"
     ]
   ],
   "autoClosingPairs": [
@@ -22,8 +26,16 @@
       "]"
     ],
     [
+      "{",
+      "}"
+    ],
+    [
       "\"",
       "\""
+    ],
+    [
+      "'",
+      "'"
     ]
   ],
   "surroundingPairs": [
@@ -36,12 +48,20 @@
       "]"
     ],
     [
+      "{",
+      "}"
+    ],
+    [
       "\"",
       "\""
+    ],
+    [
+      "'",
+      "'"
     ]
   ],
   "indentationRules": {
     "increaseIndentPattern": ":\\s*(#.*)?$",
-    "decreaseIndentPattern": "^\\s*(else:|return\\b)"
+    "decreaseIndentPattern": "^\\s*(else:|elif\\b|return\\b)"
   }
 }
