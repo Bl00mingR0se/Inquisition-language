@@ -529,6 +529,62 @@ fun emit_pop_sysv(ar, idx):
       emit1(ar, 89)
    return 0
 
+fun emit_win_call_body(ar, iat_rva, disp):
+   # push rbp; mov rbp, rsp; and rsp, -16; sub rsp, 0x40
+   emit1(ar, 85)
+   emit1(ar, 72)
+   emit1(ar, 137)
+   emit1(ar, 229)
+   emit1(ar, 72)
+   emit1(ar, 131)
+   emit1(ar, 228)
+   emit1(ar, 240)
+   emit1(ar, 72)
+   emit1(ar, 131)
+   emit1(ar, 236)
+   emit1(ar, 64)
+   # mov qword ptr [rsp + 0x20], disp (arg5: lpOverlapped=0 or dwCreationDisposition)
+   emit1(ar, 72)
+   emit1(ar, 199)
+   emit1(ar, 68)
+   emit1(ar, 36)
+   emit1(ar, 32)
+   emit_u32(ar, disp)
+   # mov qword ptr [rsp + 0x28], 0x80 (arg6: FILE_ATTRIBUTE_NORMAL)
+   emit1(ar, 72)
+   emit1(ar, 199)
+   emit1(ar, 68)
+   emit1(ar, 36)
+   emit1(ar, 40)
+   emit_u32(ar, 128)
+   # mov qword ptr [rsp + 0x30], 0 (arg7: hTemplateFile=NULL)
+   emit1(ar, 72)
+   emit1(ar, 199)
+   emit1(ar, 68)
+   emit1(ar, 36)
+   emit1(ar, 48)
+   emit_u32(ar, 0)
+   emit_call_iat(ar, iat_rva)
+   # mov rsp, rbp; pop rbp
+   emit1(ar, 72)
+   emit1(ar, 137)
+   emit1(ar, 236)
+   emit1(ar, 93)
+   return 0
+
+fun emit_win_pop_n(ar, n):
+   if n >= 4:
+      emit1(ar, 65)
+      emit1(ar, 89)
+   if n >= 3:
+      emit1(ar, 65)
+      emit1(ar, 88)
+   if n >= 2:
+      emit1(ar, 90)
+   if n >= 1:
+      emit1(ar, 89)
+   return 0
+
 fun emit_pop_syscall_reg(ar, idx):
    # rax, rdi, rsi, rdx, r10, r8, r9
    if idx == 0:
@@ -592,6 +648,54 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit1(ar, 72)
       emit1(ar, 137)
       emit1(ar, 8)
+      return 0
+   if match_kw(ar + name_off, name_len, "win_write_file") == 1:
+      emit_win_pop_n(ar, 4)
+      emit_win_call_body(ar, 69784, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "win_read_file") == 1:
+      emit_win_pop_n(ar, 4)
+      emit_win_call_body(ar, 69808, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "win_close_handle") == 1:
+      emit_win_pop_n(ar, 1)
+      emit_win_call_body(ar, 69816, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "win_virtual_alloc") == 1:
+      emit_win_pop_n(ar, 4)
+      emit_win_call_body(ar, 69824, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "win_virtual_free") == 1:
+      emit_win_pop_n(ar, 3)
+      emit_win_call_body(ar, 69832, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "win_exit") == 1:
+      emit_win_pop_n(ar, 1)
+      emit_win_call_body(ar, 69792, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "win_open_r") == 1:
+      emit_win_pop_n(ar, 1)
+      emit1(ar, 186)
+      emit_u32(ar, 2147483648)
+      emit1(ar, 65)
+      emit1(ar, 184)
+      emit_u32(ar, 1)
+      emit1(ar, 77)
+      emit1(ar, 49)
+      emit1(ar, 201)
+      emit_win_call_body(ar, 69800, 3)
+      return 0
+   if match_kw(ar + name_off, name_len, "win_open_w") == 1:
+      emit_win_pop_n(ar, 1)
+      emit1(ar, 186)
+      emit_u32(ar, 1073741824)
+      emit1(ar, 69)
+      emit1(ar, 49)
+      emit1(ar, 192)
+      emit1(ar, 77)
+      emit1(ar, 49)
+      emit1(ar, 201)
+      emit_win_call_body(ar, 69800, 2)
       return 0
    if match_kw(ar + name_off, name_len, "syscall") == 1:
       k = nargs - 1
