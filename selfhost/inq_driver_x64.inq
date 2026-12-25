@@ -171,18 +171,21 @@ fun main_driver():
    arg_out = a2
    target = 0
 
-   if a1 != 0 and streq_c(a1, "--run") == 1:
-      run_mode = 1
-      arg_in = a2
-      arg_out = 0
-   else:
-      if a3 != 0 and streq_c(a3, "--target") == 1 and a4 != 0:
-         if streq_c(a4, "win64") == 1:
-            target = 1
-         if streq_c(a4, "mac-arm64") == 1:
-            target = 2
-         if streq_c(a4, "linux-x64") == 1:
-            target = 3
+   if a1 != 0:
+      if streq_c(a1, "--run") == 1:
+         run_mode = 1
+         arg_in = a2
+         arg_out = 0
+   if run_mode == 0:
+      if a3 != 0:
+         if a4 != 0:
+            if streq_c(a3, "--target") == 1:
+               if streq_c(a4, "win64") == 1:
+                  target = 1
+               if streq_c(a4, "mac-arm64") == 1:
+                  target = 2
+               if streq_c(a4, "linux-x64") == 1:
+                  target = 3
 
    if arg_in != 0:
       rc_cp = copy_file(copy_buf, arg_in, "in.inq", 420)
