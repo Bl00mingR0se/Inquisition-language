@@ -74,7 +74,7 @@ fun is_dump_mode(arena):
    fd = syscall(257, 0 - 100, "/proc/self/cmdline", 0, 0)
    if fd < 0:
       return 0
-   cb = arena + 65536
+   cb = arena + 524288
    nr = syscall(0, fd, cb, 255)
    syscall(3, fd)
    if nr <= 0:
@@ -94,8 +94,8 @@ fun dump_ir(arena):
    fd = syscall(257, 0 - 100, "ir.tmp", 0, 0)
    if fd < 0:
       return 2
-   rec = arena + 65792
-   nbuf = arena + 65856
+   rec = arena + 524544
+   nbuf = arena + 524608
    cnt = 0
    funs = 0
    structs = 0
@@ -166,18 +166,24 @@ fun parse_file(arena):
    fd_src = syscall(257, 0 - 100, "in.inq", 0, 0)
    if fd_src < 0:
       return 2
-   sread = syscall(0, fd_src, arena, 65535)
+   sread = syscall(0, fd_src, arena, 524287)
    syscall(3, fd_src)
+   if sread >= 524287:
+      say("PARSE_FAIL src_cap_512KB")
+      return 9
    if sread < 0:
       return 3
    store8(arena + sread, 0)
 
-   tbase = arena + 131072
+   tbase = arena + 589824
    fd_tok = syscall(257, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
       return 4
-   tread = syscall(0, fd_tok, tbase, 524280)
+   tread = syscall(0, fd_tok, tbase, 3145728)
    syscall(3, fd_tok)
+   if tread >= 3145728:
+      say("PARSE_FAIL tok_cap_3MB")
+      return 9
    if tread <= 0:
       return 5
    ntok = tread / 24
@@ -186,9 +192,9 @@ fun parse_file(arena):
    if fd_out < 0:
       return 6
 
-   rec = arena + 65792
-   nbuf = arena + 65856
-   blk_stk = arena + 66048
+   rec = arena + 524544
+   nbuf = arena + 524608
+   blk_stk = arena + 524800
    btop = 0
    ir_cnt = 0
    fun_cnt = 0
@@ -372,7 +378,7 @@ fun parse_file(arena):
    say("")
    return 0
 
-arena = syscall(9, 0, 1048576, 3, 34, 0 - 1, 0)
+arena = syscall(9, 0, 4194304, 3, 34, 0 - 1, 0)
 if arena == 0 or arena == 0 - 1:
    return 1
 rc = 0
@@ -380,5 +386,5 @@ if is_dump_mode(arena) == 1:
    rc = dump_ir(arena)
 else:
    rc = parse_file(arena)
-syscall(11, arena, 1048576)
+syscall(11, arena, 4194304)
 return rc
