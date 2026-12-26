@@ -69,37 +69,76 @@ fun print_u64(nbuf, v):
    syscall(64, 1, nbuf + pos, 24 - pos)
    return 0
 
+fun same_file(fd_a, fd_b, sbuf):
+   if syscall(80, fd_a, sbuf) != 0:
+      return 0
+   if syscall(80, fd_b, sbuf + 256) != 0:
+      return 0
+   # struct stat starts with the device and inode numbers
+   if load64(sbuf) == load64(sbuf + 256) and load64(sbuf + 8) == load64(sbuf + 264):
+      return 1
+   return 0
+
+fun write_all(fd, p, n):
+   done = 0
+   cyc done < n:
+      w = syscall(64, fd, p + done, n - done)
+      if w <= 0:
+         return 0 - 1
+      done = done + w
+   return 0
+
+# 0 ok, 2 cannot open source, 3 cannot open or empty destination, 4 read error, 5 write error
 fun copy_file(buf, src_path, dst_path, mode):
    fd_in = syscall(56, 0 - 100, src_path, 0, 0)
    if fd_in < 0:
       return 2
-   fd_out = syscall(56, 0 - 100, dst_path, 577, mode)
+   fd_out = syscall(56, 0 - 100, dst_path, 65, mode)
    if fd_out < 0:
       syscall(57, fd_in)
       return 3
+   # copying a file onto itself must leave it alone: emptying it first would erase it
+   if same_file(fd_in, fd_out, buf + 8192) == 1:
+      syscall(57, fd_in)
+      syscall(57, fd_out)
+      return 0
+   rc = 0
+   if syscall(46, fd_out, 0) != 0:
+      rc = 3
    done = 0
-   cyc done == 0:
+   cyc done == 0 and rc == 0:
       nr = syscall(63, fd_in, buf, 8192)
-      if nr <= 0:
+      if nr < 0:
+         rc = 4
+      if nr == 0:
          done = 1
-      else:
-         syscall(64, fd_out, buf, nr)
+      if nr > 0:
+         if write_all(fd_out, buf, nr) != 0:
+            rc = 5
    syscall(57, fd_in)
    syscall(57, fd_out)
-   return 0
+   return rc
 
+# -1 when the arguments do not fit (they are never cut short)
 fun read_cmdline(arena):
    fd = syscall(56, 0 - 100, "/proc/self/cmdline", 0, 0)
    if fd < 0:
       return 0
    cb = arena + 256
-   nr = syscall(63, fd, cb, 1020)
+   n = 0
+   done = 0
+   cyc done == 0:
+      got = syscall(63, fd, cb + n, 3838 - n)
+      if got <= 0:
+         done = 1
+      else:
+         n = n + got
    syscall(57, fd)
-   if nr <= 0:
-      return 0
-   store8(cb + nr, 0)
-   store8(cb + nr + 1, 0)
-   return nr
+   if n >= 3838:
+      return 0 - 1
+   store8(cb + n, 0)
+   store8(cb + n + 1, 0)
+   return n
 
 fun argv_ptr(cb, nr, target_idx):
    cur = 0
@@ -119,6 +158,7 @@ fun dispatch_one(arena, copy_buf, arg_path, stage_name, tool_path):
    if arg_path != 0:
       rc_cp = copy_file(copy_buf, arg_path, stage_name, 420)
       if rc_cp != 0:
+         say("DRIVER_FAIL read_in")
          return rc_cp
    return run_stage(arena, tool_path)
 
@@ -131,6 +171,10 @@ fun main_driver():
    copy_buf = arena + 4096
 
    cn = read_cmdline(arena)
+   if cn < 0:
+      say("DRIVER_FAIL arguments_too_long")
+      syscall(215, arena, 16384)
+      return 9
    a1 = argv_ptr(cb, cn, 1)
    a2 = argv_ptr(cb, cn, 2)
    a3 = argv_ptr(cb, cn, 3)
