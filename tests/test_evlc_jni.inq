@@ -1,0 +1,9 @@
+fun add(a, b):
+   return a + b
+
+fun JNI_OnLoad(vm, reserved):
+   # JNI_VERSION_1_6 = 0x00010006 = 65542
+   return 65542
+
+fun Java_com_evlc_Bridge_add(env, thiz, a, b):
+   return add(a, b)
