@@ -150,6 +150,52 @@ fun write_elf_hdr_pie(buf, code_end, ro_off, ro_len, relro_off, relro_len, dyn_o
    put_u64(buf, 392, 16)
    return 400
 
+fun emit_mrs_tpidr_el0(ar, rt):
+   # MRS Xt, TPIDR_EL0 (Bionic TLS slots 0..7 reserved; user slots start at +64)
+   return emit32(ar, 3577466944 + (rt % 32))
+
+fun write_dyn_android_full(buf, dyn_off, init_va, init_sz, fini_va, fini_sz):
+   # 128-byte .dynamic: BIND_NOW + FLAGS + FLAGS_1 + INIT_ARRAY + FINI_ARRAY + NULL
+   put_u64(buf, dyn_off + 0, 24)
+   put_u64(buf, dyn_off + 8, 0)
+   put_u64(buf, dyn_off + 16, 30)
+   put_u64(buf, dyn_off + 24, 8)
+   put_u64(buf, dyn_off + 32, 1879048187)
+   put_u64(buf, dyn_off + 40, 134217729)
+   put_u64(buf, dyn_off + 48, 25)
+   put_u64(buf, dyn_off + 56, init_va)
+   put_u64(buf, dyn_off + 64, 27)
+   put_u64(buf, dyn_off + 72, init_sz)
+   put_u64(buf, dyn_off + 80, 26)
+   put_u64(buf, dyn_off + 88, fini_va)
+   put_u64(buf, dyn_off + 96, 28)
+   put_u64(buf, dyn_off + 104, fini_sz)
+   put_u64(buf, dyn_off + 112, 0)
+   put_u64(buf, dyn_off + 120, 0)
+   return 128
+
+fun write_eh_frame_cie(buf, eh_off):
+   # Minimal 24-byte AArch64 DWARF CFI CIE (aug="zR", code=4, data=-8, ra=x30)
+   i = 0
+   cyc i < 24:
+      store8(buf + eh_off + i, 0)
+      i = i + 1
+   put_u32(buf, eh_off + 0, 20)
+   put_u32(buf, eh_off + 4, 0)
+   store8(buf + eh_off + 8, 1)
+   store8(buf + eh_off + 9, 122)
+   store8(buf + eh_off + 10, 82)
+   store8(buf + eh_off + 11, 0)
+   store8(buf + eh_off + 12, 4)
+   store8(buf + eh_off + 13, 120)
+   store8(buf + eh_off + 14, 30)
+   store8(buf + eh_off + 15, 1)
+   store8(buf + eh_off + 16, 27)
+   store8(buf + eh_off + 17, 12)
+   store8(buf + eh_off + 18, 31)
+   store8(buf + eh_off + 19, 0)
+   return 24
+
 fun patch32(ar, pos, insn):
    put_u32(ar + 1900544, pos, insn)
    return 0
