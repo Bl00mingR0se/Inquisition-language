@@ -50,30 +50,42 @@ fun put_cstr(buf, off, s):
    store8(buf + off + i, 0)
    return off + i + 1
 
+fun align_up(v, a):
+   return ((v + a - 1) / a) * a
+
 fun emit1(ar, b):
-   st = ar + 65664
+   st = ar + 2101248
    pos = load64(st + 0)
-   store8(ar + 786432 + pos, b % 256)
+   if pos >= 8200000:
+      say("EMIT_FAIL code_cap_8MB")
+      syscall(93, 9)
+   store8(ar + 6461440 + pos, b % 256)
    store64(st + 0, pos + 1)
    return pos
 
 fun emit_u32(ar, v):
-   st = ar + 65664
+   st = ar + 2101248
    pos = load64(st + 0)
-   put_u32(ar + 786432, pos, v)
+   if pos >= 8200000:
+      say("EMIT_FAIL code_cap_8MB")
+      syscall(93, 9)
+   put_u32(ar + 6461440, pos, v)
    store64(st + 0, pos + 4)
    return pos
 
 fun emit_u64(ar, v):
-   st = ar + 65664
+   st = ar + 2101248
    pos = load64(st + 0)
-   put_u64(ar + 786432, pos, v)
+   if pos >= 8200000:
+      say("EMIT_FAIL code_cap_8MB")
+      syscall(93, 9)
+   put_u64(ar + 6461440, pos, v)
    store64(st + 0, pos + 8)
    return pos
 
 fun patch_rel32(ar, disp_pos, target):
    rel = target - (disp_pos + 4)
-   put_u32(ar + 786432, disp_pos, rel)
+   put_u32(ar + 6461440, disp_pos, rel)
    return 0
 
 fun emit_jmp_ph(ar):
@@ -95,12 +107,12 @@ fun emit_call_to(ar, target):
    return dp
 
 fun emit_call_iat(ar, iat_rva):
-   # FF 15 <disp32> ; .text file 512 == RVA 4096
+   # FF 15 <disp32> ; .text file 1024 == RVA 8192
    emit1(ar, 255)
    emit1(ar, 21)
    dp = emit_u32(ar, 0)
-   next_rva = 4096 + (dp - 512) + 4
-   put_u32(ar + 786432, dp, iat_rva - next_rva)
+   next_rva = 8192 + (dp - 1024) + 4
+   put_u32(ar + 6461440, dp, iat_rva - next_rva)
    return dp
 
 fun emit_movabs_rax(ar, v):
@@ -250,16 +262,16 @@ fun parse_u64(ar, off, n):
    return acc
 
 fun tok_k(ar, i):
-   return load64(ar + 262144 + i * 24)
+   return load64(ar + 15900672 + i * 24)
 
 fun tok_o(ar, i):
-   return load64(ar + 262144 + i * 24 + 8)
+   return load64(ar + 15900672 + i * 24 + 8)
 
 fun tok_l(ar, i):
-   return load64(ar + 262144 + i * 24 + 16)
+   return load64(ar + 15900672 + i * 24 + 16)
 
 fun find_eol(ar, pos):
-   st = ar + 65664
+   st = ar + 2101248
    ntok = load64(st + 72)
    j = pos
    cyc j < ntok and tok_k(ar, j) != 6 and tok_k(ar, j) != 9:
@@ -267,9 +279,9 @@ fun find_eol(ar, pos):
    return j
 
 fun find_local(ar, off, ln):
-   st = ar + 65664
+   st = ar + 2101248
    cnt = load64(st + 24)
-   lt = ar + 67840
+   lt = ar + 29267968
    i = 0
    cyc i < cnt:
       if streq_src(ar, load64(lt + i * 24), load64(lt + i * 24 + 8), off, ln) == 1:
@@ -281,12 +293,12 @@ fun add_local(ar, off, ln):
    idx = find_local(ar, off, ln)
    if idx >= 0:
       return idx
-   st = ar + 65664
+   st = ar + 2101248
    cnt = load64(st + 24)
-   if cnt >= 64:
-      say("EMIT_FAIL local_cap_64")
+   if cnt >= 1024:
+      say("EMIT_FAIL local_cap_1024")
       syscall(93, 9)
-   lt = ar + 67840
+   lt = ar + 29267968
    store64(lt + cnt * 24, off)
    store64(lt + cnt * 24 + 8, ln)
    store64(lt + cnt * 24 + 16, 0)
@@ -294,9 +306,9 @@ fun add_local(ar, off, ln):
    return cnt
 
 fun find_fn(ar, off, ln):
-   st = ar + 65664
+   st = ar + 2101248
    cnt = load64(st + 16)
-   ft = ar + 65792
+   ft = ar + 29005824
    i = 0
    cyc i < cnt:
       if streq_src(ar, load64(ft + i * 24), load64(ft + i * 24 + 8), off, ln) == 1:
@@ -305,12 +317,12 @@ fun find_fn(ar, off, ln):
    return 0 - 1
 
 fun add_fn(ar, off, ln, code_off):
-   st = ar + 65664
+   st = ar + 2101248
    cnt = load64(st + 16)
-   if cnt >= 85:
-      say("EMIT_FAIL fn_cap_85")
+   if cnt >= 8192:
+      say("EMIT_FAIL fn_cap_8192")
       syscall(93, 9)
-   ft = ar + 65792
+   ft = ar + 29005824
    store64(ft + cnt * 24, off)
    store64(ft + cnt * 24 + 8, ln)
    store64(ft + cnt * 24 + 16, code_off)
@@ -318,17 +330,39 @@ fun add_fn(ar, off, ln, code_off):
    return cnt
 
 fun add_ro_str(ar, src_off, slen, add_nl):
-   st = ar + 65664
+   st = ar + 2101248
    rpos = load64(st + 8)
-   ro = ar + 96512
+   ro = ar + 2131968
    start = rpos
    m = 0
-   cyc m < slen and rpos < 32700:
-      store8(ro + rpos, load8(ar + src_off + m))
+   cyc m < slen and rpos < 131000:
+      ch = load8(ar + src_off + m)
+      nx = 0
+      if ch == 92 and m + 1 < slen:
+         nx = load8(ar + src_off + m + 1)
+      # \n \t \r \\ \" \0 become one byte; any other backslash stays as written
+      code = 0 - 1
+      if nx == 110:
+         code = 10
+      if nx == 116:
+         code = 9
+      if nx == 114:
+         code = 13
+      if nx == 92:
+         code = 92
+      if nx == 34:
+         code = 34
+      if nx == 48:
+         code = 0
+      if code >= 0:
+         store8(ro + rpos, code)
+         m = m + 2
+      else:
+         store8(ro + rpos, ch)
+         m = m + 1
       rpos = rpos + 1
-      m = m + 1
-   if rpos >= 32700:
-      say("EMIT_FAIL ro_pool_32KB")
+   if rpos >= 131000:
+      say("EMIT_FAIL ro_pool_128KB")
       syscall(93, 9)
    if add_nl == 1:
       store8(ro + rpos, 10)
@@ -339,46 +373,92 @@ fun add_ro_str(ar, src_off, slen, add_nl):
    return start
 
 fun record_ro_patch(ar, imm_pos, ro_off):
-   st = ar + 65664
+   st = ar + 2101248
    rcnt = load64(st + 56)
-   rp = ar + 80128
-   if rcnt >= 1024:
-      say("EMIT_FAIL ro_cap_1024")
+   rp = ar + 29360128
+   if rcnt >= 32768:
+      say("EMIT_FAIL ro_cap_32768")
       syscall(93, 9)
-   if rcnt < 1024:
+   if rcnt < 32768:
       store64(rp + rcnt * 16, imm_pos)
       store64(rp + rcnt * 16 + 8, ro_off)
       store64(st + 56, rcnt + 1)
    return 0
 
-fun emit_fn_prologue(ar):
-   # push rbp; push r12; sub rsp, 2048; mov r12, rsp
-   emit1(ar, 85)
-   emit1(ar, 65)
-   emit1(ar, 84)
+# upper bound on the locals of one body (params and assignments); decides the stack probes
+fun frame_bound(ar, from, top):
+   ir_base = ar + 2267136
+   nir = load64(ar + 2101248 + 80)
+   n = 0
+   depth = 0
+   i = from
+   cyc i < nir:
+      op = load64(ir_base + i * 32)
+      if op == 1:
+         depth = 1
+      if op == 3:
+         if top == 0:
+            return n
+         depth = 0
+      if op == 2 or op == 10:
+         if top == 0 or depth == 0:
+            n = n + 1
+      i = i + 1
+   return n
+
+fun emit_frame_enter(ar, bound):
+   # Windows grows the stack one guard page at a time: touch each page of a big frame first
+   if bound >= 500:
+      # test [rsp - 4096], eax ; test [rsp - 8192], eax
+      emit1(ar, 133)
+      emit1(ar, 132)
+      emit1(ar, 36)
+      emit_u32(ar, 4294963200)
+      emit1(ar, 133)
+      emit1(ar, 132)
+      emit1(ar, 36)
+      emit_u32(ar, 4294959104)
+   # sub rsp, imm32 (filled in by patch_frame once the locals are known) ; mov r12, rsp
    emit1(ar, 72)
    emit1(ar, 129)
    emit1(ar, 236)
-   emit_u32(ar, 2048)
+   pos = emit_u32(ar, 0)
+   store64(ar + 2101248 + 96, pos)
    emit1(ar, 73)
    emit1(ar, 137)
    emit1(ar, 228)
    return 0
 
-fun emit_fn_epilogue(ar):
-   # add rsp, 2048; pop r12; pop rbp; ret
+fun patch_frame(ar):
+   st = ar + 2101248
+   put_u32(ar + 6461440, load64(st + 96), align_up(load64(st + 24) * 8, 16))
+   return 0
+
+fun emit_fn_prologue(ar, bound):
+   # push rbp; mov rbp, rsp; push r12; then the frame
+   emit1(ar, 85)
    emit1(ar, 72)
-   emit1(ar, 129)
-   emit1(ar, 196)
-   emit_u32(ar, 2048)
+   emit1(ar, 137)
+   emit1(ar, 229)
    emit1(ar, 65)
-   emit1(ar, 92)
+   emit1(ar, 84)
+   return emit_frame_enter(ar, bound)
+
+fun emit_fn_epilogue(ar):
+   # mov r12, [rbp - 8]; mov rsp, rbp; pop rbp; ret
+   emit1(ar, 76)
+   emit1(ar, 139)
+   emit1(ar, 101)
+   emit1(ar, 248)
+   emit1(ar, 72)
+   emit1(ar, 137)
+   emit1(ar, 236)
    emit1(ar, 93)
    emit1(ar, 195)
    return 0
 
 fun emit_exit_rax(ar):
-   # mov ecx, eax; and rsp, -16; sub rsp, 0x20; call [rip + ExitProcess IAT 0x11070]
+   # mov ecx, eax; and rsp, -16; sub rsp, 0x20; call [rip + ExitProcess]
    emit1(ar, 137)
    emit1(ar, 193)
    emit1(ar, 72)
@@ -389,7 +469,7 @@ fun emit_exit_rax(ar):
    emit1(ar, 131)
    emit1(ar, 236)
    emit1(ar, 32)
-   emit_call_iat(ar, 69792)
+   emit_call_iat(ar, 4256)
    return 0
 
 fun op_prec(oid):
@@ -725,15 +805,15 @@ fun emit_pop_syscall_reg(ar, idx):
    return 0
 
 fun record_call_patch(ar, disp_pos, name_off, name_len):
-   cnt = load64(ar + 1572864)
-   if cnt >= 1024:
-      say("EMIT_FAIL call_cap_1024")
+   cnt = load64(ar + 29884416)
+   if cnt >= 32768:
+      say("EMIT_FAIL call_cap_32768")
       syscall(93, 9)
-   cp = ar + 1572872 + cnt * 24
+   cp = ar + 29884424 + cnt * 24
    store64(cp + 0, disp_pos)
    store64(cp + 8, name_off)
    store64(cp + 16, name_len)
-   store64(ar + 1572864, cnt + 1)
+   store64(ar + 29884416, cnt + 1)
    return 0
 
 # ---- compile errors with line numbers, and whole-program checks ----
@@ -755,7 +835,7 @@ fun line_of(ar, at):
    return line
 fun emit_err_head(ar, at, no, nl):
    put_text("EMIT_FAIL line ")
-   print_u64(ar + 2240512, line_of(ar, at))
+   print_u64(ar + 2103296, line_of(ar, at))
    put_text(": ")
    if nl > 0:
       put_text("'")
@@ -771,9 +851,9 @@ fun emit_err(ar, at, msg, no, nl):
 fun arity_err(ar, no, nl, want, got):
    emit_err_head(ar, no, no, nl)
    put_text("takes ")
-   print_u64(ar + 2240512, want)
+   print_u64(ar + 2103296, want)
    put_text(" argument(s) but is given ")
-   print_u64(ar + 2240512, got)
+   print_u64(ar + 2103296, got)
    say("")
    syscall(93, 9)
    return 0
@@ -802,8 +882,8 @@ fun builtin_args(ar, no, nl):
       return 0 - 2
    return 0 - 1
 fun fun_params(ar, no, nl):
-   tab = ar + 2228224
-   n = load64(ar + 2240576)
+   tab = ar + 31000000
+   n = load64(ar + 2101408)
    i = 0
    cyc i < n:
       if streq_src(ar, load64(tab + i * 24), load64(tab + i * 24 + 8), no, nl) == 1:
@@ -834,9 +914,9 @@ fun check_no_colon(ar, a, b):
          emit_err(ar, tok_o(ar, b - 1), "':' is not expected here", 0, 0)
    return 0
 fun check_program(ar):
-   ir_base = ar + 131072
-   nir = load64(ar + 65664 + 80)
-   tab = ar + 2228224
+   ir_base = ar + 2267136
+   nir = load64(ar + 2101248 + 80)
+   tab = ar + 31000000
    nf = 0
    cur = 0 - 1
    i = 0
@@ -850,15 +930,15 @@ fun check_program(ar):
             emit_err(ar, ta, "is the name of a built-in; rename your function", ta, tb)
          if fun_params(ar, ta, tb) >= 0:
             emit_err(ar, ta, "is defined twice", ta, tb)
-         if nf >= 85:
-            say("EMIT_FAIL fn_cap_85")
+         if nf >= 8192:
+            say("EMIT_FAIL fn_cap_8192")
             syscall(93, 9)
          store64(tab + nf * 24, ta)
          store64(tab + nf * 24 + 8, tb)
          store64(tab + nf * 24 + 16, 0)
          cur = nf
          nf = nf + 1
-         store64(ar + 2240576, nf)
+         store64(ar + 2101408, nf)
       if op == 2 and cur >= 0:
          store64(tab + cur * 24 + 16, load64(tab + cur * 24 + 16) + 1)
       if op == 3:
@@ -879,7 +959,7 @@ fun check_program(ar):
          emit_err(ar, ta, "field assignment ('.') is not supported by this compiler yet", ta, tb)
       i = i + 1
    # a number with a decimal point would otherwise read as an integer
-   ntok = load64(ar + 65664 + 72)
+   ntok = load64(ar + 2101248 + 72)
    j = 0
    cyc j < ntok:
       if tok_k(ar, j) == 2:
@@ -916,21 +996,21 @@ fun skip_module(ar, i, end_pos):
       i = i + 2
    return i
 fun mark_set(ar, li):
-   store64(ar + 67840 + li * 24 + 16, 1)
+   store64(ar + 29267968 + li * 24 + 16, 1)
    return 0
 # control-stack index of the innermost cyc, or -1
 fun loop_top(ar):
-   k = load64(ar + 65664 + 32)
+   k = load64(ar + 2101248 + 32)
    cyc k > 0:
       k = k - 1
-      if load64(ar + 2293760 + k * 24) == 4:
+      if load64(ar + 31457280 + k * 24) == 4:
          return k
    return 0 - 1
 fun is_top_var(ar, no, nl):
-   ir_base = ar + 131072
+   ir_base = ar + 2267136
    depth = 0
    i = 0
-   cyc i < load64(ar + 65664 + 80):
+   cyc i < load64(ar + 2101248 + 80):
       op = load64(ir_base + i * 32)
       if op == 1:
          depth = 1
@@ -942,21 +1022,21 @@ fun is_top_var(ar, no, nl):
       i = i + 1
    return 0
 fun unset_err(ar, no, nl):
-   if load64(ar + 65664 + 88) == 1:
+   if load64(ar + 2101248 + 88) == 1:
       if is_top_var(ar, no, nl) == 1:
          emit_err(ar, no, "is a top-level variable, which functions cannot read yet; pass it in", no, nl)
    emit_err(ar, no, "is read before it has a value", no, nl)
    return 0
 fun check_read(ar, li):
-   lt = ar + 67840
+   lt = ar + 29267968
    if load64(lt + li * 24 + 16) == 0:
       if loop_top(ar) < 0:
          unset_err(ar, load64(lt + li * 24), load64(lt + li * 24 + 8))
    return 0
 fun check_unset(ar):
-   lt = ar + 67840
+   lt = ar + 29267968
    i = 0
-   cyc i < load64(ar + 65664 + 24):
+   cyc i < load64(ar + 2101248 + 24):
       if load64(lt + i * 24 + 16) == 0:
          unset_err(ar, load64(lt + i * 24), load64(lt + i * 24 + 8))
       i = i + 1
@@ -1006,27 +1086,27 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       return 0
    if match_kw(ar + name_off, name_len, "win_write_file") == 1:
       emit_win_pop_n(ar, 4)
-      emit_win_call_body(ar, 69784, 0)
+      emit_win_call_body(ar, 4248, 0)
       return 0
    if match_kw(ar + name_off, name_len, "win_read_file") == 1:
       emit_win_pop_n(ar, 4)
-      emit_win_call_body(ar, 69808, 0)
+      emit_win_call_body(ar, 4272, 0)
       return 0
    if match_kw(ar + name_off, name_len, "win_close_handle") == 1:
       emit_win_pop_n(ar, 1)
-      emit_win_call_body(ar, 69816, 0)
+      emit_win_call_body(ar, 4280, 0)
       return 0
    if match_kw(ar + name_off, name_len, "win_virtual_alloc") == 1:
       emit_win_pop_n(ar, 4)
-      emit_win_call_body(ar, 69824, 0)
+      emit_win_call_body(ar, 4288, 0)
       return 0
    if match_kw(ar + name_off, name_len, "win_virtual_free") == 1:
       emit_win_pop_n(ar, 3)
-      emit_win_call_body(ar, 69832, 0)
+      emit_win_call_body(ar, 4296, 0)
       return 0
    if match_kw(ar + name_off, name_len, "win_exit") == 1:
       emit_win_pop_n(ar, 1)
-      emit_win_call_body(ar, 69792, 0)
+      emit_win_call_body(ar, 4256, 0)
       return 0
    if match_kw(ar + name_off, name_len, "win_open_r") == 1:
       emit_win_pop_n(ar, 1)
@@ -1038,7 +1118,7 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit1(ar, 77)
       emit1(ar, 49)
       emit1(ar, 201)
-      emit_win_call_body(ar, 69800, 3)
+      emit_win_call_body(ar, 4264, 3)
       return 0
    if match_kw(ar + name_off, name_len, "win_open_w") == 1:
       emit_win_pop_n(ar, 1)
@@ -1050,7 +1130,7 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit1(ar, 77)
       emit1(ar, 49)
       emit1(ar, 201)
-      emit_win_call_body(ar, 69800, 2)
+      emit_win_call_body(ar, 4264, 2)
       return 0
    if match_kw(ar + name_off, name_len, "syscall") == 1:
       k = nargs - 1
@@ -1096,10 +1176,10 @@ fun emit_say_stmt(ar, ta, tb):
       emit1(ar, 21)
       dp = emit_u32(ar, 0)
       record_ro_patch(ar, dp, ro_off)
-      # mov r8d, sl + 1
+      # mov r8d, length after escapes (newline included)
       emit1(ar, 65)
       emit1(ar, 184)
-      emit_u32(ar, sl + 1)
+      emit_u32(ar, load64(ar + 2101248 + 8) - ro_off - 1)
       # lea r9, [rsp + 0x28]
       emit1(ar, 76)
       emit1(ar, 141)
@@ -1113,8 +1193,8 @@ fun emit_say_stmt(ar, ta, tb):
       emit1(ar, 36)
       emit1(ar, 32)
       emit_u32(ar, 0)
-      # call [rip + WriteFile IAT 0x11068]
-      emit_call_iat(ar, 69784)
+      # call [rip + WriteFile]
+      emit_call_iat(ar, 4248)
       # mov rsp, rbp; pop rbp
       emit1(ar, 72)
       emit1(ar, 137)
@@ -1135,7 +1215,7 @@ fun emit_sc_begin(ar, oid):
    return emit_u32(ar, 0)
 fun emit_sc_end(ar, kind, pos):
    if kind == 5:
-      patch_rel32(ar, pos, load64(ar + 65664))
+      patch_rel32(ar, pos, load64(ar + 2101248))
    emit1(ar, 72)
    emit1(ar, 133)
    emit1(ar, 192)
@@ -1146,7 +1226,7 @@ fun emit_sc_end(ar, kind, pos):
    emit1(ar, 182)
    emit1(ar, 192)
    if kind == 4:
-      patch_rel32(ar, pos, load64(ar + 65664))
+      patch_rel32(ar, pos, load64(ar + 2101248))
    return 0
 fun pend_prec(kind, val):
    if kind == 1:
@@ -1160,8 +1240,8 @@ fun emit_pending(ar, kind, val):
       return 0
    return emit_sc_end(ar, kind, val)
 fun flush_ops_prec(ar, min_prec):
-   st = ar + 65664
-   ostk = ar + 2097152
+   st = ar + 2101248
+   ostk = ar + 14876672
    done = 0
    cyc done == 0:
       otop = load64(st + 40)
@@ -1178,8 +1258,8 @@ fun flush_ops_prec(ar, min_prec):
    return 0
 
 fun flush_to_paren(ar):
-   st = ar + 65664
-   ostk = ar + 2097152
+   st = ar + 2101248
+   ostk = ar + 14876672
    done = 0
    cyc done == 0:
       otop = load64(st + 40)
@@ -1196,7 +1276,7 @@ fun flush_to_paren(ar):
    return 0
 
 fun binary_op(ar, oid):
-   st = ar + 65664
+   st = ar + 2101248
    flush_ops_prec(ar, op_prec(oid))
    kind = 1
    val = oid
@@ -1206,18 +1286,18 @@ fun binary_op(ar, oid):
    else:
       emit1(ar, 80)
    ot = load64(st + 40)
-   store64(ar + 2097152 + ot * 16, kind)
-   store64(ar + 2097152 + ot * 16 + 8, val)
+   store64(ar + 14876672 + ot * 16, kind)
+   store64(ar + 14876672 + ot * 16 + 8, val)
    store64(st + 40, ot + 1)
    return 0
 fun operator_tok(ar, i, expect_val):
    o = tok_o(ar, i)
    ln = tok_l(ar, i)
    if tok_k(ar, i) == 4 and match_kw(ar + o, ln, "not") == 1:
-      ot = load64(ar + 65664 + 40)
-      store64(ar + 2097152 + ot * 16, 1)
-      store64(ar + 2097152 + ot * 16 + 8, 19)
-      store64(ar + 65664 + 40, ot + 1)
+      ot = load64(ar + 2101248 + 40)
+      store64(ar + 14876672 + ot * 16, 1)
+      store64(ar + 14876672 + ot * 16 + 8, 19)
+      store64(ar + 2101248 + 40, ot + 1)
       return 1
    oid = op_id_from_tok(ar, i)
    if oid == 0:
@@ -1229,8 +1309,8 @@ fun operator_tok(ar, i, expect_val):
    binary_op(ar, oid)
    return 1
 fun comma_tok(ar, o, expect_val):
-   st = ar + 65664
-   ostk = ar + 2097152
+   st = ar + 2101248
+   ostk = ar + 14876672
    if expect_val == 1:
       emit_err(ar, o, "needs a value before ','", 0, 0)
    flush_to_paren(ar)
@@ -1243,12 +1323,12 @@ fun comma_tok(ar, o, expect_val):
       emit_err(ar, o, "',' is only used between the arguments of a call", 0, 0)
    emit1(ar, 80)
    cc = load64(ostk + (ot - 1) * 16 + 8)
-   store64(ar + 2162688 + cc * 24 + 16, load64(ar + 2162688 + cc * 24 + 16) + 1)
+   store64(ar + 2111552 + cc * 24 + 16, load64(ar + 2111552 + cc * 24 + 16) + 1)
    return 0
 fun emit_expr(ar, start, end_pos):
-   st = ar + 65664
-   ostk = ar + 2097152
-   ctab = ar + 2162688
+   st = ar + 2101248
+   ostk = ar + 14876672
+   ctab = ar + 2111552
    store64(st + 40, 0)
    store64(st + 48, 0)
    expect_val = 1
@@ -1258,8 +1338,8 @@ fun emit_expr(ar, start, end_pos):
       if load64(st + 40) >= 4096:
          say("EMIT_FAIL expr_depth_4096")
          syscall(93, 9)
-      if load64(st + 48) >= 1024:
-         say("EMIT_FAIL call_nest_1024")
+      if load64(st + 48) >= 850:
+         say("EMIT_FAIL call_nest_850")
          syscall(93, 9)
       i = skip_module(ar, i, end_pos)
       k = tok_k(ar, i)
@@ -1375,10 +1455,10 @@ fun report_undefined(ar, no, nl):
    return 0
 
 fun patch_call_table(ar):
-   cnt = load64(ar + 1572864)
+   cnt = load64(ar + 29884416)
    i = 0
    cyc i < cnt:
-      cp = ar + 1572872 + i * 24
+      cp = ar + 29884424 + i * 24
       disp_pos = load64(cp + 0)
       no = load64(cp + 8)
       nl = load64(cp + 16)
@@ -1391,151 +1471,155 @@ fun patch_call_table(ar):
    return 0
 
 fun patch_ro_table(ar):
-   st = ar + 65664
+   st = ar + 2101248
    rcnt = load64(st + 56)
-   rp = ar + 80128
-   pe = ar + 786432
+   rp = ar + 29360128
+   pe = ar + 6461440
+   rdata_rva = 8192 + align_up(load64(st + 0) - 1024, 4096)
    i = 0
    cyc i < rcnt:
       dp = load64(rp + i * 16)
       roff = load64(rp + i * 16 + 8)
-      target_rva = 70144 + roff
-      next_rva = 4096 + (dp - 512) + 4
-      put_u32(pe, dp, target_rva - next_rva)
+      next_rva = 8192 + (dp - 1024) + 4
+      put_u32(pe, dp, rdata_rva + roff - next_rva)
       i = i + 1
    return 0
 
-fun write_pe_headers(pe):
-   i = 0
-   cyc i < 512:
-      store8(pe + i, 0)
-      i = i + 1
-   i = 66048
-   cyc i < 66560:
-      store8(pe + i, 0)
-      i = i + 1
-   # DOS header: MZ + e_lfanew = 0x80 (128)
+# one kernel32 import: lookup entry, address slot and name
+fun put_import(pe, k, name):
+   hint = 4096 + 248 + k * 24
+   put_u64(pe, 560 + k * 8, hint)
+   put_u64(pe, 656 + k * 8, hint)
+   put_cstr(pe, 762 + k * 24, name)
+   return 0
+
+# file: headers 0..511, .idata 512..1023, .text from 1024, .rdata after it
+fun write_pe(ar):
+   st = ar + 2101248
+   pe = ar + 6461440
+   code_end = load64(st + 0)
+   ro_len = load64(st + 8)
+   code_len = code_end - 1024
+   text_raw = align_up(code_len, 512)
+   rdata_rva = 8192 + align_up(code_len, 4096)
+   rdata_off = 1024 + text_raw
+   ro_size = ro_len
+   if ro_size == 0:
+      ro_size = 1
+   rdata_raw = align_up(ro_size, 512)
+   file_sz = rdata_off + rdata_raw
+   zp = 0
+   cyc zp < 1024:
+      store8(pe + zp, 0)
+      zp = zp + 1
+   zp = code_end
+   cyc zp < file_sz:
+      store8(pe + zp, 0)
+      zp = zp + 1
+   ro = ar + 2131968
+   m = 0
+   cyc m < ro_len:
+      store8(pe + rdata_off + m, load8(ro + m))
+      m = m + 1
+
+   # DOS header: MZ, PE header at 128
    store8(pe + 0, 77)
    store8(pe + 1, 90)
    put_u32(pe, 60, 128)
-
-   # PE\0\0 signature @ 0x80
+   # PE signature and COFF header: AMD64, 3 sections, EXECUTABLE | LARGE_ADDRESS_AWARE
    store8(pe + 128, 80)
    store8(pe + 129, 69)
-
-   # COFF header @ 132: AMD64, 2 sections, OptSz=240, Chars=0x22
    put_u16(pe, 132, 34404)
-   put_u16(pe, 134, 2)
+   put_u16(pe, 134, 3)
    put_u16(pe, 148, 240)
    put_u16(pe, 150, 34)
 
-   # PE32+ Optional header @ 152
-   put_u16(pe, 152, 523)              # Magic = 0x020B
-   put_u32(pe, 168, 4096)             # AddressOfEntryPoint = 0x1000
-   put_u32(pe, 172, 4096)             # BaseOfCode = 0x1000
+   # PE32+ optional header
+   put_u16(pe, 152, 523)
+   put_u32(pe, 156, text_raw)
+   put_u32(pe, 160, rdata_raw + 512)
+   put_u32(pe, 168, 8192)               # entry point
+   put_u32(pe, 172, 8192)               # BaseOfCode
    put_u64_hilo(pe, 176, 1073741824, 1) # ImageBase = 0x140000000
-   put_u32(pe, 184, 4096)             # SectionAlignment = 0x1000
-   put_u32(pe, 188, 512)              # FileAlignment = 0x200
-   put_u16(pe, 192, 6)                # MajorOSVersion
-   put_u16(pe, 200, 6)                # MajorSubsystemVersion
-   put_u32(pe, 208, 77824)            # SizeOfImage = 0x13000
-   put_u32(pe, 212, 512)              # SizeOfHeaders = 0x200
-   put_u16(pe, 220, 3)                # Subsystem = WINDOWS_CUI
-   put_u16(pe, 222, 256)              # NX_COMPAT
-   put_u64(pe, 224, 1048576)          # SizeOfStackReserve = 1MB
+   put_u32(pe, 184, 4096)               # SectionAlignment
+   put_u32(pe, 188, 512)                # FileAlignment
+   put_u16(pe, 192, 6)                  # OS version
+   put_u16(pe, 200, 6)                  # subsystem version
+   put_u32(pe, 208, rdata_rva + align_up(ro_size, 4096))
+   put_u32(pe, 212, 512)                # SizeOfHeaders
+   put_u16(pe, 220, 3)                  # console program
+   put_u16(pe, 222, 256)                # NX_COMPAT: stack and data never execute
+   put_u64(pe, 224, 8388608)            # 8 MB stack, like Linux
    put_u64(pe, 232, 4096)
-   put_u64(pe, 240, 1048576)          # SizeOfHeapReserve = 1MB
+   put_u64(pe, 240, 1048576)
    put_u64(pe, 248, 4096)
    put_u32(pe, 260, 16)
-
-   # DataDirectory[1] Import Table @ 272 -> RVA 0x11000 (69632), size 40
-   put_u32(pe, 272, 69632)
+   put_u32(pe, 272, 4096)               # import table
    put_u32(pe, 276, 40)
-   # DataDirectory[12] IAT @ 360 -> RVA 0x11090 (69776), size 80 (9 imports + null)
-   put_u32(pe, 360, 69776)
-   put_u32(pe, 364, 80)
+   put_u32(pe, 360, 4240)               # import address table
+   put_u32(pe, 364, 88)
 
-   # Section 1: .text @ 392 (file 0x200..0x10200, RVA 0x1000..0x11000)
-   put_cstr(pe, 392, ".text")
-   put_u32(pe, 400, 65536)
+   # no section is both writable and executable
+   put_cstr(pe, 392, ".idata")
+   put_u32(pe, 400, 512)
    put_u32(pe, 404, 4096)
-   put_u32(pe, 408, 65536)
+   put_u32(pe, 408, 512)
    put_u32(pe, 412, 512)
-   put_u32(pe, 428, 1610612768)       # 0x60000020 CNT_CODE|MEM_EXECUTE|MEM_READ
+   put_u32(pe, 428, 1073741888)         # read
+   put_cstr(pe, 432, ".text")
+   put_u32(pe, 440, code_len)
+   put_u32(pe, 444, 8192)
+   put_u32(pe, 448, text_raw)
+   put_u32(pe, 452, 1024)
+   put_u32(pe, 468, 1610612768)         # code, read, execute
+   put_cstr(pe, 472, ".rdata")
+   put_u32(pe, 480, ro_size)
+   put_u32(pe, 484, rdata_rva)
+   put_u32(pe, 488, rdata_raw)
+   put_u32(pe, 492, rdata_off)
+   put_u32(pe, 508, 1073741888)         # read
 
-   # Section 2: .rdata @ 432 (file 0x10200..0x12200, RVA 0x11000..0x13000)
-   put_cstr(pe, 432, ".rdata")
-   put_u32(pe, 440, 8192)
-   put_u32(pe, 444, 69632)
-   put_u32(pe, 448, 8192)
-   put_u32(pe, 452, 66048)
-   put_u32(pe, 468, 1073741888)       # 0x40000040 CNT_INITIALIZED_DATA|MEM_READ
-
-   # .rdata @ file offset 66048 (0x10200) == RVA 69632 (0x11000)
-   put_u32(pe, 66048, 69696)          # OFT = 0x11040 (file 66112)
-   put_u32(pe, 66060, 69856)          # Name = 0x110E0 (file 66272)
-   put_u32(pe, 66064, 69776)          # FT = 0x11090 (file 66192)
-
-   # INT @ 0x10240 (66112) -> RVA 0x11040 (9 kernel32 imports + null)
-   put_u64(pe, 66112, 69872)          # GetStdHandle
-   put_u64(pe, 66120, 69888)          # WriteFile
-   put_u64(pe, 66128, 69904)          # ExitProcess
-   put_u64(pe, 66136, 69920)          # CreateFileA
-   put_u64(pe, 66144, 69936)          # ReadFile
-   put_u64(pe, 66152, 69952)          # CloseHandle
-   put_u64(pe, 66160, 69968)          # VirtualAlloc
-   put_u64(pe, 66168, 69984)          # VirtualFree
-   put_u64(pe, 66176, 70000)          # CreateProcessA
-
-   # IAT @ 0x10290 (66192) -> RVA 0x11090 (9 kernel32 imports + null)
-   put_u64(pe, 66192, 69872)          # GetStdHandle   (IAT 69776)
-   put_u64(pe, 66200, 69888)          # WriteFile      (IAT 69784)
-   put_u64(pe, 66208, 69904)          # ExitProcess    (IAT 69792)
-   put_u64(pe, 66216, 69920)          # CreateFileA    (IAT 69800)
-   put_u64(pe, 66224, 69936)          # ReadFile       (IAT 69808)
-   put_u64(pe, 66232, 69952)          # CloseHandle    (IAT 69816)
-   put_u64(pe, 66240, 69968)          # VirtualAlloc   (IAT 69824)
-   put_u64(pe, 66248, 69984)          # VirtualFree    (IAT 69832)
-   put_u64(pe, 66256, 70000)          # CreateProcessA (IAT 69840)
-
-   # DLL + Hint/Name table @ 0x102E0..0x10383 (rodata starts at 0x10400 = RVA 70144)
-   put_cstr(pe, 66272, "kernel32.dll")   # RVA 69856
-   put_cstr(pe, 66290, "GetStdHandle")   # Hint/Name RVA 69872
-   put_cstr(pe, 66306, "WriteFile")      # Hint/Name RVA 69888
-   put_cstr(pe, 66322, "ExitProcess")    # Hint/Name RVA 69904
-   put_cstr(pe, 66338, "CreateFileA")    # Hint/Name RVA 69920
-   put_cstr(pe, 66354, "ReadFile")       # Hint/Name RVA 69936
-   put_cstr(pe, 66370, "CloseHandle")    # Hint/Name RVA 69952
-   put_cstr(pe, 66386, "VirtualAlloc")   # Hint/Name RVA 69968
-   put_cstr(pe, 66402, "VirtualFree")    # Hint/Name RVA 69984
-   put_cstr(pe, 66418, "CreateProcessA") # Hint/Name RVA 70000
-   return 512
+   # .idata at file 512 = RVA 4096: descriptor, lookup table (+48), addresses (+144), names (+232)
+   put_u32(pe, 512, 4144)
+   put_u32(pe, 524, 4328)
+   put_u32(pe, 528, 4240)
+   put_cstr(pe, 744, "kernel32.dll")
+   put_import(pe, 0, "GetStdHandle")
+   put_import(pe, 1, "WriteFile")
+   put_import(pe, 2, "ExitProcess")
+   put_import(pe, 3, "CreateFileA")
+   put_import(pe, 4, "ReadFile")
+   put_import(pe, 5, "CloseHandle")
+   put_import(pe, 6, "VirtualAlloc")
+   put_import(pe, 7, "VirtualFree")
+   put_import(pe, 8, "CreateProcessA")
+   return file_sz
 
 fun push_defer(ar, ta, tb):
-   st = ar + 65664
+   st = ar + 2101248
    dc = load64(st + 112)
-   if dc >= 16:
-      say("EMIT_FAIL defer_cap_16")
+   if dc >= 128:
+      say("EMIT_FAIL defer_cap_128")
       syscall(93, 9)
-   if dc < 16:
-      dt = ar + 129280
+   if dc < 128:
+      dt = ar + 2263040
       store64(dt + dc * 16, ta)
       store64(dt + dc * 16 + 8, tb)
-      store64(ar + 2236416 + dc * 8, load64(st + 32))
+      store64(ar + 31344064 + dc * 8, load64(st + 32))
       store64(st + 112, dc + 1)
    return 0
 
 fun flush_defers_from(ar, depth):
-   st = ar + 65664
+   st = ar + 2101248
    dc = load64(st + 112)
    if dc == 0:
       return 0
-   if load64(ar + 2236416 + (dc - 1) * 8) < depth:
+   if load64(ar + 31344064 + (dc - 1) * 8) < depth:
       return 0
-   dt = ar + 129280
+   dt = ar + 2263040
    emit1(ar, 80)
    k = dc
-   cyc k > 0 and load64(ar + 2236416 + (k - 1) * 8) >= depth:
+   cyc k > 0 and load64(ar + 31344064 + (k - 1) * 8) >= depth:
       k = k - 1
       da = load64(dt + k * 16)
       db = load64(dt + k * 16 + 8)
@@ -1549,19 +1633,19 @@ fun flush_defers(ar):
    return flush_defers_from(ar, 0)
 
 fun drop_defers(ar, depth):
-   st = ar + 65664
+   st = ar + 2101248
    dc = load64(st + 112)
-   cyc dc > 0 and load64(ar + 2236416 + (dc - 1) * 8) >= depth:
+   cyc dc > 0 and load64(ar + 31344064 + (dc - 1) * 8) >= depth:
       dc = dc - 1
    store64(st + 112, dc)
    return 0
 fun patch_breaks(ar, ct):
-   bl = ar + 2232320
-   n = load64(ar + 2240584)
+   bl = ar + 31327680
+   n = load64(ar + 2101416)
    cyc n > 0 and load64(bl + (n - 1) * 16) == ct:
       n = n - 1
-      patch_rel32(ar, load64(bl + n * 16 + 8), load64(ar + 65664))
-   store64(ar + 2240584, n)
+      patch_rel32(ar, load64(bl + n * 16 + 8), load64(ar + 2101248))
+   store64(ar + 2101416, n)
    return 0
 # stop (18) and skip (19)
 fun loop_jump(ar, op, at):
@@ -1573,33 +1657,33 @@ fun loop_jump(ar, op, at):
    flush_defers_from(ar, lp + 1)
    dp = emit_jmp_ph(ar)
    if op == 19:
-      patch_rel32(ar, dp, load64(ar + 2293760 + lp * 24 + 16))
+      patch_rel32(ar, dp, load64(ar + 31457280 + lp * 24 + 16))
       return 0
-   n = load64(ar + 2240584)
-   if n >= 256:
-      say("EMIT_FAIL stop_cap_256")
+   n = load64(ar + 2101416)
+   if n >= 1024:
+      say("EMIT_FAIL stop_cap_1024")
       syscall(93, 9)
-   store64(ar + 2232320 + n * 16, lp)
-   store64(ar + 2232320 + n * 16 + 8, dp)
-   store64(ar + 2240584, n + 1)
+   store64(ar + 31327680 + n * 16, lp)
+   store64(ar + 31327680 + n * 16 + 8, dp)
+   store64(ar + 2101416, n + 1)
    return 0
 fun compile_ir(ar):
-   st = ar + 65664
-   ir_base = ar + 131072
+   st = ar + 2101248
+   ir_base = ar + 2267136
    nir = load64(st + 80)
    check_program(ar)
-   ctrl = ar + 2293760
-   store64(ar + 1572864, 0)
+   ctrl = ar + 31457280
+   store64(ar + 29884416, 0)
 
-   store64(st + 0, 512)
-   # sub rsp, 0x38; mov ecx, -11; call [rip + GetStdHandle IAT 0x11060]; mov r15, rax
+   store64(st + 0, 1024)
+   # sub rsp, 0x38; mov ecx, -11; call [rip + GetStdHandle]; mov r15, rax
    emit1(ar, 72)
    emit1(ar, 131)
    emit1(ar, 236)
    emit1(ar, 56)
    emit1(ar, 185)
    emit_u32(ar, 0 - 11)
-   emit_call_iat(ar, 69776)
+   emit_call_iat(ar, 4240)
    emit1(ar, 73)
    emit1(ar, 137)
    emit1(ar, 199)
@@ -1621,7 +1705,7 @@ fun compile_ir(ar):
          store64(st + 24, 0)
          store64(st + 112, 0)
          add_fn(ar, ta, tb, load64(st + 0))
-         emit_fn_prologue(ar)
+         emit_fn_prologue(ar, frame_bound(ar, i, 0))
       else:
          if op == 2 and in_f == 1:
             lidx = add_local(ar, ta, tb)
@@ -1636,6 +1720,7 @@ fun compile_ir(ar):
                flush_defers(ar)
                check_unset(ar)
                emit_fn_epilogue(ar)
+               patch_frame(ar)
                in_f = 0
                store64(st + 88, 0)
             else:
@@ -1728,13 +1813,7 @@ fun compile_ir(ar):
    patch_rel32(ar, entry_dp, load64(st + 0))
    store64(st + 24, 0)
    store64(st + 112, 0)
-   emit1(ar, 72)
-   emit1(ar, 129)
-   emit1(ar, 236)
-   emit_u32(ar, 2048)
-   emit1(ar, 73)
-   emit1(ar, 137)
-   emit1(ar, 228)
+   emit_frame_enter(ar, frame_bound(ar, 0, 1))
 
    i = 0
    in_f = 0
@@ -1838,15 +1917,16 @@ fun compile_ir(ar):
    check_unset(ar)
    emit_movabs_rax(ar, 0)
    emit_exit_rax(ar)
+   patch_frame(ar)
    patch_call_table(ar)
    patch_ro_table(ar)
    return 0
 
 fun main_win64():
-   ar = syscall(222, 0, 3866624, 3, 34, 0 - 1, 0)
-   if ar == 0 or ar == 0 - 1:
+   ar = syscall(222, 0, 33554432, 3, 34, 0 - 1, 0)
+   if ar <= 0:
       return 1
-   st = ar + 65664
+   st = ar + 2101248
    z = 0
    cyc z < 128:
       store8(st + z, 0)
@@ -1854,96 +1934,75 @@ fun main_win64():
 
    fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_src < 0:
-      syscall(215, ar, 3866624)
+      syscall(215, ar, 33554432)
       return 2
-   sread = syscall(63, fd_src, ar, 65535)
-   if sread >= 65535:
-      say("EMIT_FAIL src_cap_64KB")
+   sread = syscall(63, fd_src, ar, 2097152)
+   if sread >= 2097152:
+      say("EMIT_FAIL src_cap_2MB")
       syscall(93, 9)
    syscall(57, fd_src)
    if sread < 0:
-      syscall(215, ar, 3866624)
+      syscall(215, ar, 33554432)
       return 3
    store8(ar + sread, 0)
    store64(st + 64, sread)
 
    fd_ir = syscall(56, 0 - 100, "ir.tmp", 0, 0)
    if fd_ir < 0:
-      syscall(215, ar, 3866624)
+      syscall(215, ar, 33554432)
       return 4
-   ir_read = syscall(63, fd_ir, ar + 131072, 131072)
-   if ir_read >= 131072:
-      say("EMIT_FAIL ir_cap_128KB")
+   ir_read = syscall(63, fd_ir, ar + 2267136, 4194304)
+   if ir_read >= 4194304:
+      say("EMIT_FAIL ir_cap_4MB")
       syscall(93, 9)
    syscall(57, fd_ir)
-   if ir_read <= 0:
-      syscall(215, ar, 3866624)
+   if ir_read < 0:
+      syscall(215, ar, 33554432)
       return 5
    store64(st + 80, ir_read / 32)
 
    fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
-      syscall(215, ar, 3866624)
+      syscall(215, ar, 33554432)
       return 6
-   tread = syscall(63, fd_tok, ar + 262144, 524280)
-   if tread >= 524280:
-      say("EMIT_FAIL tok_cap_512KB")
+   tread = syscall(63, fd_tok, ar + 15900672, 12582912)
+   if tread >= 12582912:
+      say("EMIT_FAIL tok_cap_12MB")
       syscall(93, 9)
    syscall(57, fd_tok)
-   if tread <= 0:
-      syscall(215, ar, 3866624)
+   if tread < 0:
+      syscall(215, ar, 33554432)
       return 7
    store64(st + 72, tread / 24)
 
    compile_ir(ar)
-
-   code_end = load64(st + 0)
-   ro_len = load64(st + 8)
-   ro = ar + 96512
-   pe = ar + 786432
-   if code_end > 66048:
-      say("EMIT_FAIL pe_code_cap_64KB")
-      syscall(93, 9)
-   if ro_len > 7900:
-      say("EMIT_FAIL pe_rodata_cap_7900")
-      syscall(93, 9)
-   # Zero pad .text tail and .rdata user tail
-   zp = code_end
-   cyc zp < 66048:
-      store8(pe + zp, 0)
-      zp = zp + 1
-   zp = 66560
-   cyc zp < 74240:
-      store8(pe + zp, 0)
-      zp = zp + 1
-   # Copy user .rodata strings to file offset 0x10300 (66304) == RVA 0x11100 (69888)
-   m = 0
-   cyc m < ro_len and m < 7900:
-      store8(pe + 66560 + m, load8(ro + m))
-      m = m + 1
-   write_pe_headers(pe)
+   file_sz = write_pe(ar)
 
    fd_out = syscall(56, 0 - 100, "out.exe.part", 577, 493)
    if fd_out < 0:
-      syscall(215, ar, 3866624)
+      syscall(215, ar, 33554432)
       return 8
-   syscall(64, fd_out, pe, 74240)
+   if syscall(64, fd_out, ar + 6461440, file_sz) != file_sz:
+      syscall(215, ar, 33554432)
+      return 8
    syscall(57, fd_out)
    rc = syscall(38, 0 - 100, "out.exe.part", 0 - 100, "out.exe")
    if rc < 0:
-      syscall(215, ar, 3866624)
+      syscall(215, ar, 33554432)
       return 9
 
-   nbuf = ar + 65536
+   nbuf = ar + 2103296
    say("INQ_WIN64_FULL OK")
-   syscall(64, 1, "exe=74240 code=", 15)
-   print_u64(nbuf, code_end - 512)
+   syscall(64, 1, "exe=", 4)
+   print_u64(nbuf, file_sz)
+   syscall(64, 1, " code=", 6)
+   print_u64(nbuf, load64(st + 0) - 1024)
    syscall(64, 1, " ro=", 4)
-   print_u64(nbuf, ro_len)
+   print_u64(nbuf, load64(st + 8))
    syscall(64, 1, " fn=", 4)
    print_u64(nbuf, load64(st + 16))
    say("")
-   syscall(215, ar, 3866624)
+   syscall(215, ar, 33554432)
    return 0
 
 return main_win64()

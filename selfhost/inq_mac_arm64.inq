@@ -58,15 +58,21 @@ fun put_cstr16(buf, off, s):
       i = i + 1
    return off + 16
 
+fun align_up(v, a):
+   return ((v + a - 1) / a) * a
+
 fun emit32(ar, insn):
-   st = ar + 65664
+   st = ar + 2101248
    pos = load64(st + 0)
-   put_u32(ar + 786432, pos, insn)
+   if pos >= 8200000:
+      say("EMIT_FAIL code_cap_8MB")
+      syscall(93, 9)
+   put_u32(ar + 6461440, pos, insn)
    store64(st + 0, pos + 4)
    return pos
 
 fun patch32(ar, pos, insn):
-   put_u32(ar + 786432, pos, insn)
+   put_u32(ar + 6461440, pos, insn)
    return 0
 
 fun emit_movz(ar, rd, imm16):
@@ -110,7 +116,7 @@ fun emit_jz_far(ar):
    return emit32(ar, 335544320)
 
 fun emit_bl(ar, target):
-   st = ar + 65664
+   st = ar + 2101248
    pos = load64(st + 0)
    dw = (target - pos) / 4
    if dw < 0:
@@ -190,16 +196,16 @@ fun parse_u64(ar, off, n):
    return acc
 
 fun tok_k(ar, i):
-   return load64(ar + 262144 + i * 24)
+   return load64(ar + 15900672 + i * 24)
 
 fun tok_o(ar, i):
-   return load64(ar + 262144 + i * 24 + 8)
+   return load64(ar + 15900672 + i * 24 + 8)
 
 fun tok_l(ar, i):
-   return load64(ar + 262144 + i * 24 + 16)
+   return load64(ar + 15900672 + i * 24 + 16)
 
 fun find_eol(ar, pos):
-   st = ar + 65664
+   st = ar + 2101248
    ntok = load64(st + 72)
    j = pos
    cyc j < ntok and tok_k(ar, j) != 6 and tok_k(ar, j) != 9:
@@ -207,9 +213,9 @@ fun find_eol(ar, pos):
    return j
 
 fun find_local(ar, off, ln):
-   st = ar + 65664
+   st = ar + 2101248
    cnt = load64(st + 24)
-   lt = ar + 67840
+   lt = ar + 29267968
    i = 0
    cyc i < cnt:
       if streq_src(ar, load64(lt + i * 24), load64(lt + i * 24 + 8), off, ln) == 1:
@@ -221,12 +227,12 @@ fun add_local(ar, off, ln):
    idx = find_local(ar, off, ln)
    if idx >= 0:
       return idx
-   st = ar + 65664
+   st = ar + 2101248
    cnt = load64(st + 24)
-   if cnt >= 64:
-      say("EMIT_FAIL local_cap_64")
+   if cnt >= 1024:
+      say("EMIT_FAIL local_cap_1024")
       syscall(93, 9)
-   lt = ar + 67840
+   lt = ar + 29267968
    store64(lt + cnt * 24, off)
    store64(lt + cnt * 24 + 8, ln)
    store64(lt + cnt * 24 + 16, 0)
@@ -234,9 +240,9 @@ fun add_local(ar, off, ln):
    return cnt
 
 fun find_fn(ar, off, ln):
-   st = ar + 65664
+   st = ar + 2101248
    cnt = load64(st + 16)
-   ft = ar + 65792
+   ft = ar + 29005824
    i = 0
    cyc i < cnt:
       if streq_src(ar, load64(ft + i * 24), load64(ft + i * 24 + 8), off, ln) == 1:
@@ -245,12 +251,12 @@ fun find_fn(ar, off, ln):
    return 0 - 1
 
 fun add_fn(ar, off, ln, code_off):
-   st = ar + 65664
+   st = ar + 2101248
    cnt = load64(st + 16)
-   if cnt >= 85:
-      say("EMIT_FAIL fn_cap_85")
+   if cnt >= 8192:
+      say("EMIT_FAIL fn_cap_8192")
       syscall(93, 9)
-   ft = ar + 65792
+   ft = ar + 29005824
    store64(ft + cnt * 24, off)
    store64(ft + cnt * 24 + 8, ln)
    store64(ft + cnt * 24 + 16, code_off)
@@ -258,17 +264,39 @@ fun add_fn(ar, off, ln, code_off):
    return cnt
 
 fun add_ro_str(ar, src_off, slen, add_nl):
-   st = ar + 65664
+   st = ar + 2101248
    rpos = load64(st + 8)
-   ro = ar + 96512
+   ro = ar + 2131968
    start = rpos
    m = 0
-   cyc m < slen and rpos < 32700:
-      store8(ro + rpos, load8(ar + src_off + m))
+   cyc m < slen and rpos < 131000:
+      ch = load8(ar + src_off + m)
+      nx = 0
+      if ch == 92 and m + 1 < slen:
+         nx = load8(ar + src_off + m + 1)
+      # \n \t \r \\ \" \0 become one byte; any other backslash stays as written
+      code = 0 - 1
+      if nx == 110:
+         code = 10
+      if nx == 116:
+         code = 9
+      if nx == 114:
+         code = 13
+      if nx == 92:
+         code = 92
+      if nx == 34:
+         code = 34
+      if nx == 48:
+         code = 0
+      if code >= 0:
+         store8(ro + rpos, code)
+         m = m + 2
+      else:
+         store8(ro + rpos, ch)
+         m = m + 1
       rpos = rpos + 1
-      m = m + 1
-   if rpos >= 32700:
-      say("EMIT_FAIL ro_pool_32KB")
+   if rpos >= 131000:
+      say("EMIT_FAIL ro_pool_128KB")
       syscall(93, 9)
    if add_nl == 1:
       store8(ro + rpos, 10)
@@ -279,14 +307,14 @@ fun add_ro_str(ar, src_off, slen, add_nl):
    return start
 
 fun emit_ro_addr(ar, rd, ro_off):
-   st = ar + 65664
+   st = ar + 2101248
    cpos = load64(st + 0)
    rcnt = load64(st + 56)
-   rp = ar + 80128
-   if rcnt >= 1024:
-      say("EMIT_FAIL ro_cap_1024")
+   rp = ar + 29360128
+   if rcnt >= 32768:
+      say("EMIT_FAIL ro_cap_32768")
       syscall(93, 9)
-   if rcnt < 1024:
+   if rcnt < 32768:
       store64(rp + rcnt * 16, cpos)
       store64(rp + rcnt * 16 + 8, ro_off)
       store64(st + 56, rcnt + 1)
@@ -295,15 +323,32 @@ fun emit_ro_addr(ar, rd, ro_off):
    emit32(ar, 2432696320 + rd * 33)
    return 0
 
-fun emit_fn_prologue(ar):
-   emit32(ar, 2847898621)
-   emit32(ar, 2847888371)
-   emit32(ar, 3508536319)
+fun emit_frame_enter(ar):
+   # sub sp, sp, #hi, lsl #12 ; sub sp, sp, #lo (filled in by patch_frame) ; mov x19, sp
+   pos = emit32(ar, 3510633471)
+   store64(ar + 2101248 + 120, pos)
+   emit32(ar, 3506439167)
    emit32(ar, 2432697331)
    return 0
 
+fun patch_frame(ar):
+   st = ar + 2101248
+   frame = align_up(load64(st + 24) * 8, 16)
+   pos = load64(st + 120)
+   patch32(ar, pos, 3510633471 + (frame / 4096) * 1024)
+   patch32(ar, pos + 4, 3506439167 + (frame % 4096) * 1024)
+   return 0
+
+fun emit_fn_prologue(ar):
+   # stp x29, x30; mov x29, sp; stp x19, x20; then the frame
+   emit32(ar, 2847898621)
+   emit32(ar, 2432697341)
+   emit32(ar, 2847888371)
+   return emit_frame_enter(ar)
+
 fun emit_fn_epilogue(ar):
-   emit32(ar, 2434794495)
+   # sub sp, x29, #16; ldp x19, x20; ldp x29, x30; ret
+   emit32(ar, 3506455487)
    emit32(ar, 2831242227)
    emit32(ar, 2831252477)
    emit32(ar, 3596551104)
@@ -399,12 +444,20 @@ fun emit_binop(ar, oid):
       emit32(ar, 2600500256)
       return 0
    if oid == 4:
-      emit32(ar, 3036676160)
+      # divisor 0, or smallest int / -1: brk
+      emit32(ar, 3019899008)
+      emit32(ar, 2969568287)
+      emit32(ar, 4198565920)
+      emit32(ar, 1409286215)
       emit32(ar, 3558866944)
       emit32(ar, 2596277280)
       return 0
    if oid == 5:
-      emit32(ar, 3036676160)
+      # divisor 0, or smallest int / -1: brk
+      emit32(ar, 3019899008)
+      emit32(ar, 2969568287)
+      emit32(ar, 4198565920)
+      emit32(ar, 1409286215)
       emit32(ar, 3558866944)
       emit32(ar, 2596277282)
       emit32(ar, 2600502336)
@@ -467,15 +520,15 @@ fun emit_binop(ar, oid):
    return 0
 
 fun record_call_patch(ar, cpos, name_off, name_len):
-   cnt = load64(ar + 1572864)
-   if cnt >= 1024:
-      say("EMIT_FAIL call_cap_1024")
+   cnt = load64(ar + 29884416)
+   if cnt >= 32768:
+      say("EMIT_FAIL call_cap_32768")
       syscall(93, 9)
-   cp = ar + 1572872 + cnt * 24
+   cp = ar + 29884424 + cnt * 24
    store64(cp + 0, cpos)
    store64(cp + 8, name_off)
    store64(cp + 16, name_len)
-   store64(ar + 1572864, cnt + 1)
+   store64(ar + 29884416, cnt + 1)
    return 0
 
 # ---- compile errors with line numbers, and whole-program checks ----
@@ -497,7 +550,7 @@ fun line_of(ar, at):
    return line
 fun emit_err_head(ar, at, no, nl):
    put_text("EMIT_FAIL line ")
-   print_u64(ar + 2240512, line_of(ar, at))
+   print_u64(ar + 2103296, line_of(ar, at))
    put_text(": ")
    if nl > 0:
       put_text("'")
@@ -513,9 +566,9 @@ fun emit_err(ar, at, msg, no, nl):
 fun arity_err(ar, no, nl, want, got):
    emit_err_head(ar, no, no, nl)
    put_text("takes ")
-   print_u64(ar + 2240512, want)
+   print_u64(ar + 2103296, want)
    put_text(" argument(s) but is given ")
-   print_u64(ar + 2240512, got)
+   print_u64(ar + 2103296, got)
    say("")
    syscall(93, 9)
    return 0
@@ -538,8 +591,8 @@ fun builtin_args(ar, no, nl):
       return 0 - 2
    return 0 - 1
 fun fun_params(ar, no, nl):
-   tab = ar + 2228224
-   n = load64(ar + 2240576)
+   tab = ar + 31000000
+   n = load64(ar + 2101408)
    i = 0
    cyc i < n:
       if streq_src(ar, load64(tab + i * 24), load64(tab + i * 24 + 8), no, nl) == 1:
@@ -570,9 +623,9 @@ fun check_no_colon(ar, a, b):
          emit_err(ar, tok_o(ar, b - 1), "':' is not expected here", 0, 0)
    return 0
 fun check_program(ar):
-   ir_base = ar + 131072
-   nir = load64(ar + 65664 + 80)
-   tab = ar + 2228224
+   ir_base = ar + 2267136
+   nir = load64(ar + 2101248 + 80)
+   tab = ar + 31000000
    nf = 0
    cur = 0 - 1
    i = 0
@@ -586,15 +639,15 @@ fun check_program(ar):
             emit_err(ar, ta, "is the name of a built-in; rename your function", ta, tb)
          if fun_params(ar, ta, tb) >= 0:
             emit_err(ar, ta, "is defined twice", ta, tb)
-         if nf >= 85:
-            say("EMIT_FAIL fn_cap_85")
+         if nf >= 8192:
+            say("EMIT_FAIL fn_cap_8192")
             syscall(93, 9)
          store64(tab + nf * 24, ta)
          store64(tab + nf * 24 + 8, tb)
          store64(tab + nf * 24 + 16, 0)
          cur = nf
          nf = nf + 1
-         store64(ar + 2240576, nf)
+         store64(ar + 2101408, nf)
       if op == 2 and cur >= 0:
          store64(tab + cur * 24 + 16, load64(tab + cur * 24 + 16) + 1)
       if op == 3:
@@ -615,7 +668,7 @@ fun check_program(ar):
          emit_err(ar, ta, "field assignment ('.') is not supported by this compiler yet", ta, tb)
       i = i + 1
    # a number with a decimal point would otherwise read as an integer
-   ntok = load64(ar + 65664 + 72)
+   ntok = load64(ar + 2101248 + 72)
    j = 0
    cyc j < ntok:
       if tok_k(ar, j) == 2:
@@ -652,21 +705,21 @@ fun skip_module(ar, i, end_pos):
       i = i + 2
    return i
 fun mark_set(ar, li):
-   store64(ar + 67840 + li * 24 + 16, 1)
+   store64(ar + 29267968 + li * 24 + 16, 1)
    return 0
 # control-stack index of the innermost cyc, or -1
 fun loop_top(ar):
-   k = load64(ar + 65664 + 32)
+   k = load64(ar + 2101248 + 32)
    cyc k > 0:
       k = k - 1
-      if load64(ar + 2293760 + k * 24) == 4:
+      if load64(ar + 31457280 + k * 24) == 4:
          return k
    return 0 - 1
 fun is_top_var(ar, no, nl):
-   ir_base = ar + 131072
+   ir_base = ar + 2267136
    depth = 0
    i = 0
-   cyc i < load64(ar + 65664 + 80):
+   cyc i < load64(ar + 2101248 + 80):
       op = load64(ir_base + i * 32)
       if op == 1:
          depth = 1
@@ -678,21 +731,21 @@ fun is_top_var(ar, no, nl):
       i = i + 1
    return 0
 fun unset_err(ar, no, nl):
-   if load64(ar + 65664 + 88) == 1:
+   if load64(ar + 2101248 + 88) == 1:
       if is_top_var(ar, no, nl) == 1:
          emit_err(ar, no, "is a top-level variable, which functions cannot read yet; pass it in", no, nl)
    emit_err(ar, no, "is read before it has a value", no, nl)
    return 0
 fun check_read(ar, li):
-   lt = ar + 67840
+   lt = ar + 29267968
    if load64(lt + li * 24 + 16) == 0:
       if loop_top(ar) < 0:
          unset_err(ar, load64(lt + li * 24), load64(lt + li * 24 + 8))
    return 0
 fun check_unset(ar):
-   lt = ar + 67840
+   lt = ar + 29267968
    i = 0
-   cyc i < load64(ar + 65664 + 24):
+   cyc i < load64(ar + 2101248 + 24):
       if load64(lt + i * 24 + 16) == 0:
          unset_err(ar, load64(lt + i * 24), load64(lt + i * 24 + 8))
       i = i + 1
@@ -760,7 +813,10 @@ fun emit_say_stmt(ar, ta, tb):
       ro_off = add_ro_str(ar, so, sl, 1)
       emit_movz(ar, 0, 1)
       emit_ro_addr(ar, 1, ro_off)
-      emit_movz(ar, 2, sl + 1)
+      n = load64(ar + 2101248 + 8) - ro_off - 1
+      emit_movz(ar, 2, n % 65536)
+      if n >= 65536:
+         emit_movk16(ar, 2, n / 65536)
       emit_movz(ar, 16, 4)
       emit32(ar, 3556773889)
    return 0
@@ -774,11 +830,11 @@ fun emit_sc_begin(ar, oid):
    return emit_jz_far(ar)
 fun emit_sc_end(ar, kind, pos):
    if kind == 5:
-      emit_b(ar, pos, load64(ar + 65664))
+      emit_b(ar, pos, load64(ar + 2101248))
    emit32(ar, 4043309087)
    emit32(ar, 2594113504)
    if kind == 4:
-      emit_b(ar, pos, load64(ar + 65664))
+      emit_b(ar, pos, load64(ar + 2101248))
    return 0
 fun pend_prec(kind, val):
    if kind == 1:
@@ -792,8 +848,8 @@ fun emit_pending(ar, kind, val):
       return 0
    return emit_sc_end(ar, kind, val)
 fun flush_ops_prec(ar, min_prec):
-   st = ar + 65664
-   ostk = ar + 2097152
+   st = ar + 2101248
+   ostk = ar + 14876672
    done = 0
    cyc done == 0:
       otop = load64(st + 40)
@@ -810,8 +866,8 @@ fun flush_ops_prec(ar, min_prec):
    return 0
 
 fun flush_to_paren(ar):
-   st = ar + 65664
-   ostk = ar + 2097152
+   st = ar + 2101248
+   ostk = ar + 14876672
    done = 0
    cyc done == 0:
       otop = load64(st + 40)
@@ -828,7 +884,7 @@ fun flush_to_paren(ar):
    return 0
 
 fun binary_op(ar, oid):
-   st = ar + 65664
+   st = ar + 2101248
    flush_ops_prec(ar, op_prec(oid))
    kind = 1
    val = oid
@@ -838,18 +894,18 @@ fun binary_op(ar, oid):
    else:
       emit32(ar, 4162785248)
    ot = load64(st + 40)
-   store64(ar + 2097152 + ot * 16, kind)
-   store64(ar + 2097152 + ot * 16 + 8, val)
+   store64(ar + 14876672 + ot * 16, kind)
+   store64(ar + 14876672 + ot * 16 + 8, val)
    store64(st + 40, ot + 1)
    return 0
 fun operator_tok(ar, i, expect_val):
    o = tok_o(ar, i)
    ln = tok_l(ar, i)
    if tok_k(ar, i) == 4 and match_kw(ar + o, ln, "not") == 1:
-      ot = load64(ar + 65664 + 40)
-      store64(ar + 2097152 + ot * 16, 1)
-      store64(ar + 2097152 + ot * 16 + 8, 19)
-      store64(ar + 65664 + 40, ot + 1)
+      ot = load64(ar + 2101248 + 40)
+      store64(ar + 14876672 + ot * 16, 1)
+      store64(ar + 14876672 + ot * 16 + 8, 19)
+      store64(ar + 2101248 + 40, ot + 1)
       return 1
    oid = op_id_from_tok(ar, i)
    if oid == 0:
@@ -861,8 +917,8 @@ fun operator_tok(ar, i, expect_val):
    binary_op(ar, oid)
    return 1
 fun comma_tok(ar, o, expect_val):
-   st = ar + 65664
-   ostk = ar + 2097152
+   st = ar + 2101248
+   ostk = ar + 14876672
    if expect_val == 1:
       emit_err(ar, o, "needs a value before ','", 0, 0)
    flush_to_paren(ar)
@@ -875,12 +931,12 @@ fun comma_tok(ar, o, expect_val):
       emit_err(ar, o, "',' is only used between the arguments of a call", 0, 0)
    emit32(ar, 4162785248)
    cc = load64(ostk + (ot - 1) * 16 + 8)
-   store64(ar + 2162688 + cc * 24 + 16, load64(ar + 2162688 + cc * 24 + 16) + 1)
+   store64(ar + 2111552 + cc * 24 + 16, load64(ar + 2111552 + cc * 24 + 16) + 1)
    return 0
 fun emit_expr(ar, start, end_pos):
-   st = ar + 65664
-   ostk = ar + 2097152
-   ctab = ar + 2162688
+   st = ar + 2101248
+   ostk = ar + 14876672
+   ctab = ar + 2111552
    store64(st + 40, 0)
    store64(st + 48, 0)
    expect_val = 1
@@ -890,8 +946,8 @@ fun emit_expr(ar, start, end_pos):
       if load64(st + 40) >= 4096:
          say("EMIT_FAIL expr_depth_4096")
          syscall(93, 9)
-      if load64(st + 48) >= 1024:
-         say("EMIT_FAIL call_nest_1024")
+      if load64(st + 48) >= 850:
+         say("EMIT_FAIL call_nest_850")
          syscall(93, 9)
       i = skip_module(ar, i, end_pos)
       k = tok_k(ar, i)
@@ -1024,10 +1080,10 @@ fun report_undefined(ar, no, nl):
    return 0
 
 fun patch_call_table(ar):
-   cnt = load64(ar + 1572864)
+   cnt = load64(ar + 29884416)
    i = 0
    cyc i < cnt:
-      cp = ar + 1572872 + i * 24
+      cp = ar + 29884424 + i * 24
       cpos = load64(cp + 0)
       no = load64(cp + 8)
       nl = load64(cp + 16)
@@ -1044,11 +1100,11 @@ fun patch_call_table(ar):
    return 0
 
 fun patch_ro_table(ar):
-   st = ar + 65664
+   st = ar + 2101248
    ro_file_off = load64(st + 0)
    rcnt = load64(st + 56)
-   rp = ar + 80128
-   mach = ar + 786432
+   rp = ar + 29360128
+   mach = ar + 6461440
    i = 0
    cyc i < rcnt:
       cpos = load64(rp + i * 16)
@@ -1165,30 +1221,30 @@ fun write_macho_hdr(buf, code_len, ro_len, text_sz):
    return 4096
 
 fun push_defer(ar, ta, tb):
-   st = ar + 65664
+   st = ar + 2101248
    dc = load64(st + 112)
-   if dc >= 16:
-      say("EMIT_FAIL defer_cap_16")
+   if dc >= 128:
+      say("EMIT_FAIL defer_cap_128")
       syscall(93, 9)
-   if dc < 16:
-      dt = ar + 129280
+   if dc < 128:
+      dt = ar + 2263040
       store64(dt + dc * 16, ta)
       store64(dt + dc * 16 + 8, tb)
-      store64(ar + 2236416 + dc * 8, load64(st + 32))
+      store64(ar + 31344064 + dc * 8, load64(st + 32))
       store64(st + 112, dc + 1)
    return 0
 
 fun flush_defers_from(ar, depth):
-   st = ar + 65664
+   st = ar + 2101248
    dc = load64(st + 112)
    if dc == 0:
       return 0
-   if load64(ar + 2236416 + (dc - 1) * 8) < depth:
+   if load64(ar + 31344064 + (dc - 1) * 8) < depth:
       return 0
-   dt = ar + 129280
+   dt = ar + 2263040
    emit32(ar, 4162785248)
    k = dc
-   cyc k > 0 and load64(ar + 2236416 + (k - 1) * 8) >= depth:
+   cyc k > 0 and load64(ar + 31344064 + (k - 1) * 8) >= depth:
       k = k - 1
       da = load64(dt + k * 16)
       db = load64(dt + k * 16 + 8)
@@ -1202,19 +1258,19 @@ fun flush_defers(ar):
    return flush_defers_from(ar, 0)
 
 fun drop_defers(ar, depth):
-   st = ar + 65664
+   st = ar + 2101248
    dc = load64(st + 112)
-   cyc dc > 0 and load64(ar + 2236416 + (dc - 1) * 8) >= depth:
+   cyc dc > 0 and load64(ar + 31344064 + (dc - 1) * 8) >= depth:
       dc = dc - 1
    store64(st + 112, dc)
    return 0
 fun patch_breaks(ar, ct):
-   bl = ar + 2232320
-   n = load64(ar + 2240584)
+   bl = ar + 31327680
+   n = load64(ar + 2101416)
    cyc n > 0 and load64(bl + (n - 1) * 16) == ct:
       n = n - 1
-      emit_b(ar, load64(bl + n * 16 + 8), load64(ar + 65664))
-   store64(ar + 2240584, n)
+      emit_b(ar, load64(bl + n * 16 + 8), load64(ar + 2101248))
+   store64(ar + 2101416, n)
    return 0
 # stop (18) and skip (19)
 fun loop_jump(ar, op, at):
@@ -1226,22 +1282,22 @@ fun loop_jump(ar, op, at):
    flush_defers_from(ar, lp + 1)
    dp = emit32(ar, 335544320)
    if op == 19:
-      emit_b(ar, dp, load64(ar + 2293760 + lp * 24 + 16))
+      emit_b(ar, dp, load64(ar + 31457280 + lp * 24 + 16))
       return 0
-   n = load64(ar + 2240584)
-   if n >= 256:
-      say("EMIT_FAIL stop_cap_256")
+   n = load64(ar + 2101416)
+   if n >= 1024:
+      say("EMIT_FAIL stop_cap_1024")
       syscall(93, 9)
-   store64(ar + 2232320 + n * 16, lp)
-   store64(ar + 2232320 + n * 16 + 8, dp)
-   store64(ar + 2240584, n + 1)
+   store64(ar + 31327680 + n * 16, lp)
+   store64(ar + 31327680 + n * 16 + 8, dp)
+   store64(ar + 2101416, n + 1)
    return 0
 fun compile_ir(ar):
-   st = ar + 65664
-   ir_base = ar + 131072
+   st = ar + 2101248
+   ir_base = ar + 2267136
    nir = load64(st + 80)
    check_program(ar)
-   ctrl = ar + 2293760
+   ctrl = ar + 31457280
 
    # Placeholder B _top at code_pos = 120
    store64(st + 0, 4096)
@@ -1249,7 +1305,7 @@ fun compile_ir(ar):
    store64(st + 96, entry_jmp)
    store64(st + 88, 0)
    store64(st + 104, 0)
-   store64(ar + 1572864, 0)
+   store64(ar + 29884416, 0)
 
    # Emit all function definitions first (pass 1 = FUN bodies)
    i = 0
@@ -1282,6 +1338,7 @@ fun compile_ir(ar):
                flush_defers(ar)
                check_unset(ar)
                emit_fn_epilogue(ar)
+               patch_frame(ar)
                in_f = 0
                store64(st + 88, 0)
             else:
@@ -1377,8 +1434,7 @@ fun compile_ir(ar):
    emit_b(ar, entry_jmp, top_off)
    store64(st + 24, 0)
    store64(st + 112, 0)
-   emit32(ar, 3508536319)
-   emit32(ar, 2432697331)
+   emit_frame_enter(ar)
 
    i = 0
    in_f = 0
@@ -1486,6 +1542,7 @@ fun compile_ir(ar):
    emit_movz(ar, 0, 0)
    emit_movz(ar, 16, 1)
    emit32(ar, 3556773889)
+   patch_frame(ar)
 
    # Patch all .rodata MOVZ/MOVK pairs
    patch_call_table(ar)
@@ -1493,10 +1550,10 @@ fun compile_ir(ar):
    return 0
 
 fun main_arm64():
-   ar = syscall(222, 0, 3866624, 3, 34, 0 - 1, 0)
-   if ar == 0 or ar == 0 - 1:
+   ar = syscall(222, 0, 33554432, 3, 34, 0 - 1, 0)
+   if ar <= 0:
       return 1
-   st = ar + 65664
+   st = ar + 2101248
    z = 0
    cyc z < 128:
       store8(st + z, 0)
@@ -1504,112 +1561,81 @@ fun main_arm64():
 
    fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_src < 0:
-      syscall(215, ar, 3866624)
+      syscall(215, ar, 33554432)
       return 2
-   sread = syscall(63, fd_src, ar, 65535)
-   if sread >= 65535:
-      say("EMIT_FAIL src_cap_64KB")
+   sread = syscall(63, fd_src, ar, 2097152)
+   if sread >= 2097152:
+      say("EMIT_FAIL src_cap_2MB")
       syscall(93, 9)
    syscall(57, fd_src)
    if sread < 0:
-      syscall(215, ar, 3866624)
+      syscall(215, ar, 33554432)
       return 3
    store8(ar + sread, 0)
    store64(st + 64, sread)
 
    fd_ir = syscall(56, 0 - 100, "ir.tmp", 0, 0)
    if fd_ir < 0:
-      syscall(215, ar, 3866624)
+      syscall(215, ar, 33554432)
       return 4
-   ir_read = syscall(63, fd_ir, ar + 131072, 131072)
-   if ir_read >= 131072:
-      say("EMIT_FAIL ir_cap_128KB")
+   ir_read = syscall(63, fd_ir, ar + 2267136, 4194304)
+   if ir_read >= 4194304:
+      say("EMIT_FAIL ir_cap_4MB")
       syscall(93, 9)
    syscall(57, fd_ir)
-   if ir_read <= 0:
-      syscall(215, ar, 3866624)
+   if ir_read < 0:
+      syscall(215, ar, 33554432)
       return 5
    store64(st + 80, ir_read / 32)
 
    fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
-      syscall(215, ar, 3866624)
+      syscall(215, ar, 33554432)
       return 6
-   tread = syscall(63, fd_tok, ar + 262144, 524280)
-   if tread >= 524280:
-      say("EMIT_FAIL tok_cap_512KB")
+   tread = syscall(63, fd_tok, ar + 15900672, 12582912)
+   if tread >= 12582912:
+      say("EMIT_FAIL tok_cap_12MB")
       syscall(93, 9)
    syscall(57, fd_tok)
-   if tread <= 0:
-      syscall(215, ar, 3866624)
+   if tread < 0:
+      syscall(215, ar, 33554432)
       return 7
    store64(st + 72, tread / 24)
 
    compile_ir(ar)
 
+   # header page, code, strings; padded to a 16 KB page
    code_end = load64(st + 0)
    ro_len = load64(st + 8)
-   ro = ar + 96512
-   elf = ar + 786432
+   ro = ar + 2131968
+   macho = ar + 6461440
    total_sz = code_end + ro_len
-   text_sz = ((total_sz + 16383) / 16384) * 16384
-   # Dynamic sysinfo (syscall 179) guard capped at 20 GiB for Mach-O output
-   max_elf = 1310720
-   si_buf = ar + 65536
-   if syscall(179, si_buf) == 0:
-      mu = load64(si_buf + 104) % 4294967296
-      if mu == 0:
-         mu = 1
-      fr = load64(si_buf + 40)
-      if fr > 0:
-         dyn_cap = fr * mu
-         if dyn_cap > 21474836480:
-            dyn_cap = 21474836480
-         if dyn_cap > max_elf:
-            max_elf = dyn_cap
-   if text_sz > max_elf:
-      say("OVF:macho_sz")
-      syscall(215, ar, 3866624)
-      return 10
-   big_elf = 0
-   if text_sz > 1310720:
-      big_elf = syscall(222, 0, text_sz, 3, 34, 0 - 1, 0)
-      if big_elf <= 0:
-         say("OVF:macho_mmap")
-         syscall(215, ar, 3866624)
-         return 10
-      ci = 0
-      cyc ci < code_end:
-         store8(big_elf + ci, load8(elf + ci))
-         ci = ci + 1
-      elf = big_elf
+   text_sz = align_up(total_sz, 16384)
    m = 0
    cyc m < ro_len:
-      store8(elf + code_end + m, load8(ro + m))
+      store8(macho + code_end + m, load8(ro + m))
       m = m + 1
    zpad = total_sz
    cyc zpad < text_sz:
-      store8(elf + zpad, 0)
+      store8(macho + zpad, 0)
       zpad = zpad + 1
-   write_macho_hdr(elf, code_end - 4096, ro_len, text_sz)
+   write_macho_hdr(macho, code_end - 4096, ro_len, text_sz)
 
    fd_out = syscall(56, 0 - 100, "out.macho.part", 577, 493)
    if fd_out < 0:
-      if big_elf > 0:
-         syscall(215, big_elf, text_sz)
-      syscall(215, ar, 3866624)
+      syscall(215, ar, 33554432)
       return 8
-   syscall(64, fd_out, elf, text_sz)
+   if syscall(64, fd_out, macho, text_sz) != text_sz:
+      syscall(215, ar, 33554432)
+      return 8
    syscall(57, fd_out)
    rc = syscall(38, 0 - 100, "out.macho.part", 0 - 100, "out.macho")
    if rc < 0:
-      if big_elf > 0:
-         syscall(215, big_elf, text_sz)
-      syscall(215, ar, 3866624)
+      syscall(215, ar, 33554432)
       return 9
    syscall(53, 0 - 100, "out.macho", 493, 0)
 
-   nbuf = ar + 65536
+   nbuf = ar + 2103296
    say("INQ_MAC_ARM64_FULL OK")
    syscall(64, 1, "macho=", 6)
    print_u64(nbuf, text_sz)
@@ -1620,9 +1646,7 @@ fun main_arm64():
    syscall(64, 1, " fn=", 4)
    print_u64(nbuf, load64(st + 16))
    say("")
-   if big_elf > 0:
-      syscall(215, big_elf, text_sz)
-   syscall(215, ar, 3866624)
+   syscall(215, ar, 33554432)
    return 0
 
 return main_arm64()
