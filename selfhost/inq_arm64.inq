@@ -868,6 +868,11 @@ fun emit_b(ar, pos, target):
    patch32(ar, pos, 335544320 + imm26)
    return 0
 
+# jump if x0 == 0, anywhere: cbnz x0, +8 ; b <patched later>. Returns the b's position.
+fun emit_jz_far(ar):
+   emit32(ar, 3036676160)
+   return emit32(ar, 335544320)
+
 fun emit_bl(ar, target):
    st = ar + 2101248
    pos = load64(st + 0)
@@ -877,13 +882,6 @@ fun emit_bl(ar, target):
    imm26 = dw % 67108864
    return emit32(ar, 2483027968 + imm26)
 
-fun emit_cbz_patch(ar, pos, target):
-   dw = (target - pos) / 4
-   if dw < 0:
-      dw = dw + 524288
-   imm19 = dw % 524288
-   patch32(ar, pos, 3019898880 + (imm19 * 32))
-   return 0
 
 fun print_u64(nbuf, v):
    if v == 0:
@@ -1862,14 +1860,18 @@ fun emit_say_stmt(ar, ta, tb):
 
 # and / or skip the right side when the left one already decides
 fun emit_sc_begin(ar, oid):
-   return emit32(ar, 3019898880)
+   # skip the right side with a far branch: "or" skips when true, "and" when false
+   if oid == 13:
+      emit32(ar, 3019898944)
+      return emit32(ar, 335544320)
+   return emit_jz_far(ar)
 fun emit_sc_end(ar, kind, pos):
    if kind == 5:
-      patch32(ar, pos, 3036676096 + ((load64(ar + 2101248) - pos) / 4) * 32)
+      emit_b(ar, pos, load64(ar + 2101248))
    emit32(ar, 4043309087)
    emit32(ar, 2594113504)
    if kind == 4:
-      emit_cbz_patch(ar, pos, load64(ar + 2101248))
+      emit_b(ar, pos, load64(ar + 2101248))
    return 0
 fun pend_prec(kind, val):
    if kind == 1:
@@ -2035,7 +2037,8 @@ fun emit_expr(ar, start, end_pos):
                      if match_kw(ar + o, ln, "fnaddr") == 1 and i + 3 < end_pos and tok_k(ar, i + 1) == 5 and tok_l(ar, i + 1) == 1 and load8(ar + tok_o(ar, i + 1)) == 40 and tok_k(ar, i + 2) == 1 and tok_k(ar, i + 3) == 5 and tok_l(ar, i + 3) == 1 and load8(ar + tok_o(ar, i + 3)) == 41:
                         fo = tok_o(ar, i + 2)
                         fl = tok_l(ar, i + 2)
-                        fpos = emit32(ar, 268435456)
+                        fpos = emit32(ar, 2415919104)
+                        emit32(ar, 2432696320)
                         record_fnaddr_patch(ar, fpos, fo, fl)
                         expect_val = 0
                         i = i + 4
@@ -2145,12 +2148,13 @@ fun patch_call_table(ar):
       nl = load64(cp + 16)
       target = find_fn(ar, no, nl)
       if target >= 0:
-         disp = target - cpos
-         if disp < 0:
-            disp = disp + 2097152
-         immlo = disp % 4
-         immhi = (disp / 4) % 524288
-         patch32(ar, cpos, 268435456 + (immlo * 536870912) + (immhi * 32))
+         pages = (target / 4096) - (cpos / 4096)
+         if pages < 0:
+            pages = pages + 2097152
+         immlo = pages % 4
+         immhi = (pages / 4) % 524288
+         patch32(ar, cpos, 2415919104 + (immlo * 536870912) + (immhi * 32))
+         patch32(ar, cpos + 4, 2432696320 + (target % 4096) * 1024)
       else:
          report_undefined(ar, no, nl)
       j = j + 1
@@ -2724,7 +2728,7 @@ fun compile_ir(ar):
                         else:
                            if op == 13:
                               emit_expr(ar, ta, tb)
-                              bp = emit32(ar, 3019898880)
+                              bp = emit_jz_far(ar)
                               ct = load64(st + 32)
                               if ct >= 65536:
                                  say("EMIT_FAIL block_depth_cap_65536")
@@ -2749,7 +2753,7 @@ fun compile_ir(ar):
                                  if op == 15:
                                     ltop = load64(st + 0)
                                     emit_expr(ar, ta, tb)
-                                    bp = emit32(ar, 3019898880)
+                                    bp = emit_jz_far(ar)
                                     ct = load64(st + 32)
                                     if ct >= 65536:
                                        say("EMIT_FAIL block_depth_cap_65536")
@@ -2772,7 +2776,7 @@ fun compile_ir(ar):
                                           if bk == 3:
                                              if i + 1 < nir and load64(ir_base + (i + 1) * 32) == 14:
                                                 skip_else_patch = emit32(ar, 335544320)
-                                             emit_cbz_patch(ar, p1, load64(st + 0))
+                                             emit_b(ar, p1, load64(st + 0))
                                           else:
                                              if bk == 7:
                                                 emit_b(ar, p1, load64(st + 0))
@@ -2780,7 +2784,7 @@ fun compile_ir(ar):
                                                 if bk == 4:
                                                    jb = emit32(ar, 335544320)
                                                    emit_b(ar, jb, p2)
-                                                   emit_cbz_patch(ar, p1, load64(st + 0))
+                                                   emit_b(ar, p1, load64(st + 0))
                                                    patch_breaks(ar, ct)
       i = i + 1
 
@@ -2845,7 +2849,7 @@ fun compile_ir(ar):
                      else:
                         if op == 13:
                            emit_expr(ar, ta, tb)
-                           bp = emit32(ar, 3019898880)
+                           bp = emit_jz_far(ar)
                            ct = load64(st + 32)
                            if ct >= 65536:
                               say("EMIT_FAIL block_depth_cap_65536")
@@ -2869,7 +2873,7 @@ fun compile_ir(ar):
                               if op == 15:
                                  ltop = load64(st + 0)
                                  emit_expr(ar, ta, tb)
-                                 bp = emit32(ar, 3019898880)
+                                 bp = emit_jz_far(ar)
                                  ct = load64(st + 32)
                                  if ct >= 65536:
                                     say("EMIT_FAIL block_depth_cap_65536")
@@ -2892,7 +2896,7 @@ fun compile_ir(ar):
                                        if bk == 3:
                                           if i + 1 < nir and load64(ir_base + (i + 1) * 32) == 14:
                                              skip_else_patch = emit32(ar, 335544320)
-                                          emit_cbz_patch(ar, p1, load64(st + 0))
+                                          emit_b(ar, p1, load64(st + 0))
                                        else:
                                           if bk == 7:
                                              emit_b(ar, p1, load64(st + 0))
@@ -2900,7 +2904,7 @@ fun compile_ir(ar):
                                              if bk == 4:
                                                 jb = emit32(ar, 335544320)
                                                 emit_b(ar, jb, p2)
-                                                emit_cbz_patch(ar, p1, load64(st + 0))
+                                                emit_b(ar, p1, load64(st + 0))
                                                 patch_breaks(ar, ct)
       i = i + 1
 
