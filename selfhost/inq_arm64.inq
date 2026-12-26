@@ -527,6 +527,30 @@ fun copy_cstr(dst, off, src_lit, ln):
    store8(dst + off + ln, 0)
    return off + ln + 1
 
+
+fun write_build_id_note(elf, off, code_start, code_end):
+   # Deterministic 36-byte ELF note: namesz=4 ("GNU\0"), descsz=20, type=3 (NT_GNU_BUILD_ID)
+   put_u32(elf, off + 0, 4)
+   put_u32(elf, off + 4, 20)
+   put_u32(elf, off + 8, 3)
+   store8(elf + off + 12, 71)
+   store8(elf + off + 13, 78)
+   store8(elf + off + 14, 85)
+   store8(elf + off + 15, 0)
+   # 5 deterministic 32-bit rolling hashes of .text (zero randomness -> fixed-point safe)
+   h = 2166136261
+   k = code_start
+   cyc k < code_end:
+      h = (h ^ load8(elf + k)) * 16777619
+      h = h % 4294967296
+      k = k + 1
+   w = 0
+   cyc w < 5:
+      h = ((h * 1103515245) + 12345 + w) % 4294967296
+      put_u32(elf, off + 16 + w * 4, h)
+      w = w + 1
+   return 36
+
 fun emit_mrs_tpidr_el0(ar, rt):
    # MRS Xt, TPIDR_EL0 (Bionic TLS slots 0..7 reserved; user slots start at +64)
    return emit32(ar, 3577466944 + (rt % 32))
@@ -1054,6 +1078,18 @@ fun record_call_patch(ar, cpos, name_off, name_len):
    store64(ar + 6422528, cnt + 1)
    return 0
 
+fun record_fnaddr_patch(ar, cpos, name_off, name_len):
+   cnt = load64(ar + 8016384)
+   if cnt >= 256:
+      say("EMIT_FAIL fnaddr_cap_256")
+      return 0
+   cp = ar + 8016392 + cnt * 24
+   store64(cp + 0, cpos)
+   store64(cp + 8, name_off)
+   store64(cp + 16, name_len)
+   store64(ar + 8016384, cnt + 1)
+   return 0
+
 fun emit_call_finish(ar, name_off, name_len, nargs):
    # Args were pushed left-to-right on runtime stack
    if match_kw(ar + name_off, name_len, "load8") == 1:
@@ -1371,26 +1407,35 @@ fun emit_expr(ar, start, end_pos):
                   i = i + 1
                else:
                   if k == 1:
-                     # Function/builtin call: ident '('
-                     if i + 1 < end_pos and tok_k(ar, i + 1) == 5 and tok_l(ar, i + 1) == 1 and load8(ar + tok_o(ar, i + 1)) == 40:
-                        cc = load64(st + 48)
-                        store64(ctab + cc * 24, o)
-                        store64(ctab + cc * 24 + 8, ln)
-                        store64(ctab + cc * 24 + 16, 0)
-                        store64(st + 48, cc + 1)
-                        ot = load64(st + 40)
-                        store64(ostk + ot * 16, 3)
-                        store64(ostk + ot * 16 + 8, cc)
-                        store64(st + 40, ot + 1)
-                        expect_val = 1
-                        i = i + 2
-                     else:
-                        lidx = find_local(ar, o, ln)
-                        if lidx < 0:
-                           lidx = add_local(ar, o, ln)
-                        emit32(ar, 4181721696 + (lidx * 1024))
+                     # Item 5: fnaddr(name) -> ADR x0, name (patched after layout)
+                     if match_kw(ar + o, ln, "fnaddr") == 1 and i + 3 < end_pos and tok_k(ar, i + 1) == 5 and tok_l(ar, i + 1) == 1 and load8(ar + tok_o(ar, i + 1)) == 40 and tok_k(ar, i + 2) == 1 and tok_k(ar, i + 3) == 5 and tok_l(ar, i + 3) == 1 and load8(ar + tok_o(ar, i + 3)) == 41:
+                        fo = tok_o(ar, i + 2)
+                        fl = tok_l(ar, i + 2)
+                        fpos = emit32(ar, 268435456)
+                        record_fnaddr_patch(ar, fpos, fo, fl)
                         expect_val = 0
-                        i = i + 1
+                        i = i + 4
+                     else:
+                        # Function/builtin call: ident '('
+                        if i + 1 < end_pos and tok_k(ar, i + 1) == 5 and tok_l(ar, i + 1) == 1 and load8(ar + tok_o(ar, i + 1)) == 40:
+                           cc = load64(st + 48)
+                           store64(ctab + cc * 24, o)
+                           store64(ctab + cc * 24 + 8, ln)
+                           store64(ctab + cc * 24 + 16, 0)
+                           store64(st + 48, cc + 1)
+                           ot = load64(st + 40)
+                           store64(ostk + ot * 16, 3)
+                           store64(ostk + ot * 16 + 8, cc)
+                           store64(st + 40, ot + 1)
+                           expect_val = 1
+                           i = i + 2
+                        else:
+                           lidx = find_local(ar, o, ln)
+                           if lidx < 0:
+                              lidx = add_local(ar, o, ln)
+                           emit32(ar, 4181721696 + (lidx * 1024))
+                           expect_val = 0
+                           i = i + 1
                   else:
                      # '(' grouping
                      if k == 5 and ln == 1 and load8(ar + o) == 40:
@@ -1461,6 +1506,22 @@ fun patch_call_table(ar):
          imm26 = dw % 67108864
          patch32(ar, cpos, 2483027968 + imm26)
       i = i + 1
+   fc = load64(ar + 8016384)
+   j = 0
+   cyc j < fc:
+      cp = ar + 8016392 + j * 24
+      cpos = load64(cp + 0)
+      no = load64(cp + 8)
+      nl = load64(cp + 16)
+      target = find_fn(ar, no, nl)
+      if target >= 0:
+         disp = target - cpos
+         if disp < 0:
+            disp = disp + 2097152
+         immlo = disp % 4
+         immhi = (disp / 4) % 524288
+         patch32(ar, cpos, 268435456 + (immlo * 536870912) + (immhi * 32))
+      j = j + 1
    return 0
 
 fun patch_ro_table(ar):
@@ -1893,6 +1954,7 @@ fun compile_ir(ar):
    store64(st + 88, 0)
    store64(st + 104, 0)
    store64(ar + 6422528, 0)
+   store64(ar + 8016384, 0)
 
    # Item 2: Mark reachable functions (dead-code elimination)
    dce_build(ar, ir_base, nir)
@@ -2704,8 +2766,119 @@ fun main_arm64():
       put_u64(elf, sh_off + 344, str_off)
       put_u64(elf, sh_off + 352, 53)
       put_u64(elf, sh_off + 368, 1)
-      total_sz = sh_off + 384
-      write_elf_hdr_pie(elf, code_end, ro_off, ro_len, sh_off)
+      sym_fd = syscall(56, 0 - 100, "sym.flag", 0, 0)
+      if sym_fd >= 0:
+         syscall(57, sym_fd)
+         # Write .note.gnu.build-id right after .dynamic? No: append non-alloc .strtab + .symtab after .shstrtab
+         # .symtab (SHT_SYMTAB=2) + .strtab (SHT_STRTAB=3) with all live function names
+         symstr_off = sh_off + 512
+         store8(elf + symstr_off, 0)
+         ss_pos = symstr_off + 1
+         sym_off = ((symstr_off + 1) + 0)
+         # First compute symstr_len so sym_off is 8-byte aligned right after .strtab
+         ss_len = 1
+         fi = 0
+         cyc fi < fcnt:
+            ss_len = ss_len + load64(ftab + fi * 24 + 8) + 1
+            fi = fi + 1
+         fi = 0
+         cyc fi < fcnt:
+            fno = load64(ftab + fi * 24)
+            fnl = load64(ftab + fi * 24 + 8)
+            k = 0
+            cyc k < fnl:
+               store8(elf + ss_pos + k, load8(ar + fno + k))
+               k = k + 1
+            store8(elf + ss_pos + fnl, 0)
+            ss_pos = ss_pos + fnl + 1
+            fi = fi + 1
+         sym_off = ((symstr_off + ss_len + 7) / 8) * 8
+         zp = symstr_off + ss_len
+         cyc zp < sym_off:
+            store8(elf + zp, 0)
+            zp = zp + 1
+         zi = 0
+         cyc zi < 24:
+            store8(elf + sym_off + zi, 0)
+            zi = zi + 1
+         cur_nm = 1
+         fi = 0
+         cyc fi < fcnt:
+            fno = load64(ftab + fi * 24)
+            fnl = load64(ftab + fi * 24 + 8)
+            fad = load64(ftab + fi * 24 + 16)
+            next_ad = code_end
+            if fi + 1 < fcnt:
+               next_ad = load64(ftab + (fi + 1) * 24 + 16)
+            se_off = sym_off + (fi + 1) * 24
+            put_u32(elf, se_off + 0, cur_nm)
+            store8(elf + se_off + 4, 18)
+            store8(elf + se_off + 5, 0)
+            put_u16(elf, se_off + 6, 1)
+            put_u64(elf, se_off + 8, fad)
+            put_u64(elf, se_off + 16, next_ad - fad)
+            cur_nm = cur_nm + fnl + 1
+            fi = fi + 1
+         # Place deterministic build-id note right after .symtab
+         bid_off = ((sym_off + (fcnt + 1) * 24 + 3) / 4) * 4
+         write_build_id_note(elf, bid_off, 464, code_end)
+         # Write fresh extended .shstrtab right after build-id note (zero overlap with sh_off!)
+         shstr2_off = bid_off + 36
+         ci = 0
+         cyc ci < 53:
+            store8(elf + shstr2_off + ci, load8(elf + str_off + ci))
+            ci = ci + 1
+         sp = shstr2_off + 53
+         bid_name_off = sp - shstr2_off
+         sp = copy_cstr(elf, sp, ".note.gnu.build-id", 18)
+         symtab_name_off = sp - shstr2_off
+         sp = copy_cstr(elf, sp, ".symtab", 7)
+         strtab_name_off = sp - shstr2_off
+         sp = copy_cstr(elf, sp, ".strtab", 7)
+         shstr_len2 = sp - shstr2_off
+         sh_off2 = ((sp + 7) / 8) * 8
+         zp = sp
+         cyc zp < sh_off2:
+            store8(elf + zp, 0)
+            zp = zp + 1
+         ci = 0
+         cyc ci < 384:
+            store8(elf + sh_off2 + ci, load8(elf + sh_off + ci))
+            ci = ci + 1
+         # SHDR 5 (.shstrtab) updated offset + size
+         put_u64(elf, sh_off2 + 344, shstr2_off)
+         put_u64(elf, sh_off2 + 352, shstr_len2)
+         # SHDR 6: .symtab (sh_link=7 -> .strtab, sh_info=1)
+         si = 384
+         cyc si < 576:
+            store8(elf + sh_off2 + si, 0)
+            si = si + 1
+         put_u32(elf, sh_off2 + 384, symtab_name_off)
+         put_u32(elf, sh_off2 + 388, 2)
+         put_u64(elf, sh_off2 + 408, sym_off)
+         put_u64(elf, sh_off2 + 416, (fcnt + 1) * 24)
+         put_u32(elf, sh_off2 + 424, 7)
+         put_u32(elf, sh_off2 + 428, 1)
+         put_u64(elf, sh_off2 + 432, 8)
+         put_u64(elf, sh_off2 + 440, 24)
+         # SHDR 7: .strtab
+         put_u32(elf, sh_off2 + 448, strtab_name_off)
+         put_u32(elf, sh_off2 + 452, 3)
+         put_u64(elf, sh_off2 + 472, symstr_off)
+         put_u64(elf, sh_off2 + 480, ss_len)
+         put_u64(elf, sh_off2 + 496, 1)
+         # SHDR 8: .note.gnu.build-id (SHT_NOTE=7)
+         put_u32(elf, sh_off2 + 512, bid_name_off)
+         put_u32(elf, sh_off2 + 516, 7)
+         put_u64(elf, sh_off2 + 536, bid_off)
+         put_u64(elf, sh_off2 + 544, 36)
+         put_u64(elf, sh_off2 + 560, 4)
+         total_sz = sh_off2 + 576
+         write_elf_hdr_pie(elf, code_end, ro_off, ro_len, sh_off2)
+         put_u16(elf, 60, 9)
+      else:
+         total_sz = sh_off + 384
+         write_elf_hdr_pie(elf, code_end, ro_off, ro_len, sh_off)
 
    fd_out = syscall(56, 0 - 100, "out.elf.part", 577, 493)
    if fd_out < 0:
