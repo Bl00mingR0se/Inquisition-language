@@ -64,7 +64,7 @@ jobs:
             cp inq-arm64-lex inq_lex
             cp inq-arm64-parse inq_parse
                         cp inq-arm64-emit inq_arm64
-            qemu-aarch64 ./inq_lex && qemu-aarch64 ./inq_parse && qemu-aarch64 qemu-aarch64 ./inq_arm64
+            cp ../selfhost/inq_checker.inq in.inq && qemu-aarch64 ./inq_lex && qemu-aarch64 ./inq_parse && qemu-aarch64 ./inq_arm64 && mv out.elf inq_checker && chmod +x inq_checker && cp ../tests/nepi_boot_check.inq in.inq && qemu-aarch64 ./inq_lex && qemu-aarch64 ./inq_parse && qemu-aarch64 ./inq_checker && qemu-aarch64 ./inq_arm64
             chmod +x out.elf
             OUT_ARM64="$(qemu-aarch64 ./out.elf)"
             echo "ARM64: $OUT_ARM64"
