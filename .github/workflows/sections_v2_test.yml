@@ -3,6 +3,9 @@ name: P-Roar Sections V2 Test
 on:
   workflow_dispatch:
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 jobs:
   sections-v2-test:
     runs-on: ubuntu-latest
