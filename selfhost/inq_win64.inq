@@ -1295,11 +1295,67 @@ fun check_unset(ar):
          unset_err(ar, load64(lt + i * 24), load64(lt + i * 24 + 8))
       i = i + 1
    return 0
+# mov <reg>, [rsp + off] : the 8 argument registers, then r11
+fun emit_reg_from_stack(ar, reg, off):
+   if reg == 0:
+      emit_hex(ar, "488bbc24")            # rdi
+   if reg == 1:
+      emit_hex(ar, "488bb424")            # rsi
+   if reg == 2:
+      emit_hex(ar, "488b9424")            # rdx
+   if reg == 3:
+      emit_hex(ar, "488b8c24")            # rcx
+   if reg == 4:
+      emit_hex(ar, "4c8b8424")            # r8
+   if reg == 5:
+      emit_hex(ar, "4c8b8c24")            # r9
+   if reg == 6:
+      emit_hex(ar, "4c8b9424")            # r10
+   if reg == 7:
+      emit_hex(ar, "488b8424")            # rax
+   if reg == 8:
+      emit_hex(ar, "4c8b9c24")            # r11
+   emit_u32(ar, off)
+   return 0
+
+# 9 and more arguments: the first eight go in registers, the rest in 8-byte
+# stack slots. The values were pushed left to right, 8 bytes each. Returns the
+# size of the slot area below them.
+fun emit_stack_args(ar, n):
+   area = 0
+   if n > 8:
+      area = ((n - 8) * 8 + 15) / 16 * 16
+      emit_hex(ar, "4881ec")              # sub rsp, area
+      emit_u32(ar, area)
+   j = 0
+   cyc j < n - 8:
+      emit_reg_from_stack(ar, 7, area + 8 * (n - 9 - j))
+      emit_hex(ar, "48898424")            # mov [rsp + 8j], rax
+      emit_u32(ar, j * 8)
+      j = j + 1
+   i = 0
+   cyc i < n and i < 8:
+      emit_reg_from_stack(ar, i, area + 8 * (n - 1 - i))
+      i = i + 1
+   return area
+
+fun emit_drop_stack(ar, bytes):
+   emit_hex(ar, "4881c4")                 # add rsp, bytes
+   emit_u32(ar, bytes)
+   return 0
+
 fun emit_user_call(ar, name_off, name_len, nargs):
-   k = nargs - 1
-   cyc k >= 0:
-      emit_pop_sysv(ar, k)
-      k = k - 1
+   if nargs > 64:
+      say("EMIT_FAIL arg_cap_64")
+      syscall(93, 9)
+   area = 0
+   if nargs > 8:
+      area = emit_stack_args(ar, nargs)
+   else:
+      k = nargs - 1
+      cyc k >= 0:
+         emit_pop_sysv(ar, k)
+         k = k - 1
    target = find_fn(ar, name_off, name_len)
    if target >= 0:
       emit_call_to(ar, target)
@@ -1307,6 +1363,8 @@ fun emit_user_call(ar, name_off, name_len, nargs):
       emit1(ar, 232)
       dp = emit_u32(ar, 0)
       record_call_patch(ar, dp, name_off, name_len)
+   if nargs > 8:
+      emit_drop_stack(ar, area + 8 * nargs)
    return 0
 
 fun emit_call_finish(ar, name_off, name_len, nargs):
@@ -1316,8 +1374,15 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
    if emit_arena_builtin(ar, name_off, name_len) == 1:
       return 0
    if match_kw(ar + name_off, name_len, "callp") == 1:
+      if nargs > 65:
+         emit_err(ar, name_off, "passes at most 64 arguments", name_off, name_len)
       if nargs > 8:
-         emit_err(ar, name_off, "passes at most 7 arguments on this target", name_off, name_len)
+         n = nargs - 1
+         area = emit_stack_args(ar, n)
+         emit_reg_from_stack(ar, 8, area + 8 * n)     # r11 = the address
+         emit_hex(ar, "41ffd3")                        # call r11
+         emit_drop_stack(ar, area + 8 * (n + 1))
+         return 0
       k = nargs - 1
       cyc k >= 1:
          emit_pop_sysv(ar, k - 1)
@@ -1999,10 +2064,15 @@ fun compile_ir(ar):
          if op == 2 and in_f == 1:
             lidx = add_local(ar, ta, tb)
             mark_set(ar, lidx)
-            if tc >= 8:
-               say("EMIT_FAIL param_cap_8")
+            if tc >= 64:
+               say("EMIT_FAIL param_cap_64")
                syscall(93, 9)
-            emit_store_param(ar, lidx, tc)
+            if tc < 8:
+               emit_store_param(ar, lidx, tc)
+            else:
+               emit_hex(ar, "488b85")            # mov rax, [rbp + 16 + 8 * (tc - 8)]
+               emit_u32(ar, 16 + 8 * (tc - 8))
+               emit_store_param(ar, lidx, 7)     # the register param 8 came in
          else:
             if op == 3 and in_f == 1:
                emit_movabs_rax(ar, 0)

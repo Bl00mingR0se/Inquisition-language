@@ -1237,6 +1237,7 @@ fun emit_fn_prologue(ar):
    emit32(ar, 3573752927)
    emit32(ar, 3573752639)
    emit32(ar, 2847898621)
+   emit32(ar, 2432697341)                 # mov x29, sp : the frame pointer
    emit32(ar, 2847888371)
    p = emit32(ar, 3508552703)
    store64(st + 144, p)
@@ -1902,21 +1903,50 @@ fun check_unset(ar):
          unset_err(ar, load64(lt + i * 24), load64(lt + i * 24 + 8))
       i = i + 1
    return 0
+# 9 and more arguments (AAPCS64): the first eight go in x0..x7, the rest in
+# 8-byte slots at the stack pointer. The values were pushed left to right,
+# 16 bytes each. Returns the size of the slot area below them.
+fun emit_stack_args(ar, n):
+   area = ((n - 8) * 8 + 15) / 16 * 16
+   emit32(ar, 3506439167 + area * 1024)                  # sub sp, sp, #area
+   j = 0
+   cyc j < n - 8:
+      off = area + 16 * (n - 9 - j)
+      emit32(ar, 4181722089 + (off / 8) * 1024)           # ldr x9, [sp, #off]
+      emit32(ar, 4177527785 + j * 1024)                   # str x9, [sp, #8j]
+      j = j + 1
+   i = 0
+   cyc i < 8:
+      off = area + 16 * (n - 1 - i)
+      emit32(ar, 4181722080 + i + (off / 8) * 1024)       # ldr x{i}, [sp, #off]
+      i = i + 1
+   return area
+
+fun emit_drop_stack(ar, bytes):
+   emit32(ar, 2432697343 + bytes * 1024)                  # add sp, sp, #bytes
+   return 0
+
 fun emit_user_call(ar, name_off, name_len, nargs):
    # User function call
-   if nargs > 8:
-      say("EMIT_FAIL arg_cap_8")
+   if nargs > 64:
+      say("EMIT_FAIL arg_cap_64")
       syscall(93, 9)
-   k = nargs - 1
-   cyc k >= 0:
-      emit32(ar, 4165011424 + k)
-      k = k - 1
+   area = 0
+   if nargs > 8:
+      area = emit_stack_args(ar, nargs)
+   else:
+      k = nargs - 1
+      cyc k >= 0:
+         emit32(ar, 4165011424 + k)
+         k = k - 1
    target = find_fn(ar, name_off, name_len)
    if target >= 0:
       emit_bl(ar, target)
    else:
       cpos = emit32(ar, 3573751839)
       record_call_patch(ar, cpos, name_off, name_len)
+   if nargs > 8:
+      emit_drop_stack(ar, area + 16 * nargs)
    return 0
 
 fun emit_call_finish(ar, name_off, name_len, nargs):
@@ -2110,6 +2140,15 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit32(ar, 3575369792)
       return 0
    if match_kw(ar + name_off, name_len, "callp") == 1:
+      if nargs > 65:
+         emit_err(ar, name_off, "passes at most 64 arguments", name_off, name_len)
+      if nargs > 9:
+         n = nargs - 1
+         area = emit_stack_args(ar, n)
+         emit32(ar, 4181722096 + ((area + 16 * n) / 8) * 1024)   # ldr x16, [sp, ...] : the address
+         emit32(ar, 3594453504)                                  # blr x16
+         emit_drop_stack(ar, area + 16 * (n + 1))
+         return 0
       k = nargs - 1
       cyc k >= 1:
          emit32(ar, 4165011424 + (k - 1))
@@ -2118,6 +2157,8 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit32(ar, 3594453504)
       return 0
    if match_kw(ar + name_off, name_len, "syscall") == 1:
+      if nargs > 7:
+         emit_err(ar, name_off, "takes at most 6 arguments after the number", name_off, name_len)
       k = nargs - 1
       cyc k >= 1:
          emit32(ar, 4165011424 + (k - 1))
@@ -2987,10 +3028,15 @@ fun compile_ir(ar):
          if op == 2 and in_f == 1:
             lidx = add_local(ar, ta, tb)
             mark_set(ar, lidx)
-            if tc >= 8:
-               say("EMIT_FAIL param_cap_8")
+            if tc >= 64:
+               say("EMIT_FAIL param_cap_64")
                syscall(93, 9)
-            emit32(ar, 4177527392 + (lidx * 1024) + tc)
+            if tc < 8:
+               emit32(ar, 4177527392 + (lidx * 1024) + tc)
+            else:
+               # the caller left it at [x29 + 16 + 8 * (tc - 8)]
+               emit32(ar, 4181722025 + (2 + tc - 8) * 1024)        # ldr x9, [x29, #...]
+               emit32(ar, 4177527401 + lidx * 1024)                # str x9, [x19, #lidx*8]
          else:
             if op == 3 and in_f == 1:
                emit_movz(ar, 0, 0)
