@@ -162,6 +162,36 @@ fun streq_src(ar, o1, l1, o2, l2):
       i = i + 1
    return 1
 
+# names -> table index, open addressing over 16381 slots (at most 8192 used)
+fun name_hash(ar, no, nl):
+   h = 0
+   i = 0
+   cyc i < nl:
+      h = (h * 131 + load8(ar + no + i)) % 16381
+      i = i + 1
+   return h
+
+# tab entries are 24 bytes and start with the name's offset and length
+fun hfind(ar, hs, tab, no, nl):
+   s = name_hash(ar, no, nl)
+   cyc load64(hs + s * 8) != 0:
+      i = load64(hs + s * 8) - 1
+      if streq_src(ar, load64(tab + i * 24), load64(tab + i * 24 + 8), no, nl) == 1:
+         return i
+      s = s + 1
+      if s == 16381:
+         s = 0
+   return 0 - 1
+
+fun hadd(ar, hs, no, nl, i):
+   s = name_hash(ar, no, nl)
+   cyc load64(hs + s * 8) != 0:
+      s = s + 1
+      if s == 16381:
+         s = 0
+   store64(hs + s * 8, i + 1)
+   return 0
+
 fun low16(v):
    r = v % 65536
    if r < 0:
@@ -240,15 +270,10 @@ fun add_local(ar, off, ln):
    return cnt
 
 fun find_fn(ar, off, ln):
-   st = ar + 2101248
-   cnt = load64(st + 16)
-   ft = ar + 29005824
-   i = 0
-   cyc i < cnt:
-      if streq_src(ar, load64(ft + i * 24), load64(ft + i * 24 + 8), off, ln) == 1:
-         return load64(ft + i * 24 + 16)
-      i = i + 1
-   return 0 - 1
+   i = hfind(ar, ar + 15138816, ar + 29005824, off, ln)
+   if i < 0:
+      return 0 - 1
+   return load64(ar + 29005824 + i * 24 + 16)
 
 fun add_fn(ar, off, ln, code_off):
    st = ar + 2101248
@@ -261,6 +286,7 @@ fun add_fn(ar, off, ln, code_off):
    store64(ft + cnt * 24 + 8, ln)
    store64(ft + cnt * 24 + 16, code_off)
    store64(st + 16, cnt + 1)
+   hadd(ar, ar + 15138816, off, ln, cnt)
    return cnt
 
 fun add_ro_str(ar, src_off, slen, add_nl):
@@ -591,14 +617,11 @@ fun builtin_args(ar, no, nl):
       return 0 - 2
    return 0 - 1
 fun fun_params(ar, no, nl):
-   tab = ar + 31000000
-   n = load64(ar + 2101408)
-   i = 0
-   cyc i < n:
-      if streq_src(ar, load64(tab + i * 24), load64(tab + i * 24 + 8), no, nl) == 1:
-         return load64(tab + i * 24 + 16)
-      i = i + 1
-   return 0 - 1
+   i = hfind(ar, ar + 15007744, ar + 31000000, no, nl)
+   if i < 0:
+      return 0 - 1
+   return load64(ar + 31000000 + i * 24 + 16)
+
 fun check_call(ar, no, nl, nargs):
    if match_kw(ar + no, nl, "say") == 1:
       emit_err(ar, no, "say() only works on its own line", 0, 0)
@@ -645,6 +668,7 @@ fun check_program(ar):
          store64(tab + nf * 24, ta)
          store64(tab + nf * 24 + 8, tb)
          store64(tab + nf * 24 + 16, 0)
+         hadd(ar, ar + 15007744, ta, tb, nf)
          cur = nf
          nf = nf + 1
          store64(ar + 2101408, nf)

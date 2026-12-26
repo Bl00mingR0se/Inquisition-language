@@ -920,6 +920,36 @@ fun streq_src(ar, o1, l1, o2, l2):
       i = i + 1
    return 1
 
+# names -> table index, open addressing over 16381 slots (at most 8192 used)
+fun name_hash(ar, no, nl):
+   h = 0
+   i = 0
+   cyc i < nl:
+      h = (h * 131 + load8(ar + no + i)) % 16381
+      i = i + 1
+   return h
+
+# tab entries are 24 bytes and start with the name's offset and length
+fun hfind(ar, hs, tab, no, nl):
+   s = name_hash(ar, no, nl)
+   cyc load64(hs + s * 8) != 0:
+      i = load64(hs + s * 8) - 1
+      if streq_src(ar, load64(tab + i * 24), load64(tab + i * 24 + 8), no, nl) == 1:
+         return i
+      s = s + 1
+      if s == 16381:
+         s = 0
+   return 0 - 1
+
+fun hadd(ar, hs, no, nl, i):
+   s = name_hash(ar, no, nl)
+   cyc load64(hs + s * 8) != 0:
+      s = s + 1
+      if s == 16381:
+         s = 0
+   store64(hs + s * 8, i + 1)
+   return 0
+
 fun low16(v):
    r = v % 65536
    if r < 0:
@@ -999,15 +1029,10 @@ fun add_local(ar, off, ln):
    return cnt
 
 fun find_fn(ar, off, ln):
-   st = ar + 2101248
-   cnt = load64(st + 16)
-   ft = ar + 29005824
-   i = 0
-   cyc i < cnt:
-      if streq_src(ar, load64(ft + i * 24), load64(ft + i * 24 + 8), off, ln) == 1:
-         return load64(ft + i * 24 + 16)
-      i = i + 1
-   return 0 - 1
+   i = hfind(ar, ar + 30670848, ar + 29005824, off, ln)
+   if i < 0:
+      return 0 - 1
+   return load64(ar + 29005824 + i * 24 + 16)
 
 fun add_fn(ar, off, ln, code_off):
    st = ar + 2101248
@@ -1021,6 +1046,7 @@ fun add_fn(ar, off, ln, code_off):
    store64(ft + cnt * 24 + 8, ln)
    store64(ft + cnt * 24 + 16, code_off)
    store64(st + 16, cnt + 1)
+   hadd(ar, ar + 30670848, off, ln, cnt)
    return cnt
 
 fun add_ro_str(ar, src_off, slen, add_nl):
@@ -1471,14 +1497,11 @@ fun is_import(ar, no, nl):
       i = i + 1
    return 0
 fun fun_params(ar, no, nl):
-   tab = ar + 31700000
-   n = load64(ar + 2101408)
-   i = 0
-   cyc i < n:
-      if streq_src(ar, load64(tab + i * 24), load64(tab + i * 24 + 8), no, nl) == 1:
-         return load64(tab + i * 24 + 16)
-      i = i + 1
-   return 0 - 1
+   i = hfind(ar, ar + 30539776, ar + 31700000, no, nl)
+   if i < 0:
+      return 0 - 1
+   return load64(ar + 31700000 + i * 24 + 16)
+
 fun check_call(ar, no, nl, nargs):
    if match_kw(ar + no, nl, "say") == 1:
       emit_err(ar, no, "say() only works on its own line", 0, 0)
@@ -1527,6 +1550,7 @@ fun check_program(ar):
          store64(tab + nf * 24, ta)
          store64(tab + nf * 24 + 8, tb)
          store64(tab + nf * 24 + 16, 0)
+         hadd(ar, ar + 30539776, ta, tb, nf)
          cur = nf
          nf = nf + 1
          store64(ar + 2101408, nf)
@@ -2496,14 +2520,14 @@ fun try_fold_cyc_sum(ar, ir_base, i, nir):
    return 1
 
 fun dce_find(ar, no, nl):
-   cnt = load64(ar + 29530104)
-   tab = ar + 29530112
-   k = 0
-   cyc k < cnt:
-      if streq_src(ar, load64(tab + k * 32), load64(tab + k * 32 + 8), no, nl) == 1:
-         return k
-      k = k + 1
-   return 0 - 1
+   # entry order matches check_program's table, so its index serves here too
+   return hfind(ar, ar + 30539776, ar + 31700000, no, nl)
+
+fun dce_push(ar, k):
+   n = load64(ar + 30801920)
+   store64(ar + 30801928 + n * 8, k)
+   store64(ar + 30801920, n + 1)
+   return 0
 
 fun dce_is_root(ar, no, nl):
    if load64(ar + 2101248 + 128) == 1:
@@ -2525,6 +2549,7 @@ fun dce_mark_tokens(ar, ta, tb):
          if idx >= 0:
             if load64(ar + 29530112 + idx * 32 + 16) == 0:
                store64(ar + 29530112 + idx * 32 + 16, 1)
+               dce_push(ar, idx)
                chg = 1
       p = p + 1
    return chg
@@ -2559,6 +2584,8 @@ fun dce_build(ar, ir_base, nir):
             store64(tab + cnt * 32, ta)
             store64(tab + cnt * 32 + 8, tb)
             store64(tab + cnt * 32 + 16, dce_is_root(ar, ta, tb))
+            if load64(tab + cnt * 32 + 16) == 1:
+               dce_push(ar, cnt)
             store64(tab + cnt * 32 + 24, i)
             store64(ar + 29530104, cnt + 1)
       i = i + 1
@@ -2582,18 +2609,12 @@ fun dce_build(ar, ir_base, nir):
                if op == 9 or op == 11 or op == 12 or op == 13 or op == 14 or op == 15:
                   dce_mark_tokens(ar, ta, tb)
       i = i + 1
-   # Scan each live function body once; newly found callees are picked up on a later pass
-   chg = 1
-   cyc chg == 1:
-      chg = 0
-      cnt = load64(ar + 29530104)
-      k = 0
-      cyc k < cnt:
-         if load64(tab + k * 32 + 16) == 1:
-            store64(tab + k * 32 + 16, 2)
-            dce_scan_body(ar, ir_base, nir, load64(tab + k * 32 + 24))
-            chg = 1
-         k = k + 1
+   # work list: each live function's body is scanned exactly once, whatever the call depth
+   h = 0
+   cyc h < load64(ar + 30801920):
+      k = load64(ar + 30801928 + h * 8)
+      dce_scan_body(ar, ir_base, nir, load64(tab + k * 32 + 24))
+      h = h + 1
    return 0
 
 fun drop_defers(ar, depth):
