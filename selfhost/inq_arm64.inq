@@ -1510,8 +1510,197 @@ fun tok_is(ar, i, ch):
       return 0
    return 1
 # arguments a built-in takes: -1 not a built-in, -2 any number
+# ---- arenas: locked 16 KB pages around memory, one shared helper per program ----
+# A helper is added after the program's code only when something calls it.
+fun raw32(ar, w):
+   # like emit32, but never rewritten by the push/pop shortcut
+   st = ar + 2134016
+   pos = load64(st + 0)
+   if pos >= 8388000:
+      say("EMIT_FAIL code_cap_8MB")
+      syscall(93, 9)
+   put_u32(ar + 6602752, pos, w)
+   store64(st + 0, pos + 4)
+   return pos
+
+fun helper_new(ar):
+   raw32(ar, 3506439177)     # sub x9, x0, #0x1
+   raw32(ar, 3535806474)     # mov x10, #0x10000000000
+   raw32(ar, 3943301439)     # cmp x9, x10
+   raw32(ar, 1409287202)     # b.cs 90  <zero>
+   raw32(ar, 2436893707)     # add x11, x0, #0x3, lsl #12
+   raw32(ar, 2436889963)     # add x11, x11, #0xfff
+   raw32(ar, 2456995179)     # and x11, x11, #0xffffffffffffc000
+   raw32(ar, 2436903265)     # add x1, x11, #0xc, lsl #12
+   raw32(ar, 3531603968)     # mov x0, #0x0
+   raw32(ar, 3531603970)     # mov x2, #0x0
+   raw32(ar, 3531605059)     # mov x3, #0x22
+   raw32(ar, 2457862148)     # mov x4, #0xffffffffffffffff
+   raw32(ar, 3531603973)     # mov x5, #0x0
+   raw32(ar, 3531611080)     # mov x8, #0xde
+   raw32(ar, 3556769793)     # svc #0x0
+   raw32(ar, 3086484128)     # tbnz x0, #63, 90  <zero>
+   raw32(ar, 2852127724)     # mov x12, x0
+   raw32(ar, 2436897805)     # add x13, x0, #0x7, lsl #12
+   raw32(ar, 2436890029)     # add x13, x13, #0xfff
+   raw32(ar, 2456995245)     # and x13, x13, #0xffffffffffffc000
+   raw32(ar, 2852979680)     # mov x0, x13
+   raw32(ar, 2852848609)     # mov x1, x11
+   raw32(ar, 3531604066)     # mov x2, #0x3
+   raw32(ar, 3531611208)     # mov x8, #0xe2
+   raw32(ar, 3556769793)     # svc #0x0
+   raw32(ar, 3019899296)     # cbz x0, 98  <trim>
+   raw32(ar, 2852914144)     # mov x0, x12
+   raw32(ar, 2436903265)     # add x1, x11, #0xc, lsl #12
+   raw32(ar, 3531604066)     # mov x2, #0x3
+   raw32(ar, 3531611208)     # mov x8, #0xe2
+   raw32(ar, 3556769793)     # svc #0x0
+   raw32(ar, 3019899104)     # cbz x0, 98  <trim>
+   raw32(ar, 2852914144)     # mov x0, x12
+   raw32(ar, 2436903265)     # add x1, x11, #0xc, lsl #12
+   raw32(ar, 3531610856)     # mov x8, #0xd7
+   raw32(ar, 3556769793)     # svc #0x0
+   raw32(ar, 3531603968)     # mov x0, #0x0
+   raw32(ar, 3596551104)     # ret
+   raw32(ar, 3406561697)     # sub x1, x13, x12
+   raw32(ar, 4047507489)     # subs x1, x1, #0x4, lsl #12
+   raw32(ar, 1409286272)     # b.eq b0  <tail>
+   raw32(ar, 2852914144)     # mov x0, x12
+   raw32(ar, 3531610856)     # mov x8, #0xd7
+   raw32(ar, 3556769793)     # svc #0x0
+   raw32(ar, 2332754336)     # add x0, x13, x11
+   raw32(ar, 2436894720)     # add x0, x0, #0x4, lsl #12
+   raw32(ar, 2436899201)     # add x1, x12, #0x8, lsl #12
+   raw32(ar, 3406626849)     # sub x1, x1, x13
+   raw32(ar, 3531610856)     # mov x8, #0xd7
+   raw32(ar, 3556769793)     # svc #0x0
+   raw32(ar, 2852979680)     # mov x0, x13
+   raw32(ar, 3596551104)     # ret
+   return 0
+
+fun helper_free(ar):
+   raw32(ar, 4064293919)     # tst x0, #0x3fff
+   raw32(ar, 1409286625)     # b.ne 40  <bad>
+   raw32(ar, 3019899328)     # cbz x0, 40  <bad>
+   raw32(ar, 3506439209)     # sub x9, x1, #0x1
+   raw32(ar, 3535806474)     # mov x10, #0x10000000000
+   raw32(ar, 3943301439)     # cmp x9, x10
+   raw32(ar, 1409286466)     # b.cs 40  <bad>
+   raw32(ar, 2436893729)     # add x1, x1, #0x3, lsl #12
+   raw32(ar, 2436889633)     # add x1, x1, #0xfff
+   raw32(ar, 2456994849)     # and x1, x1, #0xffffffffffffc000
+   raw32(ar, 2436898849)     # add x1, x1, #0x8, lsl #12
+   raw32(ar, 3510636544)     # sub x0, x0, #0x4, lsl #12
+   raw32(ar, 3531610856)     # mov x8, #0xd7
+   raw32(ar, 3556769793)     # svc #0x0
+   raw32(ar, 3036676160)     # cbnz x0, 40  <bad>
+   raw32(ar, 3596551104)     # ret
+   raw32(ar, 2457862144)     # mov x0, #0xffffffffffffffff
+   raw32(ar, 3596551104)     # ret
+   return 0
+
+fun helper_protect(ar):
+   raw32(ar, 4064293919)     # tst x0, #0x3fff
+   raw32(ar, 1409287137)     # b.ne 80  <bad>
+   raw32(ar, 3019899840)     # cbz x0, 80  <bad>
+   raw32(ar, 3506439209)     # sub x9, x1, #0x1
+   raw32(ar, 3535806474)     # mov x10, #0x10000000000
+   raw32(ar, 3943301439)     # cmp x9, x10
+   raw32(ar, 1409286978)     # b.cs 80  <bad>
+   raw32(ar, 2436893739)     # add x11, x1, #0x3, lsl #12
+   raw32(ar, 2436889963)     # add x11, x11, #0xfff
+   raw32(ar, 2456995179)     # and x11, x11, #0xffffffffffffc000
+   raw32(ar, 2852127724)     # mov x12, x0
+   raw32(ar, 2852258797)     # mov x13, x2
+   raw32(ar, 2852848609)     # mov x1, x11
+   raw32(ar, 3531611208)     # mov x8, #0xe2
+   raw32(ar, 3556769793)     # svc #0x0
+   raw32(ar, 3036676640)     # cbnz x0, 80  <bad>
+   raw32(ar, 907018733)      # tbz w13, #2, 7c  <done>
+   raw32(ar, 2332754315)     # add x11, x12, x11
+   raw32(ar, 2852914153)     # mov x9, x12
+   raw32(ar, 3574299433)     # dc cvau, x9
+   raw32(ar, 2432713001)     # add x9, x9, #0x10
+   raw32(ar, 3943366975)     # cmp x9, x11
+   raw32(ar, 1426063267)     # b.cc 4c  <start+0x4c>
+   raw32(ar, 3573758879)     # dsb ish
+   raw32(ar, 2852914153)     # mov x9, x12
+   raw32(ar, 3574297897)     # ic ivau, x9
+   raw32(ar, 2432713001)     # add x9, x9, #0x10
+   raw32(ar, 3943366975)     # cmp x9, x11
+   raw32(ar, 1426063267)     # b.cc 64  <start+0x64>
+   raw32(ar, 3573758879)     # dsb ish
+   raw32(ar, 3573759967)     # isb
+   raw32(ar, 3596551104)     # ret
+   raw32(ar, 2457862144)     # mov x0, #0xffffffffffffffff
+   raw32(ar, 3596551104)     # ret
+   return 0
+
+fun emit_arena_helpers(ar):
+   # place each helper that was called, once
+   st = ar + 2134016
+   cnt = load64(ar + 28147712)
+   i = 0
+   cyc i < cnt:
+      cp = ar + 28147720 + i * 24
+      if load64(cp + 16) == 0:
+         id = load64(cp + 8)
+         if load64(st + 160 + id * 8) == 0:
+            store64(st + 160 + id * 8, load64(st + 0))
+            if id == 1:
+               helper_new(ar)
+            if id == 2:
+               helper_free(ar)
+            if id == 3:
+               helper_protect(ar)
+      i = i + 1
+   return 0
+
+fun arena_prot(ar, name_off, name_len):
+   # page permission for the calls that only change it; -1 for other names
+   p = ar + name_off
+   if match_kw(p, name_len, "arena_guard") == 1:
+      return 0    # no access
+   if match_kw(p, name_len, "arena_seal") == 1:
+      return 1    # read only
+   if match_kw(p, name_len, "arena_unseal") == 1:
+      return 3    # read and write
+   if match_kw(p, name_len, "arena_exec") == 1:
+      return 5    # read and execute
+   return 0 - 1
+
+fun arena_call(ar, id):
+   # bl to a helper; a zero name length marks it for patch_call_table
+   cpos = emit32(ar, 3573751839)
+   record_call_patch(ar, cpos, id, 0)
+   return 0
+
+fun emit_arena_builtin(ar, name_off, name_len):
+   p = ar + name_off
+   if match_kw(p, name_len, "arena_new") == 1:
+      emit32(ar, 4165011424)          # x0 = size
+      arena_call(ar, 1)
+      return 1
+   if match_kw(p, name_len, "arena_free") == 1:
+      emit32(ar, 4165011425)          # x1 = size
+      emit32(ar, 4165011424)          # x0 = address
+      arena_call(ar, 2)
+      return 1
+   prot = arena_prot(ar, name_off, name_len)
+   if prot < 0:
+      return 0
+   emit32(ar, 4165011425)             # x1 = length
+   emit32(ar, 4165011424)             # x0 = address
+   emit_movz(ar, 2, prot)
+   arena_call(ar, 3)
+   return 1
+
 fun builtin_args(ar, no, nl):
    p = ar + no
+   if match_kw(p, nl, "arena_new") == 1:
+      return 1
+   if match_kw(p, nl, "arena_free") == 1 or arena_prot(ar, no, nl) >= 0:
+      return 2
    if match_kw(p, nl, "load8") == 1 or match_kw(p, nl, "load64") == 1 or match_kw(p, nl, "load16") == 1:
       return 1
    if match_kw(p, nl, "load32") == 1 or match_kw(p, nl, "loads8") == 1 or match_kw(p, nl, "loads16") == 1:
@@ -1572,6 +1761,8 @@ fun check_call(ar, no, nl, nargs):
          arity_err(ar, no, nl, nb, nargs)
       return 0
    if nb == 0 - 2:
+      if nargs == 0:
+         emit_err(ar, no, "needs at least one argument", no, nl)
       return 0
    if is_import(ar, no, nl) == 1:
       return 0
@@ -1732,6 +1923,8 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
    check_call(ar, name_off, name_len, nargs)
    if fun_params(ar, name_off, name_len) >= 0:
       return emit_user_call(ar, name_off, name_len, nargs)
+   if emit_arena_builtin(ar, name_off, name_len) == 1:
+      return 0
    # Args were pushed left-to-right on runtime stack
    if match_kw(ar + name_off, name_len, "load8") == 1:
       emit32(ar, 4165011424)
@@ -2224,7 +2417,10 @@ fun patch_call_table(ar):
       cpos = load64(cp + 0)
       no = load64(cp + 8)
       nl = load64(cp + 16)
-      target = find_fn(ar, no, nl)
+      if nl == 0:
+         target = load64(ar + 2134016 + 160 + no * 8)
+      else:
+         target = find_fn(ar, no, nl)
       if target >= 0:
          dw = (target - cpos) / 4
          if dw < 0:
@@ -3026,6 +3222,7 @@ fun compile_ir(ar):
 
    # Patch all .rodata MOVZ/MOVK pairs
    emit_import_stubs(ar)
+   emit_arena_helpers(ar)
    patch_call_table(ar)
    patch_ro_table(ar)
    return 0

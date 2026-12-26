@@ -931,13 +931,202 @@ fun tok_is(ar, i, ch):
       return 0
    return 1
 # arguments a built-in takes: -1 not a built-in, -2 any number
+# ---- arenas: locked 16 KB pages around memory, one shared helper per program ----
+# A helper is added after the program's code only when something calls it.
+fun hex_digit(c):
+   if c >= 97:
+      return c - 87
+   return c - 48
+
+fun emit_hex(ar, s):
+   # machine code written as hex text, two digits per byte
+   p = s
+   cyc load8(p) != 0:
+      emit1(ar, hex_digit(load8(p)) * 16 + hex_digit(load8(p + 1)))
+      p = p + 2
+   return 0
+
+fun helper_new(ar):
+   emit_hex(ar, "488d47ff")            # lea rax,[rdi-0x1]
+   emit_hex(ar, "48b90000000000010000") # movabs rcx,0x10000000000
+   emit_hex(ar, "4839c8")              # cmp rax,rcx
+   emit_hex(ar, "0f8399000000")        # jae b0  <zero>
+   emit_hex(ar, "488d87ff3f0000")      # lea rax,[rdi+0x3fff]
+   emit_hex(ar, "482500c0ffff")        # and rax,0xffffffffffffc000
+   emit_hex(ar, "50")                  # push rax
+   emit_hex(ar, "488db000c00000")      # lea rsi,[rax+0xc000]
+   emit_hex(ar, "31ff")                # xor edi,edi
+   emit_hex(ar, "31d2")                # xor edx,edx
+   emit_hex(ar, "41ba22000000")        # mov r10d,0x22
+   emit_hex(ar, "49c7c0ffffffff")      # mov r8,0xffffffffffffffff
+   emit_hex(ar, "4531c9")              # xor r9d,r9d
+   emit_hex(ar, "b809000000")          # mov eax,0x9
+   emit_hex(ar, "0f05")                # syscall
+   emit_hex(ar, "4885c0")              # test rax,rax
+   emit_hex(ar, "7867")                # js b3  <zero_pop>
+   emit_hex(ar, "50")                  # push rax
+   emit_hex(ar, "488db8ff7f0000")      # lea rdi,[rax+0x7fff]
+   emit_hex(ar, "4881e700c0ffff")      # and rdi,0xffffffffffffc000
+   emit_hex(ar, "57")                  # push rdi
+   emit_hex(ar, "488b742410")          # mov rsi,QWORD PTR [rsp+0x10]
+   emit_hex(ar, "ba03000000")          # mov edx,0x3
+   emit_hex(ar, "b80a000000")          # mov eax,0xa
+   emit_hex(ar, "0f05")                # syscall
+   emit_hex(ar, "4885c0")              # test rax,rax
+   emit_hex(ar, "7448")                # je ba  <trim>
+   emit_hex(ar, "488b7c2408")          # mov rdi,QWORD PTR [rsp+0x8]
+   emit_hex(ar, "488b742410")          # mov rsi,QWORD PTR [rsp+0x10]
+   emit_hex(ar, "4881c600c00000")      # add rsi,0xc000
+   emit_hex(ar, "ba03000000")          # mov edx,0x3
+   emit_hex(ar, "b80a000000")          # mov eax,0xa
+   emit_hex(ar, "0f05")                # syscall
+   emit_hex(ar, "4885c0")              # test rax,rax
+   emit_hex(ar, "7426")                # je ba  <trim>
+   emit_hex(ar, "488b7c2408")          # mov rdi,QWORD PTR [rsp+0x8]
+   emit_hex(ar, "488b742410")          # mov rsi,QWORD PTR [rsp+0x10]
+   emit_hex(ar, "4881c600c00000")      # add rsi,0xc000
+   emit_hex(ar, "b80b000000")          # mov eax,0xb
+   emit_hex(ar, "0f05")                # syscall
+   emit_hex(ar, "4883c418")            # add rsp,0x18
+   emit_hex(ar, "31c0")                # xor eax,eax
+   emit_hex(ar, "c3")                  # ret
+   emit_hex(ar, "4883c408")            # add rsp,0x8
+   emit_hex(ar, "31c0")                # xor eax,eax
+   emit_hex(ar, "c3")                  # ret
+   emit_hex(ar, "488b7c2408")          # mov rdi,QWORD PTR [rsp+0x8]
+   emit_hex(ar, "488b3424")            # mov rsi,QWORD PTR [rsp]
+   emit_hex(ar, "4829fe")              # sub rsi,rdi
+   emit_hex(ar, "4881ee00400000")      # sub rsi,0x4000
+   emit_hex(ar, "7407")                # je d6  <tail>
+   emit_hex(ar, "b80b000000")          # mov eax,0xb
+   emit_hex(ar, "0f05")                # syscall
+   emit_hex(ar, "488b742408")          # mov rsi,QWORD PTR [rsp+0x8]
+   emit_hex(ar, "4881c600800000")      # add rsi,0x8000
+   emit_hex(ar, "482b3424")            # sub rsi,QWORD PTR [rsp]
+   emit_hex(ar, "488b3c24")            # mov rdi,QWORD PTR [rsp]
+   emit_hex(ar, "48037c2410")          # add rdi,QWORD PTR [rsp+0x10]
+   emit_hex(ar, "4881c700400000")      # add rdi,0x4000
+   emit_hex(ar, "b80b000000")          # mov eax,0xb
+   emit_hex(ar, "0f05")                # syscall
+   emit_hex(ar, "58")                  # pop rax
+   emit_hex(ar, "4883c410")            # add rsp,0x10
+   emit_hex(ar, "c3")                  # ret
+   return 0
+
+fun helper_free(ar):
+   emit_hex(ar, "48f7c7ff3f0000")      # test rdi,0x3fff
+   emit_hex(ar, "7541")                # jne 4a  <bad>
+   emit_hex(ar, "4885ff")              # test rdi,rdi
+   emit_hex(ar, "743c")                # je 4a  <bad>
+   emit_hex(ar, "488d46ff")            # lea rax,[rsi-0x1]
+   emit_hex(ar, "48b90000000000010000") # movabs rcx,0x10000000000
+   emit_hex(ar, "4839c8")              # cmp rax,rcx
+   emit_hex(ar, "7329")                # jae 4a  <bad>
+   emit_hex(ar, "4881c6ff3f0000")      # add rsi,0x3fff
+   emit_hex(ar, "4881e600c0ffff")      # and rsi,0xffffffffffffc000
+   emit_hex(ar, "4881c600800000")      # add rsi,0x8000
+   emit_hex(ar, "4881ef00400000")      # sub rdi,0x4000
+   emit_hex(ar, "b80b000000")          # mov eax,0xb
+   emit_hex(ar, "0f05")                # syscall
+   emit_hex(ar, "4885c0")              # test rax,rax
+   emit_hex(ar, "7501")                # jne 4a  <bad>
+   emit_hex(ar, "c3")                  # ret
+   emit_hex(ar, "48c7c0ffffffff")      # mov rax,0xffffffffffffffff
+   emit_hex(ar, "c3")                  # ret
+   return 0
+
+fun helper_protect(ar):
+   emit_hex(ar, "48f7c7ff3f0000")      # test rdi,0x3fff
+   emit_hex(ar, "7533")                # jne 3c  <bad>
+   emit_hex(ar, "4885ff")              # test rdi,rdi
+   emit_hex(ar, "742e")                # je 3c  <bad>
+   emit_hex(ar, "488d46ff")            # lea rax,[rsi-0x1]
+   emit_hex(ar, "48b90000000000010000") # movabs rcx,0x10000000000
+   emit_hex(ar, "4839c8")              # cmp rax,rcx
+   emit_hex(ar, "731b")                # jae 3c  <bad>
+   emit_hex(ar, "4881c6ff3f0000")      # add rsi,0x3fff
+   emit_hex(ar, "4881e600c0ffff")      # and rsi,0xffffffffffffc000
+   emit_hex(ar, "b80a000000")          # mov eax,0xa
+   emit_hex(ar, "0f05")                # syscall
+   emit_hex(ar, "4885c0")              # test rax,rax
+   emit_hex(ar, "7501")                # jne 3c  <bad>
+   emit_hex(ar, "c3")                  # ret
+   emit_hex(ar, "48c7c0ffffffff")      # mov rax,0xffffffffffffffff
+   emit_hex(ar, "c3")                  # ret
+   return 0
+
+fun emit_arena_helpers(ar):
+   # place each helper that was called, once
+   st = ar + 2134016
+   cnt = load64(ar + 30162944)
+   i = 0
+   cyc i < cnt:
+      cp = ar + 30162952 + i * 24
+      if load64(cp + 16) == 0:
+         id = load64(cp + 8)
+         if load64(st + 160 + id * 8) == 0:
+            store64(st + 160 + id * 8, load64(st + 0))
+            if id == 1:
+               helper_new(ar)
+            if id == 2:
+               helper_free(ar)
+            if id == 3:
+               helper_protect(ar)
+      i = i + 1
+   return 0
+
+fun arena_prot(ar, name_off, name_len):
+   # page permission for the calls that only change it; -1 for other names
+   p = ar + name_off
+   if match_kw(p, name_len, "arena_guard") == 1:
+      return 0    # no access
+   if match_kw(p, name_len, "arena_seal") == 1:
+      return 1    # read only
+   if match_kw(p, name_len, "arena_unseal") == 1:
+      return 3    # read and write
+   if match_kw(p, name_len, "arena_exec") == 1:
+      return 5    # read and execute
+   return 0 - 1
+
+fun arena_call(ar, id):
+   # call to a helper; a zero name length marks it for patch_call_table
+   emit1(ar, 232)
+   dp = emit_u32(ar, 0)
+   record_call_patch(ar, dp, id, 0)
+   return 0
+
+fun emit_arena_builtin(ar, name_off, name_len):
+   p = ar + name_off
+   if match_kw(p, name_len, "arena_new") == 1:
+      emit_pop_sysv(ar, 0)            # rdi = size
+      arena_call(ar, 1)
+      return 1
+   if match_kw(p, name_len, "arena_free") == 1:
+      emit_pop_sysv(ar, 1)            # rsi = size
+      emit_pop_sysv(ar, 0)            # rdi = address
+      arena_call(ar, 2)
+      return 1
+   prot = arena_prot(ar, name_off, name_len)
+   if prot < 0:
+      return 0
+   emit_pop_sysv(ar, 1)               # rsi = length
+   emit_pop_sysv(ar, 0)               # rdi = address
+   emit1(ar, 186)                     # mov edx, prot
+   emit_u32(ar, prot)
+   arena_call(ar, 3)
+   return 1
+
 fun builtin_args(ar, no, nl):
    p = ar + no
+   if match_kw(p, nl, "arena_new") == 1:
+      return 1
+   if match_kw(p, nl, "arena_free") == 1 or arena_prot(ar, no, nl) >= 0:
+      return 2
    if match_kw(p, nl, "load8") == 1 or match_kw(p, nl, "load64") == 1:
       return 1
    if match_kw(p, nl, "store8") == 1 or match_kw(p, nl, "store64") == 1:
       return 2
-   if match_kw(p, nl, "syscall") == 1 or match_kw(p, nl, "say") == 1:
+   if match_kw(p, nl, "syscall") == 1 or match_kw(p, nl, "say") == 1 or match_kw(p, nl, "callp") == 1:
       return 0 - 2
    return 0 - 1
 fun fun_params(ar, no, nl):
@@ -961,6 +1150,8 @@ fun check_call(ar, no, nl, nargs):
          arity_err(ar, no, nl, nb, nargs)
       return 0
    if nb == 0 - 2:
+      if nargs == 0:
+         emit_err(ar, no, "needs at least one argument", no, nl)
       return 0
    emit_err(ar, no, "is not a function in this program", no, nl)
    return 0
@@ -1116,6 +1307,18 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
    check_call(ar, name_off, name_len, nargs)
    if fun_params(ar, name_off, name_len) >= 0:
       return emit_user_call(ar, name_off, name_len, nargs)
+   if emit_arena_builtin(ar, name_off, name_len) == 1:
+      return 0
+   if match_kw(ar + name_off, name_len, "callp") == 1:
+      if nargs > 8:
+         emit_err(ar, name_off, "passes at most 7 arguments on this target", name_off, name_len)
+      k = nargs - 1
+      cyc k >= 1:
+         emit_pop_sysv(ar, k - 1)
+         k = k - 1
+      emit1(ar, 88)                    # pop rax : the address
+      emit_hex(ar, "ffd0")             # call rax
+      return 0
    if match_kw(ar + name_off, name_len, "load8") == 1:
       emit1(ar, 88)
       emit1(ar, 15)
@@ -1450,7 +1653,10 @@ fun patch_call_table(ar):
       disp_pos = load64(cp + 0)
       no = load64(cp + 8)
       nl = load64(cp + 16)
-      target = find_fn(ar, no, nl)
+      if nl == 0:
+         target = load64(ar + 2134016 + 160 + no * 8)
+      else:
+         target = find_fn(ar, no, nl)
       if target >= 0:
          patch_rel32(ar, disp_pos, target)
       else:
@@ -2110,6 +2316,7 @@ fun compile_ir(ar):
    put_u32(ar + 6602752, top_pos, ((load64(st + 24) * 8 + 15) / 16) * 16)
    emit_movabs_rax(ar, 0)
    emit_exit_rax(ar)
+   emit_arena_helpers(ar)
    patch_call_table(ar)
    patch_ro_table(ar)
    return 0
