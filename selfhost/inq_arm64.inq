@@ -683,8 +683,11 @@ fun emit_import_stubs(ar):
       stub_pos = load64(st + 0)
       store64(itab + 32, stub_pos)
       # Register imported symbol in fn table so BL & fnaddr() work identically to user funcs
-      k = add_fn(ar, load64(itab + 16), load64(itab + 24), stub_pos)
-      store64(ar + 29409280 + k * 8, 0)   # an import is never listed as the library's own
+      if load64(st + 264) != i + 1:
+         k = add_fn(ar, load64(itab + 16), load64(itab + 24), stub_pos)
+         store64(ar + 29409280 + k * 8, 0)   # an import is never listed as the library's own
+      if load64(st + 272) == i + 1:
+         store64(st + 160, stub_pos)         # where the program's end jumps
       # Placeholder 3-instruction GOT stub: ADRP x16, #0; LDR x16, [x16, #0]; BR x16
       emit32(ar, 2415919120)
       emit32(ar, 4181721616)
@@ -1684,6 +1687,65 @@ fun arena_prot(ar, name_off, name_len):
       return 5    # read and execute
    return 0 - 1
 
+# The program is over (x0 = exit code); this ends every thread with it.
+# A program that already uses libc ends through libc's exit(), which also
+# writes out printf's buffer. Worker threads end with plain exit, not this.
+fun emit_program_end(ar):
+   if load64(ar + 2134016 + 272) != 0:
+      arena_call(ar, 0)               # helper slot 0: the stub of exit()
+   else:
+      emit_movz(ar, 8, 94)            # exit_group
+      emit32(ar, 3556769793)
+   return 0
+
+fun lib_is_libc(ar, k):
+   lt = ar + 30150672 + k * 24
+   p = ar + load64(lt + 0)
+   if load64(lt + 8) < 5:
+      return 0
+   if load8(p) != 108 or load8(p + 1) != 105 or load8(p + 2) != 98:
+      return 0
+   if load8(p + 3) != 99 or load8(p + 4) != 46:
+      return 0
+   return 1
+
+# decide how an executable ends; adds an import of exit() when it needs one
+fun plan_program_end(ar):
+   st = ar + 2134016
+   icnt = load64(ar + 30146560)
+   if load64(st + 128) == 1 or icnt == 0:
+      return 0
+   libc = 0 - 1
+   k = 0
+   cyc k < load64(ar + 30150664):
+      if lib_is_libc(ar, k) == 1:
+         libc = k
+      k = k + 1
+   if libc < 0:
+      return 0
+   found = 0 - 1
+   i = 0
+   cyc i < icnt:
+      itab = ar + 30146568 + i * 48
+      if match_kw(ar + load64(itab + 16), load64(itab + 24), "exit") == 1:
+         found = i
+      i = i + 1
+   if found < 0:
+      lt = ar + 30150672 + libc * 24
+      itab = ar + 30146568 + icnt * 48
+      store64(itab + 0, load64(lt + 0))
+      store64(itab + 8, load64(lt + 8))
+      store64(itab + 16, "exit" - ar)
+      store64(itab + 24, 4)
+      store64(itab + 32, 0)
+      store64(itab + 40, libc)
+      store64(ar + 30146560, icnt + 1)
+      store64(st + 264, icnt + 1)     # the program didn't declare it: keep it unnameable
+      found = icnt
+   store64(st + 272, found + 1)
+   return 0
+
+# bl to a runtime helper (arena_*), or with id 0 to the end of the program
 fun arena_call(ar, id):
    # bl to a helper; a zero name length marks it for patch_call_table
    cpos = emit32(ar, 3573751839)
@@ -1755,7 +1817,7 @@ fun is_import(ar, no, nl):
    i = 0
    cyc i < load64(ar + 30146560):
       itab = ar + 30146568 + i * 48
-      if streq_src(ar, load64(itab + 16), load64(itab + 24), no, nl) == 1:
+      if streq_src(ar, load64(itab + 16), load64(itab + 24), no, nl) == 1 and load64(ar + 2134016 + 264) != i + 1:
          return 1
       i = i + 1
    return 0
@@ -2884,7 +2946,7 @@ fun ty_import_index(ar, no, nl):
    i = 0
    cyc i < load64(ar + 30146560):
       itab = ar + 30146568 + i * 48
-      if streq_src(ar, load64(itab + 16), load64(itab + 24), no, nl) == 1:
+      if streq_src(ar, load64(itab + 16), load64(itab + 24), no, nl) == 1 and load64(ar + 2134016 + 264) != i + 1:
          return i
       i = i + 1
    return 0 - 1
@@ -3936,6 +3998,7 @@ fun compile_ir(ar):
    if load64(st + 208) == 1 and load64(st + 120) == 1:
       say("EMIT_FAIL --symtab does not work with --bionic or extern imports yet")
       syscall(93, 9)
+   plan_program_end(ar)
    entry_jmp = emit32(ar, 335544320)
    store64(st + 96, entry_jmp)
    store64(st + 88, 0)
@@ -4158,8 +4221,7 @@ fun compile_ir(ar):
                      else:
                         ty_coerce(ar, 0, tok_o(ar, ta))
                      flush_defers(ar)
-                     emit_movz(ar, 8, 93)
-                     emit32(ar, 3556769793)
+                     emit_program_end(ar)
                   else:
                      if op == 12:
                         if ta + 3 < tb and tok_k(ar, ta) == 1 and match_kw(ar + tok_o(ar, ta), tok_l(ar, ta), "extern") == 1 and tok_k(ar, ta + 1) == 3 and tok_k(ar, ta + 2) == 4:
@@ -4237,8 +4299,7 @@ fun compile_ir(ar):
    put_u32(ar + 6602752, top_pos, sp_sub_insn(((load64(st + 24) * 8 + 15) / 16) * 16))
    # Default exit(0)
    emit_movz(ar, 0, 0)
-   emit_movz(ar, 8, 93)
-   emit32(ar, 3556769793)
+   emit_program_end(ar)
 
    # Patch all .rodata MOVZ/MOVK pairs
    emit_import_stubs(ar)

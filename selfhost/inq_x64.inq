@@ -580,12 +580,13 @@ fun emit_fn_epilogue(ar):
    return 0
 
 fun emit_exit_rax(ar):
-   # mov rdi, rax; mov eax, 60; syscall
+   # the program is over: mov rdi, rax; mov eax, 231 (exit_group); syscall.
+   # exit_group ends every thread; worker threads end with plain exit (60).
    emit1(ar, 72)
    emit1(ar, 137)
    emit1(ar, 199)
    emit1(ar, 184)
-   emit_u32(ar, 60)
+   emit_u32(ar, 231)
    emit1(ar, 15)
    emit1(ar, 5)
    return 0

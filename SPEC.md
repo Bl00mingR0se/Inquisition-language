@@ -39,3 +39,8 @@
 - C functions (Linux and Android ARM64): `extern "libm.so" fun sqrtf(x: f32) -> f32`. Floats go in float registers (AAPCS64). `i32` and `u32` arguments and results are 32-bit. Extra variadic floats are passed as `f64`.
 - Exported functions with float, `i32` or `u32` parameters can have at most 8 parameters.
 - `fnaddr()` of a function with float parameters or result is not supported yet.
+
+## Program end
+- A `return` at the top level, or reaching the end of the file, ends the whole program, running threads included. The value is the exit code.
+- A program that imports from libc ends through libc's `exit()`, so buffered `printf` output is written and `atexit` handlers run.
+- A shared library (`--emit-so`) does not run top-level statements.

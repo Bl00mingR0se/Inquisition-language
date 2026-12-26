@@ -1,0 +1,20 @@
+# Ending the program must end every thread (Linux/Android ARM64).
+# main returns while a worker is still spinning. Prints EXIT_THREADS_OK.
+extern "libc.so" fun pthread_create(thread, attr, start, arg) -> i32
+
+fun spin(p):
+   atomic_store(p + 8, 1)
+   cyc 1 == 1:
+      syscall(124)              # sched_yield
+   return 0
+
+fun main():
+   p = arena_new(16384)
+   if pthread_create(p, 0, fnaddr(spin), p) != 0:
+      return 1
+   cyc atomic_load(p + 8) != 1: # the worker is running
+      syscall(124)
+   say("EXIT_THREADS_OK")
+   return 0
+
+return main()

@@ -1,0 +1,9 @@
+# Text printed by C's printf must not be lost when the program ends, also when
+# the output goes to a pipe or a file (Linux/Android ARM64).
+extern "libc.so" fun printf(fmt) -> i32
+
+fun main():
+   printf("EXIT_FLUSH_OK\n")
+   return 0
+
+return main()
