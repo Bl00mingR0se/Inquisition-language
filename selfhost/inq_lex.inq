@@ -111,7 +111,7 @@ fun is_dump_mode(arena):
    fd = syscall(56, 0 - 100, "/proc/self/cmdline", 0, 0)
    if fd < 0:
       return 0
-   cb = arena + 524288
+   cb = arena + 2097152
    nr = syscall(63, fd, cb, 255)
    syscall(57, fd)
    if nr <= 0:
@@ -131,8 +131,8 @@ fun dump_toks(arena):
    fd = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd < 0:
       return 2
-   rec = arena + 524608
-   nbuf = arena + 524800
+   rec = arena + 2097472
+   nbuf = arena + 2097664
    cnt = 0
    idents = 0
    kws = 0
@@ -187,10 +187,10 @@ fun lex_file(arena):
    fd_in = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_in < 0:
       return 2
-   nread = syscall(63, fd_in, arena, 524287)
+   nread = syscall(63, fd_in, arena, 2097151)
    syscall(57, fd_in)
-   if nread >= 524287:
-      say("LEX_FAIL src_cap_512KB")
+   if nread >= 2097151:
+      say("LEX_FAIL src_cap_2MB")
       return 9
    if nread < 0:
       return 3
@@ -200,9 +200,9 @@ fun lex_file(arena):
    if fd_out < 0:
       return 4
 
-   rec = arena + 524608
-   istk = arena + 525312
-   nbuf = arena + 524800
+   rec = arena + 2097472
+   istk = arena + 2098176
+   nbuf = arena + 2097664
    store64(istk, 0)
    itop = 0
    tok_cnt = 0
@@ -233,6 +233,7 @@ fun lex_file(arena):
          if spaces > cur:
             itop = itop + 1
             if itop >= 64:
+               say("LEX_FAIL indent_depth_63")
                syscall(57, fd_out)
                return 12
             store64(istk + itop * 8, spaces)
@@ -331,7 +332,7 @@ fun lex_file(arena):
    say("")
    return 0
 
-arena = syscall(222, 0, 1048576, 3, 34, 0 - 1, 0)
+arena = syscall(222, 0, 4194304, 3, 34, 0 - 1, 0)
 if arena == 0 or arena == 0 - 1:
    return 1
 rc = 0
@@ -339,5 +340,5 @@ if is_dump_mode(arena) == 1:
    rc = dump_toks(arena)
 else:
    rc = lex_file(arena)
-syscall(215, arena, 1048576)
+syscall(215, arena, 4194304)
 return rc

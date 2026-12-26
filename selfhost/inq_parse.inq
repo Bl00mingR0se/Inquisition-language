@@ -74,7 +74,7 @@ fun is_dump_mode(arena):
    fd = syscall(56, 0 - 100, "/proc/self/cmdline", 0, 0)
    if fd < 0:
       return 0
-   cb = arena + 524288
+   cb = arena + 2097152
    nr = syscall(63, fd, cb, 255)
    syscall(57, fd)
    if nr <= 0:
@@ -94,8 +94,8 @@ fun dump_ir(arena):
    fd = syscall(56, 0 - 100, "ir.tmp", 0, 0)
    if fd < 0:
       return 2
-   rec = arena + 524544
-   nbuf = arena + 524608
+   rec = arena + 2097408
+   nbuf = arena + 2097472
    cnt = 0
    funs = 0
    structs = 0
@@ -166,23 +166,23 @@ fun parse_file(arena):
    fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_src < 0:
       return 2
-   sread = syscall(63, fd_src, arena, 524287)
+   sread = syscall(63, fd_src, arena, 2097151)
    syscall(57, fd_src)
-   if sread >= 524287:
-      say("PARSE_FAIL src_cap_512KB")
+   if sread >= 2097151:
+      say("PARSE_FAIL src_cap_2MB")
       return 9
    if sread < 0:
       return 3
    store8(arena + sread, 0)
 
-   tbase = arena + 589824
+   tbase = arena + 2162688
    fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
       return 4
-   tread = syscall(63, fd_tok, tbase, 3145728)
+   tread = syscall(63, fd_tok, tbase, 12582912)
    syscall(57, fd_tok)
-   if tread >= 3145728:
-      say("PARSE_FAIL tok_cap_3MB")
+   if tread >= 12582912:
+      say("PARSE_FAIL tok_cap_12MB")
       return 9
    if tread <= 0:
       return 5
@@ -192,9 +192,9 @@ fun parse_file(arena):
    if fd_out < 0:
       return 6
 
-   rec = arena + 524544
-   nbuf = arena + 524608
-   blk_stk = arena + 524800
+   rec = arena + 2097408
+   nbuf = arena + 2097472
+   blk_stk = arena + 2097664
    btop = 0
    ir_cnt = 0
    fun_cnt = 0
@@ -378,7 +378,7 @@ fun parse_file(arena):
    say("")
    return 0
 
-arena = syscall(222, 0, 4194304, 3, 34, 0 - 1, 0)
+arena = syscall(222, 0, 16777216, 3, 34, 0 - 1, 0)
 if arena == 0 or arena == 0 - 1:
    return 1
 rc = 0
@@ -386,5 +386,5 @@ if is_dump_mode(arena) == 1:
    rc = dump_ir(arena)
 else:
    rc = parse_file(arena)
-syscall(215, arena, 4194304)
+syscall(215, arena, 16777216)
 return rc

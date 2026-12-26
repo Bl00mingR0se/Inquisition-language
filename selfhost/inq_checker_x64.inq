@@ -131,8 +131,9 @@ cyc pos < in_sz:
    le = pos
    if pos < in_sz and load8(in_ptr + pos) == 10:
       pos = pos + 1
-   if le > ls and load8(in_ptr + le - 1) == 13:
-      le = le - 1
+   if le > ls:
+      if load8(in_ptr + le - 1) == 13:
+         le = le - 1
 
    sp = 0
    p = ls
