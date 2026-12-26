@@ -32,7 +32,8 @@ jobs:
           cp sh_work/inq-arm64-parse sh_work/inq_parse
           cp sh_work/inq-arm64-emit sh_work/inq_arm64
           cp sh_work/inq-arm64-driver sh_work/inq_driver
-          chmod +x sh_work/inq_lex sh_work/inq_parse sh_work/inq_arm64 sh_work/inq_driver
+          cp sh_work/inq-arm64-checker sh_work/inq_checker
+          chmod +x sh_work/inq_lex sh_work/inq_parse sh_work/inq_checker sh_work/inq_arm64 sh_work/inq_driver
       - name: Build full-parity cross-emitters & emit out.macho / out.exe
         run: |
           cd sh_work
