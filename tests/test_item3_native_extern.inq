@@ -1,0 +1,9 @@
+extern "libc.so" fun getpid()
+extern "libc.so" fun write(fd, buf, n)
+extern "liblog.so" fun __android_log_print(prio, tag, fmt)
+
+p = getpid()
+if p <= 0:
+   return 1
+write(1, "ITEM3_NATIVE_EXTERN_OK\n", 23)
+return 0
