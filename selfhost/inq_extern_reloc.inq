@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Step 18: Real ELF64 Elf64_Sym (24 B) + Elf64_Rela (24 B) extern relocations
 # Relocation types:
 #   x86_64:  R_X86_64_64=1, R_X86_64_PC32=2, R_X86_64_PLT32=4

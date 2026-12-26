@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar Chain-Emit V3 (pure Inquisition, 128 KiB flat arena, x86_64 syscalls)
 # Finalizes chain_state.bin + chain_{text,rodata,data,syms,rels}.bin into
 # a runnable ELF64 ET_EXEC binary 'chain_linked.bin' atomically (.part -> renameat).

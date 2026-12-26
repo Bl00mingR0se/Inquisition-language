@@ -1,3 +1,4 @@
+/* Copyright 2026 Bl00mingR0se. SPDX-License-Identifier: Apache-2.0 */
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;

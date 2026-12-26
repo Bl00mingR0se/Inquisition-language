@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Apache License 2.0
 # Inquisition Self-Host: Syntax & Structure Checker v2 (ARM64 copy of inq_checker_x64.inq) (full parity w/ src/checker.rs)
 # Reads 'in.inq' -> checks tabs, 3-space indent, balanced ()[]{}, block ':' headers,

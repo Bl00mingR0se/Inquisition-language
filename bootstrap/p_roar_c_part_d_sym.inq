@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar C-Bridge Part D V2: Full-Table ELF64 Debug Symbol Emitter
 # Flat 64 KiB mmap arena | Zero Rust | Zero LLVM | Zero libc
 # Reads 'out_opt.bin' + optional 'dbg.tmp' sidecar (count[8] + N*32B name+off)

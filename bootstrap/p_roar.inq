@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar Self-Hosting Compiler (x86_64 Linux ELF64)
 # Flat 192 KiB mmap arena | Zero AST | Zero heap | Zero Rust at runtime
 # Compiles 'in.inq' -> atomic 'out.bin.part' -> 'out.bin' (0755)

@@ -2,5 +2,7 @@
 name = "inquisition"
 version = "1.0.2"
 edition = "2021"
+authors = ["Bl00mingR0se"]
+license = "Apache-2.0"
 
 [dependencies]

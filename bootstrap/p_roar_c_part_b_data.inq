@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar C-Bridge Part B-Data V2 (pure Inquisition, 128 KiB flat arena, x86_64 syscalls)
 # Kernel-grade companion monkey to pr_b (keeps pr_b untouched at 35 B headroom).
 # Upgrades over V1:

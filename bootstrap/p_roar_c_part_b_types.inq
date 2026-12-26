@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar C-Bridge Part B0: struct / union / array Layout Engine
 # Flat 64 KiB mmap arena | Zero Rust | Zero LLVM | Zero libc
 # Scans 'in.c' for struct/union definitions, computes field offsets & sizes

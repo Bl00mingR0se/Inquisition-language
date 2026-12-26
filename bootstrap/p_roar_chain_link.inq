@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar Chain-Link V3 (pure Inquisition, 128 KiB flat arena, x86_64 syscalls)
 # Same crash-safe pairwise incremental linker as V2, using state struct st
 # so every function and top-level scope stays far below the 64-local limit.

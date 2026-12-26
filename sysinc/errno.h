@@ -1,3 +1,4 @@
+/* Copyright 2026 Bl00mingR0se. SPDX-License-Identifier: Apache-2.0 */
 #define EPERM 1
 #define ENOENT 2
 #define EIO 5

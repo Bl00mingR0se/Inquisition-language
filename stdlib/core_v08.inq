@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition v0.8 Pillar 6 — Minimal Zero-GC Standard Library
 # Built strictly on flat mmap bump arenas (zero malloc/free, zero GC)
 # Primitives: Arena, Slice, Buf, Str, Map

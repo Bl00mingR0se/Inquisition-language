@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Apache License 2.0
 # Inquisition Self-Host: Build Manifest Parser & Validator (port of src/manifest.rs)
 # Reads 'build.inq_manifest' -> validates manifest/journal/[stage.*] & required keys

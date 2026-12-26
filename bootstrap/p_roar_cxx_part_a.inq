@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar C++ Pass A: Subset Lowerer & Itanium ABI Mangler (128 KiB)
 # Reads 'in.cpp' -> emits lowered C 'stage_cxx.i' for Part A V6 / Part B V7
 # Supports:

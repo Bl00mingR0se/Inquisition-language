@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition Batch 1 — Pure SHA-256 (tools/sha256.inq)
 # Pure .inq FIPS 180-4 port of src/sha256.rs (no external libs, pure arithmetic bitwise)
 # Memory layout in caller-provided ctx buffer (1024 bytes):

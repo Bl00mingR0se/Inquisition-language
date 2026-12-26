@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition V1.0 Standard Library Helper (stdlib/core_v10.inq v0.2)
 # Reusable zero-boilerplate helpers:
 #   - Printing & strings: say_u64, say_i64, str_eq

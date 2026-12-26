@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Apache License 2.0
 # Inquisition Self-Host: Build Journal & Verified Staging (port of src/journal.rs)
 # Reads 'journal.cfg' (lines: journal=<path>, manifest=<rev>, stage=<name>, src=<p>, dst=<p>)

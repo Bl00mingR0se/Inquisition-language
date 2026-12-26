@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition Batch 1 — Sequential Stage Runner (tools/runner.inq)
 # Pure .inq port of src/runner.rs (spawn + wait4 + atomic copy helper)
 # AArch64 Linux syscalls: clone=220, execve=221, wait4=260, exit=93, openat=56

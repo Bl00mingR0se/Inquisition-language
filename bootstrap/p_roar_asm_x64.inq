@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar Asm x86_64: Core Assembly Pass (64 KiB mmap arena)
 # Reads preprocessed 'in.s' -> emits raw x86_64 bytes 'asm_x64.bin'
 # Supports: labels, .global/.globl/.text/.section, comments (#, //),

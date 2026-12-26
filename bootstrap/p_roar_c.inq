@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar C-Bridge Compiler (x86_64 Linux ELF64 or '// freestanding')
 # Flat 128 KiB mmap arena | Zero Rust | Zero LLVM | Zero libc
 # Compiles 'in.c' -> atomic 'out.bin.part' -> 'out.bin' (0755)

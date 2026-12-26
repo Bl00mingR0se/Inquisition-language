@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition Batch 2 — INI Build Manifest Parser (tools/manifest.inq)
 # Pure .inq port of src/manifest.rs (parses manifest=, journal=, [stage.<name>])
 

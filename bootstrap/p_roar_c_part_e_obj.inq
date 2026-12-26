@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar C-Bridge Part E (ET_REL) V4 (supports STB_LOCAL/STB_GLOBAL 56B dsym.tmp): Full .text/.rodata/.data/.bss + .rela.text Emitter
 # Flat 128 KiB mmap arena | Zero Rust | Zero LLVM | Zero libc
 # Reads: out_opt.bin, dbg.tmp, rel.tmp, rodata.tmp, data.tmp, dsym.tmp

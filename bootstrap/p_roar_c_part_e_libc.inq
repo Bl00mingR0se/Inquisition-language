@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar C-Bridge Part E: Freestanding libc_mini Runtime Emitter (x86_64)
 # Flat 64 KiB mmap arena | Zero Rust | Zero LLVM | Zero libc
 # Emits raw freestanding x86_64 routines -> 'libc_mini.bin' + 'libc_mini.syms'

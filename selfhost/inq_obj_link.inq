@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Apache License 2.0
 # Inquisition Self-Host: Sequential Object/Chunk Linker (port of src/obj_link.rs)
 # Reads chunk paths (one per line) from 'chunks.list' -> streams 64 KiB chunks

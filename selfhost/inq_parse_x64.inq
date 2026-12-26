@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition Self-Host Piece 2/4: inq_parse.inq
 # Pure .inq iterative parser (zero Rust, zero recursion, zero GC)
 # Reads in.inq + tok.tmp -> streams 32-byte aligned IR records to ir.tmp

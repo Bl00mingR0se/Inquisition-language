@@ -1,3 +1,4 @@
+/* Copyright 2026 Bl00mingR0se. SPDX-License-Identifier: Apache-2.0 */
 typedef signed char int8_t;
 typedef unsigned char uint8_t;
 typedef short int16_t;

@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Step 18: Decoupled thin SSA IR (64-bit values, 32-byte records)
 # Record layout at base + id * 32:
 #   +0  op   (1=CONST, 2=ADD, 3=SUB, 4=MUL, 5=UDIV, 6=LOAD, 7=STORE,

@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Step 18: C++ class layout (bases -> vptr -> own -> vbases) + Itanium ABI mangling
 # Layout state at cls:
 #   +0  cur_off

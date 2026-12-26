@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar C-Bridge Part E-Link: Streaming ELF64 Relocation Linker (64 KiB)
 # Reads 'out.o' (ET_REL) -> patches x86_64 & ARM64 relocations -> 'linked.bin'
 # Supports:

@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Apache License 2.0
 # Inquisition Self-Host: SHA-256 (port of src/sha256.rs)
 # Exact FIPS 180-4 streaming file hasher (reads 'in.bin' -> prints 64-hex digest)

@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition Self-Host Piece 1/4: inq_lex.inq
 # Pure .inq lexer (zero Rust, zero malloc/free, zero GC)
 # Reads in.inq -> streams 24-byte aligned token records to tok.tmp

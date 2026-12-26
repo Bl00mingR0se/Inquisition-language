@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar C-bridge V9 (64-bit freestanding C subset)
 fun adv(st):
    store64(st + 16, load64(st + 16) + 1)

@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar ARM64 (AArch64) Native Compiler Twin
 # Flat 128 KiB mmap arena | Zero Rust | Zero libc | Zero external linker
 # Compiles 'in.inq' -> atomic 'out.bin.part' -> 'out.bin' (ARM64 ELF64 or '# freestanding')

@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Step 18: True 64-bit LP64 ABI struct/union layout + bit-field packing (pure .inq)
 # Enforces 64-bit-only ABI: char=1, short=2, int=4, long/ptr=8 (no 32-bit support)
 # State struct at ctx:

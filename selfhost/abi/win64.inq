@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Apache License 2.0
 # Inquisition Self-Host OS-ABI Shim: Windows x64 (PE32+)
 # Live kernel32.dll IAT9 wrappers (requires PE32+ output from inq_win64.inq):

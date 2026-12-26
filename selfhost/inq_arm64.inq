@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition Self-Host Piece 3/4: inq_arm64.inq (v0.2 Stage-2 Backend)
 # Pure .inq native AArch64 ELF64 compiler backend (zero Rust, zero recursion, zero GC)
 # Compiles: locals (64/fn), + - * / %, == != < <= > >=, and/or, if/else, cyc,

@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition Batch 3 — Stack Bytecode VM (tools/vm.inq)
 # Pure .inq port of src/vm.rs (64-bit integer stack machine)
 # Instruction record (16 bytes): op(u64), arg(u64)

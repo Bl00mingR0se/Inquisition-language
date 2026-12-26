@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition Batch 3 — v0.8 Lowering Helpers (tools/lower.inq)
 # Pure .inq port of src/lower.rs: struct alignment/offsets & LIFO defer scope stack
 # Defer scope buffer layout (u64 slots):

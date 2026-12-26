@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Apache License 2.0 - Copyright (c) 2026 Bl00mingR0se
 # tools/inq_def_gen.inq - Pure .inq C-layout ABI offset generator (AAPCS64 LP64 / JNI)
 # Computes natural alignment, field offsets, and sizeof() without libc or C headers.

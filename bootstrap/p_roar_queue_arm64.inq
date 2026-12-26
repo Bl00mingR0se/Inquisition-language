@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar Streaming Queue Driver V1-ARM64 (pure Inquisition, 128 KiB flat arena, Termux/aarch64)
 # Reads queue.txt (one source path per line), runs compiled .inq passes per file,
 # appends each out.o into queue.pka, and immediately unlinks source + temp files.

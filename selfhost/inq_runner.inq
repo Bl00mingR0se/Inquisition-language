@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Apache License 2.0
 # Inquisition Self-Host: Stage Runner (port of src/runner.rs)
 # Reads 'stages.list' (one executable path per line; first optional line 'budget=<secs>')

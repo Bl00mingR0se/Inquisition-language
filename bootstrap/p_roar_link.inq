@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar Streaming Cross-File Linker & In-Place Relocation Patcher
 # Flat 64 KiB mmap arena (UNLIMITED output file size!)
 # Zero Rust | Zero libc | Zero external linker

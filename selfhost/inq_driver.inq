@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition Self-Host Unified CLI Driver: inq_driver.inq (v1.0)
 # Orchestrates the full pure-.inq toolchain (zero Rust, zero libc, zero external tools)
 # Usage:

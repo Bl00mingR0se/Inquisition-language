@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition V1.0 — Caret Error Checker (tools/checker.inq v0.2, MAX_ARGS<=6)
 # Scans source text for tabs, semicolons, bad 3-space indent, and unbalanced ()[]{}
 # Prints offending line + ^ caret pointer + one-line fix hint.

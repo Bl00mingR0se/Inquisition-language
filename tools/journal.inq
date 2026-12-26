@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition Batch 1 — Crash-Safe Build Journal (tools/journal.inq)
 # Pure .inq port of src/journal.rs (append-only manifest=<rev>, <stage>=<sha256>)
 # AArch64 Linux syscalls: openat=56, read=63, write=64, close=57, renameat=38, unlinkat=35

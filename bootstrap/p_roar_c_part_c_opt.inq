@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # P-Roar C-Bridge Part C: Streaming x86_64 Peephole Optimizer
 # Flat 64 KiB mmap arena | Zero Rust | Zero LLVM | Zero libc
 # Reads 'out.bin' -> atomic 'out_opt.bin.part' -> 'out_opt.bin' (0755)

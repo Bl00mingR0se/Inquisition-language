@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Step 18: Explicit --target / --sysroot / -ffreestanding / -T <script.ld> handler
 # Hard rule: 64-bit-only forever. Rejects any 32-bit target triple loudly.
 

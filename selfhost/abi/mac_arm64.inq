@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Apache License 2.0
 # Inquisition Self-Host OS-ABI Shim: macOS ARM64 (Darwin BSD syscalls, 0x2000000 + n)
 # Note: 33554432 == 0x2000000 (SYSCALL_CLASS_UNIX)

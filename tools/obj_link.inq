@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition Batch 1 — Sequential Streaming Linker (tools/obj_link.inq)
 # Pure .inq port of src/obj_link.rs (64 KiB streaming concat, atomic .part -> rename)
 # AArch64 Linux syscalls: openat=56, read=63, write=64, close=57, renameat=38, unlinkat=35

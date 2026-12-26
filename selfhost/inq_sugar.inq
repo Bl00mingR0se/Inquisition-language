@@ -1,3 +1,5 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
 # Inquisition V1.1 Phase 1 — Front-End Desugarer (selfhost/inq_sugar.inq v0.4 (LowRAM))
 # Reads 'in.inq' -> writes 'sugar.tmp' (zero runtime overhead across all 4 targets).
 # Supports:
