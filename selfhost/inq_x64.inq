@@ -881,8 +881,9 @@ fun patch_call_table(ar):
 
 fun patch_ro_table(ar):
    st = ar + 524416
-   code_len = load64(st + 0) - 120
-   ro_base_va = 4194424 + code_len
+   code_end = load64(st + 0)
+   ro_off = ((code_end + 16383) / 16384) * 16384
+   ro_base_va = 4194304 + ro_off
    rcnt = load64(st + 56)
    rp = ar + 538880
    elf = ar + 1900544
@@ -895,9 +896,9 @@ fun patch_ro_table(ar):
       i = i + 1
    return 0
 
-fun write_elf_hdr(buf, total_sz):
+fun write_elf_hdr(buf, code_end, ro_off, ro_len, sh_off):
    i = 0
-   cyc i < 120:
+   cyc i < 232:
       store8(buf + i, 0)
       i = i + 1
    store8(buf + 0, 127)
@@ -907,24 +908,41 @@ fun write_elf_hdr(buf, total_sz):
    store8(buf + 4, 2)
    store8(buf + 5, 1)
    store8(buf + 6, 1)
-   # e_type = ET_EXEC (2), e_machine = EM_X86_64 (62)
    put_u16(buf, 16, 2)
    put_u16(buf, 18, 62)
    put_u32(buf, 20, 1)
-   put_u64(buf, 24, 4194424)
+   put_u64(buf, 24, 4194536)
    put_u64(buf, 32, 64)
+   put_u64(buf, 40, sh_off)
    put_u16(buf, 52, 64)
    put_u16(buf, 54, 56)
-   put_u16(buf, 56, 1)
+   put_u16(buf, 56, 3)
+   put_u16(buf, 58, 64)
+   put_u16(buf, 60, 4)
+   put_u16(buf, 62, 3)
+   # PHDR 0: PT_LOAD RX (header + code), 16 KB aligned (W^X)
    put_u32(buf, 64, 1)
-   put_u32(buf, 68, 7)
+   put_u32(buf, 68, 5)
    put_u64(buf, 72, 0)
    put_u64(buf, 80, 4194304)
    put_u64(buf, 88, 4194304)
-   put_u64(buf, 96, total_sz)
-   put_u64(buf, 104, total_sz)
-   put_u64(buf, 112, 4096)
-   return 120
+   put_u64(buf, 96, code_end)
+   put_u64(buf, 104, code_end)
+   put_u64(buf, 112, 16384)
+   # PHDR 1: PT_LOAD R (.rodata), 16 KB aligned (W^X)
+   put_u32(buf, 120, 1)
+   put_u32(buf, 124, 4)
+   put_u64(buf, 128, ro_off)
+   put_u64(buf, 136, 4194304 + ro_off)
+   put_u64(buf, 144, 4194304 + ro_off)
+   put_u64(buf, 152, ro_len)
+   put_u64(buf, 160, ro_len)
+   put_u64(buf, 168, 16384)
+   # PHDR 2: PT_GNU_STACK RW (non-executable stack)
+   put_u32(buf, 176, 1685382481)
+   put_u32(buf, 180, 6)
+   put_u64(buf, 224, 16)
+   return 232
 
 fun push_defer(ar, ta, tb):
    st = ar + 524416
@@ -962,7 +980,7 @@ fun compile_ir(ar):
    ctrl = ar + 528640
    store64(ar + 2686976, 0)
 
-   store64(st + 0, 120)
+   store64(st + 0, 232)
    entry_dp = emit_jmp_ph(ar)
    store64(st + 88, 0)
 
@@ -1216,12 +1234,75 @@ fun main_x64():
    ro_len = load64(st + 8)
    ro = ar + 555264
    elf = ar + 1900544
+   ro_off = ((code_end + 16383) / 16384) * 16384
+   zp = code_end
+   cyc zp < ro_off:
+      store8(elf + zp, 0)
+      zp = zp + 1
    m = 0
    cyc m < ro_len:
-      store8(elf + code_end + m, load8(ro + m))
+      store8(elf + ro_off + m, load8(ro + m))
       m = m + 1
-   total_sz = code_end + ro_len
-   write_elf_hdr(elf, total_sz)
+   str_off = ro_off + ro_len
+   # .shstrtab = "\0.text\0.rodata\0.shstrtab\0" (25 bytes)
+   store8(elf + str_off + 0, 0)
+   store8(elf + str_off + 1, 46)
+   store8(elf + str_off + 2, 116)
+   store8(elf + str_off + 3, 101)
+   store8(elf + str_off + 4, 120)
+   store8(elf + str_off + 5, 116)
+   store8(elf + str_off + 6, 0)
+   store8(elf + str_off + 7, 46)
+   store8(elf + str_off + 8, 114)
+   store8(elf + str_off + 9, 111)
+   store8(elf + str_off + 10, 100)
+   store8(elf + str_off + 11, 97)
+   store8(elf + str_off + 12, 116)
+   store8(elf + str_off + 13, 97)
+   store8(elf + str_off + 14, 0)
+   store8(elf + str_off + 15, 46)
+   store8(elf + str_off + 16, 115)
+   store8(elf + str_off + 17, 104)
+   store8(elf + str_off + 18, 115)
+   store8(elf + str_off + 19, 116)
+   store8(elf + str_off + 20, 114)
+   store8(elf + str_off + 21, 116)
+   store8(elf + str_off + 22, 97)
+   store8(elf + str_off + 23, 98)
+   store8(elf + str_off + 24, 0)
+   sh_off = ((str_off + 25 + 7) / 8) * 8
+   zp = str_off + 25
+   cyc zp < sh_off:
+      store8(elf + zp, 0)
+      zp = zp + 1
+   si = 0
+   cyc si < 256:
+      store8(elf + sh_off + si, 0)
+      si = si + 1
+   # SHDR 1: .text (SHT_PROGBITS, SHF_ALLOC|SHF_EXECINSTR)
+   put_u32(elf, sh_off + 64, 1)
+   put_u32(elf, sh_off + 68, 1)
+   put_u64(elf, sh_off + 72, 6)
+   put_u64(elf, sh_off + 80, 4194536)
+   put_u64(elf, sh_off + 88, 232)
+   put_u64(elf, sh_off + 96, code_end - 232)
+   put_u64(elf, sh_off + 112, 16)
+   # SHDR 2: .rodata (SHT_PROGBITS, SHF_ALLOC)
+   put_u32(elf, sh_off + 128, 7)
+   put_u32(elf, sh_off + 132, 1)
+   put_u64(elf, sh_off + 136, 2)
+   put_u64(elf, sh_off + 144, 4194304 + ro_off)
+   put_u64(elf, sh_off + 152, ro_off)
+   put_u64(elf, sh_off + 160, ro_len)
+   put_u64(elf, sh_off + 176, 1)
+   # SHDR 3: .shstrtab (SHT_STRTAB)
+   put_u32(elf, sh_off + 192, 15)
+   put_u32(elf, sh_off + 196, 3)
+   put_u64(elf, sh_off + 216, str_off)
+   put_u64(elf, sh_off + 224, 25)
+   put_u64(elf, sh_off + 240, 1)
+   total_sz = sh_off + 256
+   write_elf_hdr(elf, code_end, ro_off, ro_len, sh_off)
 
    fd_out = syscall(257, 0 - 100, "out.elf.part", 577, 493)
    if fd_out < 0:
@@ -1238,7 +1319,7 @@ fun main_x64():
    syscall(1, 1, "elf=", 4)
    print_u64(nbuf, total_sz)
    syscall(1, 1, " code=", 6)
-   print_u64(nbuf, code_end - 120)
+   print_u64(nbuf, code_end - 232)
    syscall(1, 1, " ro=", 4)
    print_u64(nbuf, ro_len)
    syscall(1, 1, " fn=", 4)
