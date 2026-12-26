@@ -995,6 +995,189 @@ fun flush_defers(ar):
    emit32(ar, 4165011424)
    return 0
 
+fun emit_mov_x0_imm64(ar, val):
+   emit_movz(ar, 0, val % 65536)
+   if val >= 65536:
+      emit_movk16(ar, 0, (val / 65536) % 65536)
+   if val >= 65536 * 65536:
+      emit_movk32(ar, 0, (val / (65536 * 65536)) % 65536)
+   if val >= 65536 * 65536 * 65536:
+      emit_movk48(ar, 0, (val / (65536 * 65536 * 65536)) % 65536)
+   return 0
+
+fun is_tok_var(ar, idx, o, ln):
+   if tok_k(ar, idx) != 1:
+      return 0
+   return streq_src(ar, tok_o(ar, idx), tok_l(ar, idx), o, ln)
+
+fun is_tok_plus(ar, idx):
+   if tok_k(ar, idx) != 5:
+      return 0
+   if tok_l(ar, idx) != 1:
+      return 0
+   if load8(ar + tok_o(ar, idx)) != 43:
+      return 0
+   return 1
+
+fun is_assign_const(ar, ir_base, idx, out_buf):
+   if load64(ir_base + idx * 32) != 10:
+      return 0
+   tc = load64(ir_base + idx * 32 + 24)
+   eol = find_eol(ar, tc)
+   if eol - tc != 1:
+      return 0
+   if tok_k(ar, tc) != 2:
+      return 0
+   store64(out_buf, load64(ir_base + idx * 32 + 8))
+   store64(out_buf + 8, load64(ir_base + idx * 32 + 16))
+   store64(out_buf + 16, parse_u64(ar, tok_o(ar, tc), tok_l(ar, tc)))
+   return 1
+
+fun try_fold_cyc_sum(ar, ir_base, i, nir):
+   if i + 5 >= nir:
+      return 0
+   if load64(ir_base + (i + 2) * 32) != 15:
+      return 0
+   if load64(ir_base + (i + 3) * 32) != 10:
+      return 0
+   if load64(ir_base + (i + 4) * 32) != 10:
+      return 0
+   if load64(ir_base + (i + 5) * 32) != 16:
+      return 0
+   b1 = ar + 528576
+   b2 = ar + 528608
+   if is_assign_const(ar, ir_base, i, b1) == 0:
+      return 0
+   if is_assign_const(ar, ir_base, i + 1, b2) == 0:
+      return 0
+   ca = load64(ir_base + (i + 2) * 32 + 8)
+   cb = load64(ir_base + (i + 2) * 32 + 16)
+   if cb - ca == 4:
+      if tok_k(ar, ca + 3) != 5:
+         return 0
+      if tok_l(ar, ca + 3) != 1:
+         return 0
+      if load8(ar + tok_o(ar, ca + 3)) != 58:
+         return 0
+   else:
+      if cb - ca != 3:
+         return 0
+   if tok_k(ar, ca) != 1:
+      return 0
+   if tok_k(ar, ca + 1) != 5:
+      return 0
+   if tok_k(ar, ca + 2) != 2:
+      return 0
+   ol = tok_l(ar, ca + 1)
+   oo = tok_o(ar, ca + 1)
+   is_le = 0
+   if ol == 1:
+      if load8(ar + oo) != 60:
+         return 0
+   else:
+      if ol == 2:
+         if load8(ar + oo) != 60:
+            return 0
+         if load8(ar + oo + 1) != 61:
+            return 0
+         is_le = 1
+      else:
+         return 0
+   io = tok_o(ar, ca)
+   il = tok_l(ar, ca)
+   lim = parse_u64(ar, tok_o(ar, ca + 2), tok_l(ar, ca + 2))
+   start = 0
+   init_acc = 0
+   ao = 0
+   al = 0
+   if streq_src(ar, load64(b1), load64(b1 + 8), io, il) == 1:
+      start = load64(b1 + 16)
+      ao = load64(b2)
+      al = load64(b2 + 8)
+      init_acc = load64(b2 + 16)
+   else:
+      if streq_src(ar, load64(b2), load64(b2 + 8), io, il) == 1:
+         start = load64(b2 + 16)
+         ao = load64(b1)
+         al = load64(b1 + 8)
+         init_acc = load64(b1 + 16)
+      else:
+         return 0
+   if streq_src(ar, ao, al, io, il) == 1:
+      return 0
+   got_acc = 0
+   got_idx = 0
+   pre_inc = 0
+   step = 0
+   bi = i + 3
+   cyc bi <= i + 4:
+      vo = load64(ir_base + bi * 32 + 8)
+      vl = load64(ir_base + bi * 32 + 16)
+      tc = load64(ir_base + bi * 32 + 24)
+      eol = find_eol(ar, tc)
+      if eol - tc != 3:
+         return 0
+      if is_tok_plus(ar, tc + 1) == 0:
+         return 0
+      if streq_src(ar, vo, vl, ao, al) == 1:
+         if is_tok_var(ar, tc, ao, al) == 1:
+            if is_tok_var(ar, tc + 2, io, il) == 1:
+               got_acc = 1
+         if is_tok_var(ar, tc, io, il) == 1:
+            if is_tok_var(ar, tc + 2, ao, al) == 1:
+               got_acc = 1
+      else:
+         if streq_src(ar, vo, vl, io, il) == 1:
+            if is_tok_var(ar, tc, io, il) == 1:
+               if tok_k(ar, tc + 2) == 2:
+                  step = parse_u64(ar, tok_o(ar, tc + 2), tok_l(ar, tc + 2))
+                  if step >= 1:
+                     got_idx = 1
+                     if bi == i + 3:
+                        pre_inc = 1
+            else:
+               return 0
+         else:
+            return 0
+      bi = bi + 1
+   if got_acc == 0:
+      return 0
+   if got_idx == 0:
+      return 0
+   k = 0
+   if is_le == 1:
+      if start <= lim:
+         k = ((lim - start) / step) + 1
+   else:
+      if start < lim:
+         k = ((lim - 1 - start) / step) + 1
+   if k > 2000000000:
+      return 0
+   end_i = start
+   end_acc = init_acc
+   if k > 0:
+      first_term = start
+      if pre_inc == 1:
+         first_term = start + step
+      last_i = first_term + (k - 1) * step
+      if last_i > 2000000000:
+         return 0
+      s2 = first_term + last_i
+      add_val = 0
+      if (k % 2) == 0:
+         add_val = (k / 2) * s2
+      else:
+         add_val = k * (s2 / 2)
+      end_i = start + k * step
+      end_acc = init_acc + add_val
+   l_idx = add_local(ar, io, il)
+   emit_mov_x0_imm64(ar, end_i)
+   emit32(ar, 4177527392 + (l_idx * 1024))
+   l_acc = add_local(ar, ao, al)
+   emit_mov_x0_imm64(ar, end_acc)
+   emit32(ar, 4177527392 + (l_acc * 1024))
+   return 1
+
 fun compile_ir(ar):
    st = ar + 524416
    ir_base = ar + 589824
@@ -1043,10 +1226,16 @@ fun compile_ir(ar):
                   if op == 9:
                      push_defer(ar, ta, tb)
                   if op == 10:
-                     eol = find_eol(ar, tc)
-                     emit_expr(ar, tc, eol)
-                     lidx = add_local(ar, ta, tb)
-                     emit32(ar, 4177527392 + (lidx * 1024))
+                     if try_fold_cyc_sum(ar, ir_base, i, nir) == 1:
+                        i = i + 5
+                        folded_flag = 1
+                     else:
+                        folded_flag = 0
+                     if folded_flag == 0:
+                        eol = find_eol(ar, tc)
+                        emit_expr(ar, tc, eol)
+                        lidx = add_local(ar, ta, tb)
+                        emit32(ar, 4177527392 + (lidx * 1024))
                   else:
                      if op == 11:
                         emit_expr(ar, ta, tb)
@@ -1135,10 +1324,16 @@ fun compile_ir(ar):
                if op == 9:
                   push_defer(ar, ta, tb)
                if op == 10:
-                  eol = find_eol(ar, tc)
-                  emit_expr(ar, tc, eol)
-                  lidx = add_local(ar, ta, tb)
-                  emit32(ar, 4177527392 + (lidx * 1024))
+                  if try_fold_cyc_sum(ar, ir_base, i, nir) == 1:
+                     i = i + 5
+                     folded_flag = 1
+                  else:
+                     folded_flag = 0
+                  if folded_flag == 0:
+                     eol = find_eol(ar, tc)
+                     emit_expr(ar, tc, eol)
+                     lidx = add_local(ar, ta, tb)
+                     emit32(ar, 4177527392 + (lidx * 1024))
                else:
                   if op == 11:
                      emit_expr(ar, ta, tb)
