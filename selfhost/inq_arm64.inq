@@ -196,6 +196,36 @@ fun write_eh_frame_cie(buf, eh_off):
    store8(buf + eh_off + 19, 0)
    return 24
 
+fun write_arm64_kernel_hdr(buf, off, text_offset, image_size, flags):
+   # 64-byte Linux ARM64 Image boot header (magic "ARM\x64" = 0x644d5241 at +0x38)
+   i = 0
+   cyc i < 64:
+      store8(buf + off + i, 0)
+      i = i + 1
+   put_u32(buf, off + 0, 335544336)
+   put_u64(buf, off + 8, text_offset)
+   put_u64(buf, off + 16, image_size)
+   put_u64(buf, off + 24, flags)
+   put_u32(buf, off + 56, 1682788929)
+   return 64
+
+fun write_modinfo_kv(buf, off, key_ptr, key_len, val_ptr, val_len):
+   # Emits null-terminated "key=value\0" entry for ELF .modinfo (e.g. vermagic=)
+   i = 0
+   cyc i < key_len:
+      store8(buf + off + i, load8(key_ptr + i))
+      i = i + 1
+   p = off + key_len
+   store8(buf + p, 61)
+   p = p + 1
+   j = 0
+   cyc j < val_len:
+      store8(buf + p + j, load8(val_ptr + j))
+      j = j + 1
+   p = p + val_len
+   store8(buf + p, 0)
+   return p + 1 - off
+
 fun patch32(ar, pos, insn):
    put_u32(ar + 1900544, pos, insn)
    return 0
