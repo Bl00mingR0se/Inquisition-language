@@ -1235,6 +1235,12 @@ fun main_x64():
    ro = ar + 555264
    elf = ar + 1900544
    ro_off = ((code_end + 16383) / 16384) * 16384
+   str_off_chk = ro_off + ro_len
+   sh_off_chk = ((str_off_chk + 25 + 7) / 8) * 8
+   if sh_off_chk + 256 > 786432:
+      say("OVF:elf_sz")
+      syscall(11, ar, 8388608)
+      return 10
    zp = code_end
    cyc zp < ro_off:
       store8(elf + zp, 0)
