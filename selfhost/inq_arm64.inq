@@ -45,7 +45,7 @@ fun emit32(ar, insn):
    st = ar + 524416
    pos = load64(st + 0)
    min_pos = 468
-   if load64(st + 120) == 1:
+   if load64(st + 120) == 1 or load64(st + 128) == 1:
       min_pos = 580
    if pos >= min_pos:
       if insn == 4165011424:
@@ -385,6 +385,147 @@ fun write_elf_hdr_bionic(buf, code_end, ro_off, ro_len, sh_off):
    put_u64(buf, 552, note_len)
    put_u64(buf, 560, 8)
    return 576
+
+
+fun elf_hash_str(ar, off, ln):
+   h = 0
+   i = 0
+   cyc i < ln:
+      c = load8(ar + off + i)
+      h = (h * 16) + c
+      g = h & 4026531840
+      if g != 0:
+         h = h ^ (g / 16777216)
+      h = h & (4294967295 - g)
+      i = i + 1
+   return h & 4294967295
+
+fun write_elf_hdr_so(buf, code_end, ro_off, ro_seg_end, note_off, relro_off, sh_off):
+   note_len = 32
+   dyn_len = 160
+   i = 0
+   cyc i < 576:
+      store8(buf + i, 0)
+      i = i + 1
+   store8(buf + 0, 127)
+   store8(buf + 1, 69)
+   store8(buf + 2, 76)
+   store8(buf + 3, 70)
+   store8(buf + 4, 2)
+   store8(buf + 5, 1)
+   store8(buf + 6, 1)
+   # e_type = ET_DYN (3, shared object), e_machine = EM_AARCH64 (183), e_entry = 0
+   put_u16(buf, 16, 3)
+   put_u16(buf, 18, 183)
+   put_u32(buf, 20, 1)
+   put_u64(buf, 24, 0)
+   put_u64(buf, 32, 64)
+   put_u64(buf, 40, sh_off)
+   put_u16(buf, 52, 64)
+   put_u16(buf, 54, 56)
+   put_u16(buf, 56, 8)
+   put_u16(buf, 58, 64)
+   put_u16(buf, 60, 9)
+   put_u16(buf, 62, 8)
+   # PHDR 0: PT_PHDR (6, R)
+   put_u32(buf, 64, 6)
+   put_u32(buf, 68, 4)
+   put_u64(buf, 72, 64)
+   put_u64(buf, 80, 64)
+   put_u64(buf, 88, 64)
+   put_u64(buf, 96, 448)
+   put_u64(buf, 104, 448)
+   put_u64(buf, 112, 8)
+   # PHDR 1: PT_LOAD RX (headers + .text), 16 KB aligned
+   put_u32(buf, 120, 1)
+   put_u32(buf, 124, 5)
+   put_u64(buf, 128, 0)
+   put_u64(buf, 136, 0)
+   put_u64(buf, 144, 0)
+   put_u64(buf, 152, code_end)
+   put_u64(buf, 160, code_end)
+   put_u64(buf, 168, 16384)
+   # PHDR 2: PT_LOAD R (.rodata + .note.gnu.property + .dynstr + .dynsym + .hash)
+   put_u32(buf, 176, 1)
+   put_u32(buf, 180, 4)
+   put_u64(buf, 184, ro_off)
+   put_u64(buf, 192, ro_off)
+   put_u64(buf, 200, ro_off)
+   put_u64(buf, 208, ro_seg_end - ro_off)
+   put_u64(buf, 216, ro_seg_end - ro_off)
+   put_u64(buf, 224, 16384)
+   # PHDR 3: PT_LOAD RW (.dynamic + RELRO)
+   put_u32(buf, 232, 1)
+   put_u32(buf, 236, 6)
+   put_u64(buf, 240, relro_off)
+   put_u64(buf, 248, relro_off)
+   put_u64(buf, 256, relro_off)
+   put_u64(buf, 264, dyn_len)
+   put_u64(buf, 272, dyn_len)
+   put_u64(buf, 280, 16384)
+   # PHDR 4: PT_DYNAMIC (RW)
+   put_u32(buf, 288, 2)
+   put_u32(buf, 292, 6)
+   put_u64(buf, 296, relro_off)
+   put_u64(buf, 304, relro_off)
+   put_u64(buf, 312, relro_off)
+   put_u64(buf, 320, dyn_len)
+   put_u64(buf, 328, dyn_len)
+   put_u64(buf, 336, 8)
+   # PHDR 5: PT_GNU_RELRO (R)
+   put_u32(buf, 344, 1685382482)
+   put_u32(buf, 348, 4)
+   put_u64(buf, 352, relro_off)
+   put_u64(buf, 360, relro_off)
+   put_u64(buf, 368, relro_off)
+   put_u64(buf, 376, dyn_len)
+   put_u64(buf, 384, dyn_len)
+   put_u64(buf, 392, 1)
+   # PHDR 6: PT_GNU_STACK (RW, NX)
+   put_u32(buf, 400, 1685382481)
+   put_u32(buf, 404, 6)
+   put_u64(buf, 448, 16)
+   # PHDR 7: PT_NOTE (.note.gnu.property: BTI | PAC)
+   put_u32(buf, 456, 4)
+   put_u32(buf, 460, 4)
+   put_u64(buf, 464, note_off)
+   put_u64(buf, 472, note_off)
+   put_u64(buf, 480, note_off)
+   put_u64(buf, 488, note_len)
+   put_u64(buf, 496, note_len)
+   put_u64(buf, 504, 8)
+   return 576
+
+fun write_so_dynamic(buf, dyn_off, dynstr_va, dynstr_sz, dynsym_va, hash_va):
+   put_u64(buf, dyn_off + 0, 14)
+   put_u64(buf, dyn_off + 8, 1)
+   put_u64(buf, dyn_off + 16, 4)
+   put_u64(buf, dyn_off + 24, hash_va)
+   put_u64(buf, dyn_off + 32, 5)
+   put_u64(buf, dyn_off + 40, dynstr_va)
+   put_u64(buf, dyn_off + 48, 10)
+   put_u64(buf, dyn_off + 56, dynstr_sz)
+   put_u64(buf, dyn_off + 64, 6)
+   put_u64(buf, dyn_off + 72, dynsym_va)
+   put_u64(buf, dyn_off + 80, 11)
+   put_u64(buf, dyn_off + 88, 24)
+   put_u64(buf, dyn_off + 96, 24)
+   put_u64(buf, dyn_off + 104, 0)
+   put_u64(buf, dyn_off + 112, 30)
+   put_u64(buf, dyn_off + 120, 8)
+   put_u64(buf, dyn_off + 128, 1879048187)
+   put_u64(buf, dyn_off + 136, 1)
+   put_u64(buf, dyn_off + 144, 0)
+   put_u64(buf, dyn_off + 152, 0)
+   return 160
+
+fun copy_cstr(dst, off, src_lit, ln):
+   k = 0
+   cyc k < ln:
+      store8(dst + off + k, load8(src_lit + k))
+      k = k + 1
+   store8(dst + off + ln, 0)
+   return off + ln + 1
 
 fun emit_mrs_tpidr_el0(ar, rt):
    # MRS Xt, TPIDR_EL0 (Bionic TLS slots 0..7 reserved; user slots start at +64)
@@ -1634,6 +1775,8 @@ fun dce_find(ar, no, nl):
    return 0 - 1
 
 fun dce_is_root(ar, no, nl):
+   if load64(ar + 524416 + 128) == 1:
+      return 1
    if match_kw(ar + no, nl, "main") == 1:
       return 1
    if match_kw(ar + no, nl, "JNI_OnLoad") == 1:
@@ -1729,14 +1872,22 @@ fun compile_ir(ar):
    nir = load64(st + 80)
    ctrl = ar + 528640
 
-   bionic_fd = syscall(56, 0 - 100, "bionic.flag", 0, 0)
-   if bionic_fd >= 0:
-      syscall(57, bionic_fd)
-      store64(st + 120, 1)
+   so_fd = syscall(56, 0 - 100, "so.flag", 0, 0)
+   if so_fd >= 0:
+      syscall(57, so_fd)
+      store64(st + 128, 1)
+      store64(st + 120, 0)
       store64(st + 0, 576)
    else:
-      store64(st + 120, 0)
-      store64(st + 0, 464)
+      store64(st + 128, 0)
+      bionic_fd = syscall(56, 0 - 100, "bionic.flag", 0, 0)
+      if bionic_fd >= 0:
+         syscall(57, bionic_fd)
+         store64(st + 120, 1)
+         store64(st + 0, 576)
+      else:
+         store64(st + 120, 0)
+         store64(st + 0, 464)
    entry_jmp = emit32(ar, 335544320)
    store64(st + 96, entry_jmp)
    store64(st + 88, 0)
@@ -2032,13 +2183,21 @@ fun main_arm64():
    elf = ar + 1900544
    ro_off = ((code_end + 16383) / 16384) * 16384
    is_bionic = load64(st + 120)
+   is_so = load64(st + 128)
+   fcnt = load64(st + 16)
+   ftab = ar + 7864320
    code_start = 464
-   if is_bionic == 1:
+   if is_bionic == 1 or is_so == 1:
       code_start = 576
    note_off = ((ro_off + ro_len + 7) / 8) * 8
    note_len = 32
    relro_off = ((note_off + note_len + 16383) / 16384) * 16384
    dyn_len = 64
+   so_dynstr_len = 0
+   so_nbucket = 1
+   so_dynsym_len = 0
+   so_hash_len = 0
+   so_ro_end = 0
    if is_bionic == 1:
       interp_off = note_off + note_len
       dynstr_off = interp_off + 24
@@ -2046,9 +2205,26 @@ fun main_arm64():
       hash_off = dynsym_off + 24
       relro_off = ((hash_off + 16 + 16383) / 16384) * 16384
       dyn_len = 160
+   if is_so == 1:
+      so_dynstr_len = 11
+      fi = 0
+      cyc fi < fcnt:
+         so_dynstr_len = so_dynstr_len + load64(ftab + fi * 24 + 8) + 1
+         fi = fi + 1
+      dynstr_off = note_off + note_len
+      dynsym_off = ((dynstr_off + so_dynstr_len + 7) / 8) * 8
+      so_dynsym_len = (fcnt + 1) * 24
+      hash_off = dynsym_off + so_dynsym_len
+      so_nbucket = fcnt
+      if so_nbucket < 1:
+         so_nbucket = 1
+      so_hash_len = (2 + so_nbucket + (fcnt + 1)) * 4
+      so_ro_end = hash_off + so_hash_len
+      relro_off = ((so_ro_end + 16383) / 16384) * 16384
+      dyn_len = 160
    str_off_chk = relro_off + dyn_len
-   sh_off_chk = ((str_off_chk + 34 + 7) / 8) * 8
-   need_sz = sh_off_chk + 320
+   sh_off_chk = ((str_off_chk + 96 + 7) / 8) * 8
+   need_sz = sh_off_chk + 640
    # Determine ARM64 ELF guard from live sysinfo (syscall 179), capped at 20 GiB
    max_elf = 2818048
    si_buf = ar + 524288
@@ -2105,6 +2281,161 @@ fun main_arm64():
    put_u32(elf, note_off + 20, 4)
    put_u32(elf, note_off + 24, 3)
    put_u32(elf, note_off + 28, 0)
+   if is_so == 1:
+      store8(elf + dynstr_off, 0)
+      ds_pos = copy_cstr(elf, dynstr_off + 1, "libinq.so", 9)
+      zi = 0
+      cyc zi < 24:
+         store8(elf + dynsym_off + zi, 0)
+         zi = zi + 1
+      zi = 0
+      cyc zi < so_hash_len:
+         store8(elf + hash_off + zi, 0)
+         zi = zi + 1
+      put_u32(elf, hash_off + 0, so_nbucket)
+      put_u32(elf, hash_off + 4, fcnt + 1)
+      fi = 0
+      cyc fi < fcnt:
+         fno = load64(ftab + fi * 24)
+         fnl = load64(ftab + fi * 24 + 8)
+         fad = load64(ftab + fi * 24 + 16)
+         next_ad = code_end
+         if fi + 1 < fcnt:
+            next_ad = load64(ftab + (fi + 1) * 24 + 16)
+         sym_name_off = ds_pos - dynstr_off
+         k = 0
+         cyc k < fnl:
+            store8(elf + ds_pos + k, load8(ar + fno + k))
+            k = k + 1
+         store8(elf + ds_pos + fnl, 0)
+         ds_pos = ds_pos + fnl + 1
+         se_off = dynsym_off + (fi + 1) * 24
+         put_u32(elf, se_off + 0, sym_name_off)
+         store8(elf + se_off + 4, 18)
+         store8(elf + se_off + 5, 0)
+         put_u16(elf, se_off + 6, 1)
+         put_u64(elf, se_off + 8, fad)
+         put_u64(elf, se_off + 16, next_ad - fad)
+         hv = elf_hash_str(ar, fno, fnl) % so_nbucket
+         b_off = hash_off + 8 + hv * 4
+         prev_idx = load32_u(elf, b_off)
+         put_u32(elf, b_off, fi + 1)
+         put_u32(elf, hash_off + 8 + so_nbucket * 4 + (fi + 1) * 4, prev_idx)
+         fi = fi + 1
+      write_so_dynamic(elf, relro_off, dynstr_off, so_dynstr_len, dynsym_off, hash_off)
+      str_off = relro_off + dyn_len
+      sp = str_off
+      store8(elf + sp, 0)
+      sp = copy_cstr(elf, sp + 1, ".text", 5)
+      sp = copy_cstr(elf, sp, ".rodata", 7)
+      sp = copy_cstr(elf, sp, ".note.gnu.property", 18)
+      sp = copy_cstr(elf, sp, ".dynstr", 7)
+      sp = copy_cstr(elf, sp, ".dynsym", 7)
+      sp = copy_cstr(elf, sp, ".hash", 5)
+      sp = copy_cstr(elf, sp, ".dynamic", 8)
+      sp = copy_cstr(elf, sp, ".shstrtab", 9)
+      shstr_len = sp - str_off
+      sh_off = ((sp + 7) / 8) * 8
+      zp = sp
+      cyc zp < sh_off:
+         store8(elf + zp, 0)
+         zp = zp + 1
+      si = 0
+      cyc si < 576:
+         store8(elf + sh_off + si, 0)
+         si = si + 1
+      # SHDR 1: .text
+      put_u32(elf, sh_off + 64, 1)
+      put_u32(elf, sh_off + 68, 1)
+      put_u64(elf, sh_off + 72, 6)
+      put_u64(elf, sh_off + 80, 576)
+      put_u64(elf, sh_off + 88, 576)
+      put_u64(elf, sh_off + 96, code_end - 576)
+      put_u64(elf, sh_off + 112, 4)
+      # SHDR 2: .rodata
+      put_u32(elf, sh_off + 128, 7)
+      put_u32(elf, sh_off + 132, 1)
+      put_u64(elf, sh_off + 136, 2)
+      put_u64(elf, sh_off + 144, ro_off)
+      put_u64(elf, sh_off + 152, ro_off)
+      put_u64(elf, sh_off + 160, ro_len)
+      put_u64(elf, sh_off + 176, 1)
+      # SHDR 3: .note.gnu.property
+      put_u32(elf, sh_off + 192, 15)
+      put_u32(elf, sh_off + 196, 7)
+      put_u64(elf, sh_off + 200, 2)
+      put_u64(elf, sh_off + 208, note_off)
+      put_u64(elf, sh_off + 216, note_off)
+      put_u64(elf, sh_off + 224, note_len)
+      put_u64(elf, sh_off + 240, 8)
+      # SHDR 4: .dynstr
+      put_u32(elf, sh_off + 256, 34)
+      put_u32(elf, sh_off + 260, 3)
+      put_u64(elf, sh_off + 264, 2)
+      put_u64(elf, sh_off + 272, dynstr_off)
+      put_u64(elf, sh_off + 280, dynstr_off)
+      put_u64(elf, sh_off + 288, so_dynstr_len)
+      put_u64(elf, sh_off + 304, 1)
+      # SHDR 5: .dynsym (sh_link=4 -> .dynstr, sh_info=1)
+      put_u32(elf, sh_off + 320, 42)
+      put_u32(elf, sh_off + 324, 11)
+      put_u64(elf, sh_off + 328, 2)
+      put_u64(elf, sh_off + 336, dynsym_off)
+      put_u64(elf, sh_off + 344, dynsym_off)
+      put_u64(elf, sh_off + 352, so_dynsym_len)
+      put_u32(elf, sh_off + 360, 4)
+      put_u32(elf, sh_off + 364, 1)
+      put_u64(elf, sh_off + 368, 8)
+      put_u64(elf, sh_off + 376, 24)
+      # SHDR 6: .hash (sh_link=5 -> .dynsym)
+      put_u32(elf, sh_off + 384, 50)
+      put_u32(elf, sh_off + 388, 5)
+      put_u64(elf, sh_off + 392, 2)
+      put_u64(elf, sh_off + 400, hash_off)
+      put_u64(elf, sh_off + 408, hash_off)
+      put_u64(elf, sh_off + 416, so_hash_len)
+      put_u32(elf, sh_off + 424, 5)
+      put_u64(elf, sh_off + 432, 4)
+      put_u64(elf, sh_off + 440, 4)
+      # SHDR 7: .dynamic (sh_link=4 -> .dynstr)
+      put_u32(elf, sh_off + 448, 56)
+      put_u32(elf, sh_off + 452, 6)
+      put_u64(elf, sh_off + 456, 3)
+      put_u64(elf, sh_off + 464, relro_off)
+      put_u64(elf, sh_off + 472, relro_off)
+      put_u64(elf, sh_off + 480, dyn_len)
+      put_u32(elf, sh_off + 488, 4)
+      put_u64(elf, sh_off + 496, 8)
+      put_u64(elf, sh_off + 504, 16)
+      # SHDR 8: .shstrtab
+      put_u32(elf, sh_off + 512, 65)
+      put_u32(elf, sh_off + 516, 3)
+      put_u64(elf, sh_off + 536, str_off)
+      put_u64(elf, sh_off + 544, shstr_len)
+      put_u64(elf, sh_off + 560, 1)
+      total_sz = sh_off + 576
+      write_elf_hdr_so(elf, code_end, ro_off, so_ro_end, note_off, relro_off, sh_off)
+      fd_so = syscall(56, 0 - 100, "out.so.part", 577, 493)
+      if fd_so < 0:
+         if big_elf > 0:
+            syscall(215, big_elf, big_map_sz)
+         syscall(215, ar, 8388608)
+         return 8
+      syscall(64, fd_so, elf, total_sz)
+      syscall(57, fd_so)
+      syscall(38, 0 - 100, "out.so.part", 0 - 100, "out.so")
+      syscall(53, 0 - 100, "out.so", 493, 0)
+      nbuf = ar + 524288
+      say("INQ_SELFHOST_ARM64_SO v0.2 OK")
+      syscall(64, 1, "so=", 3)
+      print_u64(nbuf, total_sz)
+      syscall(64, 1, " syms=", 6)
+      print_u64(nbuf, fcnt)
+      say("")
+      if big_elf > 0:
+         syscall(215, big_elf, big_map_sz)
+      syscall(215, ar, 8388608)
+      return 0
    if is_bionic == 1:
       write_bionic_interp_str(elf, interp_off)
       write_bionic_dynstr(elf, dynstr_off)
