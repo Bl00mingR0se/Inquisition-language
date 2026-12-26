@@ -1,0 +1,46 @@
+# Step 18: Real ELF64 Elf64_Sym (24 B) + Elf64_Rela (24 B) extern relocations
+# Relocation types:
+#   x86_64:  R_X86_64_64=1, R_X86_64_PC32=2, R_X86_64_PLT32=4
+#   aarch64: R_AARCH64_ABS64=257, R_AARCH64_ADR_PREL_PG_HI21=275,
+#            R_AARCH64_ADD_ABS_LO12_NC=277, R_AARCH64_CALL26=283
+
+fun reloc_put_u32(buf, off, v):
+   store8(buf + off + 0, v % 256)
+   store8(buf + off + 1, (v / 256) % 256)
+   store8(buf + off + 2, (v / 65536) % 256)
+   store8(buf + off + 3, (v / 16777216) % 256)
+   return 0
+
+fun reloc_put_u64(buf, off, v):
+   reloc_put_u32(buf, off, v % 4294967296)
+   reloc_put_u32(buf, off + 4, v / 4294967296)
+   return 0
+
+fun emit_sym_extern(sym_buf, idx, name_off, bind_type):
+   # Elf64_Sym (24 B): st_name, st_info, st_other=0, st_shndx=SHN_UNDEF(0), st_value=0, st_size=0
+   base = idx * 24
+   reloc_put_u32(sym_buf, base + 0, name_off)
+   store8(sym_buf + base + 4, bind_type)
+   store8(sym_buf + base + 5, 0)
+   store8(sym_buf + base + 6, 0)
+   store8(sym_buf + base + 7, 0)
+   reloc_put_u64(sym_buf, base + 8, 0)
+   reloc_put_u64(sym_buf, base + 16, 0)
+   return base + 24
+
+fun emit_rela_entry(rela_buf, idx, r_offset, sym_idx, r_type):
+   # Elf64_Rela (24 B): r_offset, r_info=(sym_idx<<32)|r_type, r_addend=0
+   base = idx * 24
+   r_info = (sym_idx * 4294967296) + r_type
+   reloc_put_u64(rela_buf, base + 0, r_offset)
+   reloc_put_u64(rela_buf, base + 8, r_info)
+   reloc_put_u64(rela_buf, base + 16, 0)
+   return base + 24
+
+fun emit_rela_addend(rela_buf, idx, r_offset, sym_idx, r_type, addend):
+   base = idx * 24
+   r_info = (sym_idx * 4294967296) + r_type
+   reloc_put_u64(rela_buf, base + 0, r_offset)
+   reloc_put_u64(rela_buf, base + 8, r_info)
+   reloc_put_u64(rela_buf, base + 16, addend)
+   return base + 24
