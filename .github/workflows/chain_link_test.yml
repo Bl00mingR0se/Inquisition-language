@@ -3,6 +3,9 @@ name: P-Roar Chain-Link V2 Test
 on:
   workflow_dispatch:
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 jobs:
   chain-link-test:
     runs-on: ubuntu-latest
