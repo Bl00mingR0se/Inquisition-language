@@ -1,0 +1,25 @@
+fun dead_one(x):
+   say("DEAD_STRING_ONE_SHOULD_NOT_BE_IN_RODATA")
+   return x + x + x + x + x + x + x + x
+
+fun dead_two(y):
+   say("DEAD_STRING_TWO_SHOULD_NOT_BE_IN_RODATA")
+   return dead_one(y) * 2 + 123
+
+fun dead_three(z):
+   say("DEAD_STRING_THREE_SHOULD_NOT_BE_IN_RODATA")
+   return dead_two(z) + dead_one(z)
+
+fun live_helper(a, b):
+   return fcmp(a, b)
+
+a = i2f64(10)
+b = i2f64(20)
+if live_helper(b, a) != 1:
+   return 1
+if live_helper(a, a) != 0:
+   return 2
+if live_helper(a, b) != (0 - 1):
+   return 3
+say("STEP22_FCMP_DCE_MAP_PASS")
+return 0
