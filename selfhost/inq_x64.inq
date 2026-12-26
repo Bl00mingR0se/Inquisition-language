@@ -40,6 +40,9 @@ fun put_u64(buf, off, v):
 fun emit1(ar, b):
    st = ar + 2101248
    pos = load64(st + 0)
+   if pos >= 8388000:
+      say("EMIT_FAIL code_cap_8MB")
+      syscall(60, 9)
    store8(ar + 6461440 + pos, b % 256)
    store64(st + 0, pos + 1)
    return pos
@@ -47,6 +50,9 @@ fun emit1(ar, b):
 fun emit_u32(ar, v):
    st = ar + 2101248
    pos = load64(st + 0)
+   if pos >= 8388000:
+      say("EMIT_FAIL code_cap_8MB")
+      syscall(60, 9)
    put_u32(ar + 6461440, pos, v)
    store64(st + 0, pos + 4)
    return pos
@@ -54,6 +60,9 @@ fun emit_u32(ar, v):
 fun emit_u64(ar, v):
    st = ar + 2101248
    pos = load64(st + 0)
+   if pos >= 8388000:
+      say("EMIT_FAIL code_cap_8MB")
+      syscall(60, 9)
    put_u64(ar + 6461440, pos, v)
    store64(st + 0, pos + 8)
    return pos
@@ -2031,9 +2040,9 @@ fun main_x64():
    if fd_src < 0:
       syscall(11, ar, 33554432)
       return 2
-   sread = syscall(0, fd_src, ar, 2097151)
+   sread = syscall(0, fd_src, ar, 2097152)
    syscall(3, fd_src)
-   if sread >= 2097151:
+   if sread >= 2097152:
       say("EMIT_FAIL src_cap_2MB")
       syscall(11, ar, 33554432)
       return 9

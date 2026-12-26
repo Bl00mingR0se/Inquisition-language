@@ -212,9 +212,9 @@ fun parse_file(arena):
    fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_src < 0:
       return 2
-   sread = syscall(63, fd_src, arena, 2097151)
+   sread = syscall(63, fd_src, arena, 2097152)
    syscall(57, fd_src)
-   if sread >= 2097151:
+   if sread >= 2097152:
       say("PARSE_FAIL src_cap_2MB")
       return 9
    if sread < 0:

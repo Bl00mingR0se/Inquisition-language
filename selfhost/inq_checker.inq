@@ -166,6 +166,7 @@ if in_ptr <= 0:
    return 1
 
 dtop = 0
+deep = 0
 errs = 0
 line_no = 0
 pos = 0
@@ -307,7 +308,9 @@ cyc pos < in_sz:
                         store64(dstk_l + dtop * 8, line_no)
                         dtop = dtop + 1
                      else:
-                        errs = report_err(dbuf, errs, line_no, "nesting deeper than 500", 23)
+                        if deep == 0:
+                           errs = report_err(dbuf, errs, line_no, "nesting deeper than 500", 23)
+                           deep = 1
                   else:
                      if c == 41 or c == 93 or c == 125:
                         if dtop == 0:

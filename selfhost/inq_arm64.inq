@@ -44,6 +44,9 @@ fun load32_u(buf, off):
 fun emit32(ar, insn):
    st = ar + 2101248
    pos = load64(st + 0)
+   if pos >= 8388000:
+      say("EMIT_FAIL code_cap_8MB")
+      syscall(93, 9)
    min_pos = 468
    if load64(st + 120) == 1 or load64(st + 128) == 1:
       min_pos = 580
@@ -2930,9 +2933,9 @@ fun main_arm64():
    if fd_src < 0:
       syscall(215, ar, 33554432)
       return 2
-   sread = syscall(63, fd_src, ar, 2097151)
+   sread = syscall(63, fd_src, ar, 2097152)
    syscall(57, fd_src)
-   if sread >= 2097151:
+   if sread >= 2097152:
       say("EMIT_FAIL src_cap_2MB")
       syscall(215, ar, 33554432)
       return 9

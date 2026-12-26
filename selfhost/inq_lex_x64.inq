@@ -187,9 +187,9 @@ fun lex_file(arena):
    fd_in = syscall(257, 0 - 100, "in.inq", 0, 0)
    if fd_in < 0:
       return 2
-   nread = syscall(0, fd_in, arena, 2097151)
+   nread = syscall(0, fd_in, arena, 2097152)
    syscall(3, fd_in)
-   if nread >= 2097151:
+   if nread >= 2097152:
       say("LEX_FAIL src_cap_2MB")
       return 9
    if nread < 0:
