@@ -2529,6 +2529,22 @@ fun dce_mark_tokens(ar, ta, tb):
       p = p + 1
    return chg
 
+fun dce_scan_body(ar, ir_base, nir, i):
+   j = i + 1
+   cyc j < nir:
+      op = load64(ir_base + j * 32)
+      if op == 3:
+         return 0
+      ta = load64(ir_base + j * 32 + 8)
+      tb = load64(ir_base + j * 32 + 16)
+      tc = load64(ir_base + j * 32 + 24)
+      if op == 10:
+         dce_mark_tokens(ar, tc, find_eol(ar, tc))
+      if op == 9 or op == 11 or op == 12 or op == 13 or op == 14 or op == 15:
+         dce_mark_tokens(ar, ta, tb)
+      j = j + 1
+   return 0
+
 fun dce_build(ar, ir_base, nir):
    store64(ar + 29530104, 0)
    tab = ar + 29530112
@@ -2537,7 +2553,7 @@ fun dce_build(ar, ir_base, nir):
       op = load64(ir_base + i * 32)
       if op == 1:
          cnt = load64(ar + 29530104)
-         if cnt < 512:
+         if cnt < 8192:
             ta = load64(ir_base + i * 32 + 8)
             tb = load64(ir_base + i * 32 + 16)
             store64(tab + cnt * 32, ta)
@@ -2566,35 +2582,18 @@ fun dce_build(ar, ir_base, nir):
                if op == 9 or op == 11 or op == 12 or op == 13 or op == 14 or op == 15:
                   dce_mark_tokens(ar, ta, tb)
       i = i + 1
-   # Transitive fixed-point propagation across live functions
+   # Scan each live function body once; newly found callees are picked up on a later pass
    chg = 1
    cyc chg == 1:
       chg = 0
-      cur_live = 0
-      i = 0
-      cyc i < nir:
-         op = load64(ir_base + i * 32)
-         if op == 1:
-            idx = dce_find(ar, load64(ir_base + i * 32 + 8), load64(ir_base + i * 32 + 16))
-            if idx >= 0 and load64(tab + idx * 32 + 16) == 1:
-               cur_live = 1
-            else:
-               cur_live = 0
-         else:
-            if op == 3:
-               cur_live = 0
-            else:
-               if cur_live == 1:
-                  ta = load64(ir_base + i * 32 + 8)
-                  tb = load64(ir_base + i * 32 + 16)
-                  tc = load64(ir_base + i * 32 + 24)
-                  if op == 10:
-                     if dce_mark_tokens(ar, tc, find_eol(ar, tc)) == 1:
-                        chg = 1
-                  if op == 9 or op == 11 or op == 12 or op == 13 or op == 14 or op == 15:
-                     if dce_mark_tokens(ar, ta, tb) == 1:
-                        chg = 1
-         i = i + 1
+      cnt = load64(ar + 29530104)
+      k = 0
+      cyc k < cnt:
+         if load64(tab + k * 32 + 16) == 1:
+            store64(tab + k * 32 + 16, 2)
+            dce_scan_body(ar, ir_base, nir, load64(tab + k * 32 + 24))
+            chg = 1
+         k = k + 1
    return 0
 
 fun drop_defers(ar, depth):
