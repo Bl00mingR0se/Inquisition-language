@@ -75,12 +75,14 @@ fun write_dyn_bind_now(buf, dyn_off):
    return 64
 
 fun write_elf_hdr_pie(buf, code_end, ro_off, ro_len, sh_off):
-   relro_off = ((ro_off + ro_len + 16383) / 16384) * 16384
+   note_off = ((ro_off + ro_len + 7) / 8) * 8
+   note_len = 32
+   relro_off = ((note_off + note_len + 16383) / 16384) * 16384
    relro_len = 64
    dyn_off = relro_off
    dyn_len = 64
    i = 0
-   cyc i < 400:
+   cyc i < 464:
       store8(buf + i, 0)
       i = i + 1
    store8(buf + 0, 127)
@@ -94,15 +96,15 @@ fun write_elf_hdr_pie(buf, code_end, ro_off, ro_len, sh_off):
    put_u16(buf, 16, 3)
    put_u16(buf, 18, 183)
    put_u32(buf, 20, 1)
-   put_u64(buf, 24, 400)
+   put_u64(buf, 24, 464)
    put_u64(buf, 32, 64)
    put_u64(buf, 40, sh_off)
    put_u16(buf, 52, 64)
    put_u16(buf, 54, 56)
-   put_u16(buf, 56, 6)
+   put_u16(buf, 56, 7)
    put_u16(buf, 58, 64)
-   put_u16(buf, 60, 5)
-   put_u16(buf, 62, 4)
+   put_u16(buf, 60, 6)
+   put_u16(buf, 62, 5)
    # PHDR 0: PT_LOAD RX (header + code), 16 KB aligned
    put_u32(buf, 64, 1)
    put_u32(buf, 68, 5)
@@ -112,14 +114,14 @@ fun write_elf_hdr_pie(buf, code_end, ro_off, ro_len, sh_off):
    put_u64(buf, 96, code_end)
    put_u64(buf, 104, code_end)
    put_u64(buf, 112, 16384)
-   # PHDR 1: PT_LOAD R (.rodata), 16 KB aligned
+   # PHDR 1: PT_LOAD R (.rodata + .note.gnu.property), 16 KB aligned
    put_u32(buf, 120, 1)
    put_u32(buf, 124, 4)
    put_u64(buf, 128, ro_off)
    put_u64(buf, 136, ro_off)
    put_u64(buf, 144, ro_off)
-   put_u64(buf, 152, ro_len)
-   put_u64(buf, 160, ro_len)
+   put_u64(buf, 152, note_off + note_len - ro_off)
+   put_u64(buf, 160, note_off + note_len - ro_off)
    put_u64(buf, 168, 16384)
    # PHDR 2: PT_LOAD RW (.dynamic + RELRO region), 16 KB aligned
    put_u32(buf, 176, 1)
@@ -152,7 +154,16 @@ fun write_elf_hdr_pie(buf, code_end, ro_off, ro_len, sh_off):
    put_u32(buf, 344, 1685382481)
    put_u32(buf, 348, 6)
    put_u64(buf, 392, 16)
-   return 400
+   # PHDR 6: PT_NOTE (.note.gnu.property: BTI)
+   put_u32(buf, 400, 4)
+   put_u32(buf, 404, 4)
+   put_u64(buf, 408, note_off)
+   put_u64(buf, 416, note_off)
+   put_u64(buf, 424, note_off)
+   put_u64(buf, 432, note_len)
+   put_u64(buf, 440, note_len)
+   put_u64(buf, 448, 8)
+   return 464
 
 fun emit_mrs_tpidr_el0(ar, rt):
    # MRS Xt, TPIDR_EL0 (Bionic TLS slots 0..7 reserved; user slots start at +64)
@@ -473,6 +484,8 @@ fun emit_ro_addr(ar, rd, ro_off):
    return 0
 
 fun emit_fn_prologue(ar):
+   # bti c (hint #34) for AArch64 Branch Target Identification
+   emit32(ar, 3573752927)
    emit32(ar, 2847898621)
    emit32(ar, 2847888371)
    emit32(ar, 3508536319)
@@ -1185,7 +1198,7 @@ fun compile_ir(ar):
    ctrl = ar + 528640
 
    # Placeholder B _top at code_pos = 400
-   store64(st + 0, 400)
+   store64(st + 0, 464)
    entry_jmp = emit32(ar, 335544320)
    store64(st + 96, entry_jmp)
    store64(st + 88, 0)
@@ -1301,6 +1314,8 @@ fun compile_ir(ar):
    # Patch entry B _top and emit top-level statements
    top_off = load64(st + 0)
    emit_b(ar, entry_jmp, top_off)
+   # bti c landing pad at _top
+   emit32(ar, 3573752927)
    store64(st + 24, 0)
    store64(st + 112, 0)
    emit32(ar, 3508536319)
@@ -1469,7 +1484,9 @@ fun main_arm64():
    ro = ar + 555264
    elf = ar + 1900544
    ro_off = ((code_end + 16383) / 16384) * 16384
-   relro_off = ((ro_off + ro_len + 16383) / 16384) * 16384
+   note_off = ((ro_off + ro_len + 7) / 8) * 8
+   note_len = 32
+   relro_off = ((note_off + note_len + 16383) / 16384) * 16384
    dyn_len = 64
    str_off_chk = relro_off + dyn_len
    sh_off_chk = ((str_off_chk + 34 + 7) / 8) * 8
@@ -1518,9 +1535,21 @@ fun main_arm64():
    cyc zp < relro_off:
       store8(elf + zp, 0)
       zp = zp + 1
+   # .note.gnu.property (NT_GNU_PROPERTY_TYPE_0: AArch64 BTI)
+   put_u32(elf, note_off + 0, 4)
+   put_u32(elf, note_off + 4, 16)
+   put_u32(elf, note_off + 8, 5)
+   store8(elf + note_off + 12, 71)
+   store8(elf + note_off + 13, 78)
+   store8(elf + note_off + 14, 85)
+   store8(elf + note_off + 15, 0)
+   put_u32(elf, note_off + 16, 3221225472)
+   put_u32(elf, note_off + 20, 4)
+   put_u32(elf, note_off + 24, 1)
+   put_u32(elf, note_off + 28, 0)
    write_dyn_bind_now(elf, relro_off)
    str_off = relro_off + dyn_len
-   # .shstrtab = "\0.text\0.rodata\0.dynamic\0.shstrtab\0" (34 bytes)
+   # .shstrtab = "\0.text\0.rodata\0.dynamic\0.note.gnu.property\0.shstrtab\0" (53 bytes)
    store8(elf + str_off + 0, 0)
    store8(elf + str_off + 1, 46)
    store8(elf + str_off + 2, 116)
@@ -1546,31 +1575,50 @@ fun main_arm64():
    store8(elf + str_off + 22, 99)
    store8(elf + str_off + 23, 0)
    store8(elf + str_off + 24, 46)
-   store8(elf + str_off + 25, 115)
-   store8(elf + str_off + 26, 104)
-   store8(elf + str_off + 27, 115)
-   store8(elf + str_off + 28, 116)
-   store8(elf + str_off + 29, 114)
-   store8(elf + str_off + 30, 116)
-   store8(elf + str_off + 31, 97)
-   store8(elf + str_off + 32, 98)
-   store8(elf + str_off + 33, 0)
-   sh_off = ((str_off + 34 + 7) / 8) * 8
-   zp = str_off + 34
+   store8(elf + str_off + 25, 110)
+   store8(elf + str_off + 26, 111)
+   store8(elf + str_off + 27, 116)
+   store8(elf + str_off + 28, 101)
+   store8(elf + str_off + 29, 46)
+   store8(elf + str_off + 30, 103)
+   store8(elf + str_off + 31, 110)
+   store8(elf + str_off + 32, 117)
+   store8(elf + str_off + 33, 46)
+   store8(elf + str_off + 34, 112)
+   store8(elf + str_off + 35, 114)
+   store8(elf + str_off + 36, 111)
+   store8(elf + str_off + 37, 112)
+   store8(elf + str_off + 38, 101)
+   store8(elf + str_off + 39, 114)
+   store8(elf + str_off + 40, 116)
+   store8(elf + str_off + 41, 121)
+   store8(elf + str_off + 42, 0)
+   store8(elf + str_off + 43, 46)
+   store8(elf + str_off + 44, 115)
+   store8(elf + str_off + 45, 104)
+   store8(elf + str_off + 46, 115)
+   store8(elf + str_off + 47, 116)
+   store8(elf + str_off + 48, 114)
+   store8(elf + str_off + 49, 116)
+   store8(elf + str_off + 50, 97)
+   store8(elf + str_off + 51, 98)
+   store8(elf + str_off + 52, 0)
+   sh_off = ((str_off + 53 + 7) / 8) * 8
+   zp = str_off + 53
    cyc zp < sh_off:
       store8(elf + zp, 0)
       zp = zp + 1
    si = 0
-   cyc si < 320:
+   cyc si < 384:
       store8(elf + sh_off + si, 0)
       si = si + 1
    # SHDR 1: .text (SHT_PROGBITS, SHF_ALLOC|SHF_EXECINSTR)
    put_u32(elf, sh_off + 64, 1)
    put_u32(elf, sh_off + 68, 1)
    put_u64(elf, sh_off + 72, 6)
-   put_u64(elf, sh_off + 80, 400)
-   put_u64(elf, sh_off + 88, 400)
-   put_u64(elf, sh_off + 96, code_end - 400)
+   put_u64(elf, sh_off + 80, 464)
+   put_u64(elf, sh_off + 88, 464)
+   put_u64(elf, sh_off + 96, code_end - 464)
    put_u64(elf, sh_off + 112, 4)
    # SHDR 2: .rodata (SHT_PROGBITS, SHF_ALLOC)
    put_u32(elf, sh_off + 128, 7)
@@ -1580,22 +1628,31 @@ fun main_arm64():
    put_u64(elf, sh_off + 152, ro_off)
    put_u64(elf, sh_off + 160, ro_len)
    put_u64(elf, sh_off + 176, 1)
-   # SHDR 3: .dynamic (SHT_DYNAMIC, SHF_ALLOC|SHF_WRITE)
+   # SHDR 3: .dynamic (SHT_DYNAMIC, SHF_ALLOC|SHF_WRITE, sh_link=5 -> .shstrtab)
    put_u32(elf, sh_off + 192, 15)
    put_u32(elf, sh_off + 196, 6)
    put_u64(elf, sh_off + 200, 3)
    put_u64(elf, sh_off + 208, relro_off)
    put_u64(elf, sh_off + 216, relro_off)
    put_u64(elf, sh_off + 224, dyn_len)
+   put_u32(elf, sh_off + 232, 5)
    put_u64(elf, sh_off + 240, 8)
    put_u64(elf, sh_off + 248, 16)
-   # SHDR 4: .shstrtab (SHT_STRTAB)
+   # SHDR 4: .note.gnu.property (SHT_NOTE=7, SHF_ALLOC=2)
    put_u32(elf, sh_off + 256, 24)
-   put_u32(elf, sh_off + 260, 3)
-   put_u64(elf, sh_off + 280, str_off)
-   put_u64(elf, sh_off + 288, 34)
-   put_u64(elf, sh_off + 304, 1)
-   total_sz = sh_off + 320
+   put_u32(elf, sh_off + 260, 7)
+   put_u64(elf, sh_off + 264, 2)
+   put_u64(elf, sh_off + 272, note_off)
+   put_u64(elf, sh_off + 280, note_off)
+   put_u64(elf, sh_off + 288, note_len)
+   put_u64(elf, sh_off + 304, 8)
+   # SHDR 5: .shstrtab (SHT_STRTAB)
+   put_u32(elf, sh_off + 320, 43)
+   put_u32(elf, sh_off + 324, 3)
+   put_u64(elf, sh_off + 344, str_off)
+   put_u64(elf, sh_off + 352, 53)
+   put_u64(elf, sh_off + 368, 1)
+   total_sz = sh_off + 384
    write_elf_hdr_pie(elf, code_end, ro_off, ro_len, sh_off)
 
    fd_out = syscall(56, 0 - 100, "out.elf.part", 577, 493)
@@ -1619,7 +1676,7 @@ fun main_arm64():
    syscall(64, 1, "elf=", 4)
    print_u64(nbuf, total_sz)
    syscall(64, 1, " code=", 6)
-   print_u64(nbuf, code_end - 400)
+   print_u64(nbuf, code_end - 464)
    syscall(64, 1, " ro=", 4)
    print_u64(nbuf, ro_len)
    syscall(64, 1, " fn=", 4)
