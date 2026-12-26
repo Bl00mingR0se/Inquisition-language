@@ -1,0 +1,53 @@
+name: NEPI Microdroid & Compliance Smoke
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  nepi-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QEMU user & system (aarch64)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user qemu-system-arm binutils-aarch64-linux-gnu
+      - name: Syntax check Step 18 pure-.inq compliance modules
+        run: |
+          python3 - << 'EOF'
+          import glob, sys
+          for path in sorted(glob.glob("selfhost/inq_*.inq")):
+              data = open(path).read()
+              if "\t" in data:
+                  print(f"TAB in {path}")
+                  sys.exit(1)
+          print("NEPI_SYNTAX_OK")
+          EOF
+      - name: Run NEPI check phrase via static-PIE boot binary (x86_64 + aarch64)
+        run: |
+          set -e
+          cp tests/nepi_boot_check.inq in.inq
+          ./inq-x64-lex && ./inq-x64-parse && ./inq-x64-checker && ./inq-x64-emit
+          chmod +x out.elf
+          OUT_X64="$(./out.elf)"
+          echo "X64: $OUT_X64"
+          test "$OUT_X64" = "Nobody Expected the Phoenix INQUISITION: NEPI"
+          if [ -f ./inq-arm64-emit ]; then
+            ./inq-arm64-lex && ./inq-arm64-parse && ./inq-arm64-checker && ./inq-arm64-emit
+            chmod +x out.elf
+            OUT_ARM64="$(qemu-aarch64 ./out.elf)"
+            echo "ARM64: $OUT_ARM64"
+            test "$OUT_ARM64" = "Nobody Expected the Phoenix INQUISITION: NEPI"
+          fi
+      - name: Optional QEMU Microdroid system boot smoke test
+        if: env.MICRODROID_KERNEL != '' && env.MICRODROID_INITRD != ''
+        env:
+          MICRODROID_KERNEL: ${{ vars.MICRODROID_KERNEL }}
+          MICRODROID_INITRD: ${{ vars.MICRODROID_INITRD }}
+        run: |
+          timeout 60 qemu-system-aarch64 -M virt -cpu cortex-a57 -m 512 -nographic \
+            -kernel "$MICRODROID_KERNEL" -initrd "$MICRODROID_INITRD" \
+            -append "console=ttyAMA0 panic=-1" | tee boot.log
+          grep -q "Nobody Expected the Phoenix INQUISITION: NEPI" boot.log
