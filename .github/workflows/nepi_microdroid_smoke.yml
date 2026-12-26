@@ -10,13 +10,28 @@ on:
 jobs:
   nepi-smoke:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        env:
+          GIT_DEFAULT_HASH: sha256
+
       - name: Install QEMU user & system (aarch64)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user qemu-system-arm binutils-aarch64-linux-gnu
-      - name: Syntax check Step 18 pure-.inq compliance modules
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user qemu-system-arm
+
+      - name: Fetch prebuilt selfhost-bootstrap seeds (zero cargo / zero Rust)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 - << 'EOF'
+          mkdir -p sh_x64 sh_arm64
+          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "inq-x64-*" -D sh_x64
+          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "inq-arm64-*" -D sh_arm64
+          chmod +x sh_x64/* sh_arm64/*
+
+      - name: Syntax check pure-.inq compliance modules
+        run: |
+          python3 - << 'PYEOF'
           import glob, sys
           for path in sorted(glob.glob("selfhost/inq_*.inq")):
               data = open(path).read()
@@ -24,25 +39,42 @@ jobs:
                   print(f"TAB in {path}")
                   sys.exit(1)
           print("NEPI_SYNTAX_OK")
-          EOF
+          PYEOF
+
       - name: Run NEPI check phrase via static-PIE boot binary (x86_64 + aarch64)
         run: |
           set -e
-          cp tests/nepi_boot_check.inq in.inq
-          ./inq-x64-lex && ./inq-x64-parse && ./inq-x64-checker && ./inq-x64-emit
-          chmod +x out.elf
-          OUT_X64="$(./out.elf)"
-          echo "X64: $OUT_X64"
-          test "$OUT_X64" = "Nobody Expected the Phoenix INQUISITION: NEPI"
-          if [ -f ./inq-arm64-emit ]; then
-            ./inq-arm64-lex && ./inq-arm64-parse && ./inq-arm64-checker && ./inq-arm64-emit
+          # x86_64 native
+          cp tests/nepi_boot_check.inq sh_x64/in.inq
+          (
+            cd sh_x64
+            cp inq-x64-lex inq_lex
+            cp inq-x64-parse inq_parse
+            cp inq-x64-checker inq_checker
+            cp inq-x64-emit inq_x64
+            ./inq_lex && ./inq_parse && ./inq_checker && ./inq_x64
+            chmod +x out.elf
+            OUT_X64="$(./out.elf)"
+            echo "X64: $OUT_X64"
+            test "$OUT_X64" = "Nobody Expected the Phoenix INQUISITION: NEPI"
+          )
+          # aarch64 via qemu-aarch64
+          cp tests/nepi_boot_check.inq sh_arm64/in.inq
+          (
+            cd sh_arm64
+            cp inq-arm64-lex inq_lex
+            cp inq-arm64-parse inq_parse
+            cp inq-arm64-checker inq_checker
+            cp inq-arm64-emit inq_arm64
+            qemu-aarch64 ./inq_lex && qemu-aarch64 ./inq_parse && qemu-aarch64 ./inq_checker && qemu-aarch64 ./inq_arm64
             chmod +x out.elf
             OUT_ARM64="$(qemu-aarch64 ./out.elf)"
             echo "ARM64: $OUT_ARM64"
             test "$OUT_ARM64" = "Nobody Expected the Phoenix INQUISITION: NEPI"
-          fi
+          )
+
       - name: Optional QEMU Microdroid system boot smoke test
-        if: env.MICRODROID_KERNEL != '' && env.MICRODROID_INITRD != ''
+        if: vars.MICRODROID_KERNEL != '' && vars.MICRODROID_INITRD != ''
         env:
           MICRODROID_KERNEL: ${{ vars.MICRODROID_KERNEL }}
           MICRODROID_INITRD: ${{ vars.MICRODROID_INITRD }}
