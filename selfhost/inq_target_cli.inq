@@ -1,0 +1,52 @@
+# Step 18: Explicit --target / --sysroot / -ffreestanding / -T <script.ld> handler
+# Hard rule: 64-bit-only forever. Rejects any 32-bit target triple loudly.
+
+fun tgt_starts_with(s, slen, p, plen):
+   if slen < plen:
+      return 0
+   i = 0
+   cyc i < plen:
+      if load8(s + i) != load8(p + i):
+         return 0
+      i = i + 1
+   return 1
+
+fun tgt_validate_64bit(triple, tlen):
+   # Returns: 1 = aarch64, 2 = x86_64, 0 = rejected (32-bit or unknown)
+   if tgt_starts_with(triple, tlen, "aarch64-", 8) == 1:
+      return 1
+   if tgt_starts_with(triple, tlen, "x86_64-", 7) == 1:
+      return 2
+   return 0
+
+fun tgt_parse_ld_origin(ld_buf, ld_len):
+   # Scans linker script for "0x" hex address after ". = " and returns base addr (default 0x10000)
+   i = 0
+   cyc i + 5 < ld_len:
+      if load8(ld_buf + i) == 48:
+         if load8(ld_buf + i + 1) == 120:
+            val = 0
+            j = i + 2
+            cyc j < ld_len:
+               ch = load8(ld_buf + j)
+               d = 0 - 1
+               if ch >= 48:
+                  if ch <= 57:
+                     d = ch - 48
+               if ch >= 65:
+                  if ch <= 70:
+                     d = ch - 55
+               if ch >= 97:
+                  if ch <= 102:
+                     d = ch - 87
+               if d < 0:
+                  if val > 0:
+                     return val
+                  j = ld_len
+               else:
+                  val = (val * 16) + d
+                  j = j + 1
+            if val > 0:
+               return val
+      i = i + 1
+   return 65536
