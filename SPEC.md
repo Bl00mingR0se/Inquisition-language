@@ -23,3 +23,19 @@
 ## Error Philosophy
 - All check errors are collected in a single pass.
 - Every error prints `file:line:col`, a plain-English reason, and a concrete hint, then exits with status code `1` to halt builds early.
+
+## Numbers
+- Integers are signed 64-bit. Floats are `f64` and `f32` (IEEE 754).
+- A number with a point or an exponent (`1.5`, `2e-3`) is a float. It is `f64`, or `f32` when it meets an `f32`.
+- `name: f64 = value` (or `f32`, `int`) fixes a variable's type. Without it, the first assignment does.
+- Parameters and results: `fun area(r: f64) -> f64:`. A parameter without a type is an integer.
+- Integer literals convert to floats by themselves. Integer *variables* do not: write `f64(n)` or `f32(n)`.
+- `f64` and `f32` do not mix: write `f64(a)` or `f32(b)`.
+- `%`, `&`, `|`, `^`, `<<`, `>>`, `and`, `or`, `not` and conditions need integers.
+- Comparisons follow IEEE: NaN is not equal to anything (itself included), and `-0.0 == 0.0`.
+- `int(x)` truncates toward zero, saturates at the integer limits, and gives 0 for NaN, on every target.
+- `bits(x)` is a float's bit pattern as an integer; `as_f64(n)` and `as_f32(n)` read bits as a float.
+- The older `fadd`, `fsub`, `fmul`, `fdiv`, `fcmp`, `fneg` and related built-ins (ARM64 only) work on bit patterns.
+- C functions (Linux and Android ARM64): `extern "libm.so" fun sqrtf(x: f32) -> f32`. Floats go in float registers (AAPCS64). `i32` and `u32` arguments and results are 32-bit. Extra variadic floats are passed as `f64`.
+- Exported functions with float, `i32` or `u32` parameters can have at most 8 parameters.
+- `fnaddr()` of a function with float parameters or result is not supported yet.

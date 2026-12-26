@@ -7,7 +7,9 @@
 # Ops: 1=FUN_BEGIN 2=FUN_PARAM 3=FUN_END 4=STRUCT_DEF 5=STRUCT_FLD
 #      6=IFACE_DEF 7=MOD_BEGIN 8=MOD_END 9=DEFER 10=ASSIGN 11=RETURN
 #      12=EXPR_STMT 13=IF_BEGIN 14=ELSE_BEGIN 15=CYC_BEGIN
-#      16=BLOCK_END 17=FIELD_SET 18=STOP 19=SKIP
+#      16=BLOCK_END 17=FIELD_SET 18=STOP 19=SKIP 20=VAR_TYPE 21=RET_TYPE
+# FUN_PARAM c = index + 256 * type; VAR_TYPE and RET_TYPE c = type
+# types: 0 int, 1 f64, 2 f32, 5 i32, 6 u32
 # Usage: inq_parse        (parses in.inq + tok.tmp -> ir.tmp)
 #        inq_parse dump   (prints IR summary counts from ir.tmp)
 
@@ -242,6 +244,57 @@ fun skip_type(src, tbase, p, lend):
          depth = depth - 2
       p = p + 1
    return p
+# the type written by tokens a..b-1: f64 1, f32 2, i32 5, u32 6, anything else 0 (int)
+fun annot_type(src, tbase, a, b):
+   if b != a + 1:
+      return 0
+   if tok_kind(tbase, a) != 1:
+      return 0
+   p = src + tok_off(tbase, a)
+   n = tok_len(tbase, a)
+   if match_kw(p, n, "f64") == 1:
+      return 1
+   if match_kw(p, n, "f32") == 1:
+      return 2
+   if match_kw(p, n, "i32") == 1:
+      return 5
+   if match_kw(p, n, "u32") == 1:
+      return 6
+   return 0
+
+# after a function's ')': nothing, ':' or '-> type', then an optional ':'
+fun header_ret_type(src, tbase, p, lend):
+   if p >= lend:
+      return 0
+   rt = 0
+   q = p
+   if p + 2 < lend and is_op_ch(src, tbase, p, 45) == 1 and is_op_ch(src, tbase, p + 1, 62) == 1:
+      q = p + 2
+      cyc q + 1 < lend and is_op_ch(src, tbase, q + 1, 58) == 0:
+         q = q + 1
+      rt = annot_type(src, tbase, p + 2, q + 1)
+      q = q + 1
+   if q < lend and is_op_ch(src, tbase, q, 58) == 1:
+      q = q + 1
+   if q < lend:
+      perr(src, tok_off(tbase, q), "unexpected text after the function header")
+   return rt
+
+# name: f64 = value   (also f32 and int)
+fun is_decl(src, tbase, pos, lend):
+   if pos + 3 >= lend:
+      return 0
+   if is_op_ch(src, tbase, pos + 1, 58) == 0:
+      return 0
+   if is_op_ch(src, tbase, pos + 3, 61) == 0:
+      return 0
+   if tok_kind(tbase, pos + 2) == 1:
+      if match_kw(src + tok_off(tbase, pos + 2), tok_len(tbase, pos + 2), "int") == 1:
+         return 1
+   t = annot_type(src, tbase, pos + 2, pos + 3)
+   if t == 1 or t == 2:
+      return 1
+   return 0
 # close the hidden else blocks that an elif chain opened
 fun close_chain(fd, rec, n):
    i = 0
@@ -378,12 +431,21 @@ fun parse_file(arena):
                               p = p + 1
                               cyc p < lend and is_op_ch(arena, tbase, p, 41) == 0:
                                  if tok_kind(tbase, p) == 1:
-                                    emit_ir4(fd_out, rec, 2, tok_off(tbase, p), tok_len(tbase, p), pidx)
-                                    ir_cnt = ir_cnt + 1
-                                    pidx = pidx + 1
+                                    pname = p
+                                    ptype = 0
                                     if p + 1 < lend and is_op_ch(arena, tbase, p + 1, 58) == 1:
                                        p = skip_type(arena, tbase, p + 1, lend)
+                                       ptype = annot_type(arena, tbase, pname + 2, p + 1)
+                                    emit_ir4(fd_out, rec, 2, tok_off(tbase, pname), tok_len(tbase, pname), pidx + ptype * 256)
+                                    ir_cnt = ir_cnt + 1
+                                    pidx = pidx + 1
                                  p = p + 1
+                           if p < lend and is_op_ch(arena, tbase, p, 41) == 1:
+                              p = p + 1
+                           rtype = header_ret_type(arena, tbase, p, lend)
+                           if rtype != 0:
+                              emit_ir4(fd_out, rec, 21, n_off, n_len, rtype)
+                              ir_cnt = ir_cnt + 1
                            store64(blk_stk + btop * 8, 1)
                            btop = btop + 1
                            pos = lend
@@ -486,9 +548,16 @@ fun parse_file(arena):
                               ir_cnt = ir_cnt + 1
                               pos = lend
                            else:
-                              emit_ir(fd_out, rec, 12, pos, lend)
-                              ir_cnt = ir_cnt + 1
-                              pos = lend
+                              if k == 1 and is_decl(arena, tbase, pos, lend) == 1:
+                                 dtype = annot_type(arena, tbase, pos + 2, pos + 3)
+                                 emit_ir4(fd_out, rec, 20, tok_off(tbase, pos), tok_len(tbase, pos), dtype)
+                                 emit_ir4(fd_out, rec, 10, tok_off(tbase, pos), tok_len(tbase, pos), pos + 4)
+                                 ir_cnt = ir_cnt + 2
+                                 pos = lend
+                              else:
+                                 emit_ir(fd_out, rec, 12, pos, lend)
+                                 ir_cnt = ir_cnt + 1
+                                 pos = lend
 
    # Flush any unclosed blocks
    cyc btop > 0:

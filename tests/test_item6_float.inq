@@ -1,0 +1,65 @@
+# Item 6: f64 and f32. Portable: runs on every target.
+# Prints ITEM6_FLOAT_OK and returns 0, or returns the number of the first failed check.
+
+fun half(x: f64) -> f64:
+   return x / 2.0
+
+fun lerp(a: f32, b: f32, t: f32) -> f32:
+   return a + (b - a) * t
+
+fun many(a: f64, n, b: f32, c: f64, d, e: f64, f: f32, g: f64, h, i: f64) -> f64:
+   return a + f64(n) * 2.0 + f64(b) * 4.0 + c * 8.0 + f64(d) * 16.0 + e * 32.0 + f64(f) * 64.0 + g * 128.0 + f64(h) * 256.0 + i * 512.0
+
+# literals are rounded to the nearest value, ties to even
+if bits(0.1) != 4591870180066957722:
+   return 1
+if bits(2.5e-3) != 4567911030049346683:
+   return 2
+if bits(9007199254740993.0) != 4845873199050653696:
+   return 3
+if bits(5e-324) != 1:
+   return 4
+
+# arithmetic and calls
+x: f64 = 3.0
+if half(x) != 1.5:
+   return 5
+y: f32 = lerp(1.0, 5.0, 0.25)
+if y != 2.0:
+   return 6
+z: f64 = many(1.5, 2, 0.25, 2.5, 3, 4.5, 0.75, 6.5, 7, 8.5)
+if z != 7242.5:
+   return 7
+
+# IEEE compares: NaN is not equal to anything, -0.0 equals 0.0
+nan: f64 = 0.0 / 0.0
+if nan == nan:
+   return 8
+if not (nan != nan):
+   return 9
+if nan < 1.0 or nan > 1.0 or nan <= 1.0 or nan >= 1.0:
+   return 10
+m: f64 = 0.0 - 0.0
+neg: f64 = 0.0 / (0.0 - 1.0)
+if neg != m:
+   return 11
+if bits(neg) == bits(m):
+   return 12
+
+# conversions: int() truncates toward zero, saturates, and gives 0 for NaN
+if int(0.0 - 2.75) != 0 - 2:
+   return 13
+if int(1e300) != 9223372036854775807:
+   return 14
+if int(nan) != 0:
+   return 15
+if f64(7) / f64(2) != 3.5:
+   return 16
+if bits(f32(0.1)) != 1036831949:
+   return 17
+w: f32 = f32(3) / 2.0
+if bits(as_f32(bits(w))) != 1069547520:
+   return 18
+
+say("ITEM6_FLOAT_OK")
+return 0

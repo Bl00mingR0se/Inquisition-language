@@ -1,0 +1,22 @@
+# Item 6: the C float ABI on Android/Linux ARM64 (v0-v7, then the stack).
+# Prints ITEM6_LIBM_OK and returns 0, or returns the number of the first failed check.
+extern "libm.so" fun sqrtf(x: f32) -> f32
+extern "libm.so" fun pow(x: f64, y: f64) -> f64
+extern "libc.so" fun snprintf(buf, size, fmt)
+extern "libc.so" fun strcmp(a, b) -> i32
+
+a: f32 = sqrtf(2.0)
+if bits(a) != 1068827891:
+   return 1
+b: f64 = pow(2.0, 0.5)
+if bits(b) != 4609047870845172685:
+   return 2
+
+# ten doubles: eight go in d0-d7, two on the stack
+buf = arena_new(256)
+snprintf(buf, 256, "%g %g %g %g %g %g %g %g %g %g", 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5)
+if strcmp(buf, "1.5 2.5 3.5 4.5 5.5 6.5 7.5 8.5 9.5 10.5") != 0:
+   return 3
+
+say("ITEM6_LIBM_OK")
+return 0

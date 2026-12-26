@@ -15,7 +15,7 @@ fun open_rw(addr, n):
    return 0
 
 fun arena_map():
-   base = syscall(222, 0, 34045952, 0, 34, 0 - 1, 0)
+   base = syscall(222, 0, 35110912, 0, 34, 0 - 1, 0)
    if base <= 0:
       return 0
    ar = base + 16384
@@ -42,9 +42,10 @@ fun arena_map():
    bad = bad + open_rw(ar + 32292864, 32768)   # branch list
    bad = bad + open_rw(ar + 32342016, 81920)   # defer depths
    bad = bad + open_rw(ar + 32440320, 1572864)   # block stack
+   bad = bad + open_rw(ar + 34029568, 1048576)   # types and float literals
    if bad > 0:
       # pages larger than 16 KB: use one unguarded block
-      if syscall(226, base, 34045952, 3) < 0:
+      if syscall(226, base, 35110912, 3) < 0:
          return 0
    return ar
 
@@ -666,6 +667,7 @@ fun load_externs_from_tokens(ar):
                store64(itab + 32, 0)
                store64(itab + 40, lidx)
                store64(ar + 30146560, icnt + 1)
+               ty_extern_sig(ar, i + 4, icnt)
             i = i + 3
       i = i + 1
    return load64(ar + 30146560)
@@ -1088,6 +1090,7 @@ fun add_local(ar, off, ln):
    store64(lt + cnt * 24, off)
    store64(lt + cnt * 24 + 8, ln)
    store64(lt + cnt * 24 + 16, 0)
+   ty_local_set(ar, cnt, 255)
    store64(st + 24, cnt + 1)
    return cnt
 
@@ -1108,7 +1111,7 @@ fun add_fn(ar, off, ln, code_off):
    store64(ft + cnt * 24, off)
    store64(ft + cnt * 24 + 8, ln)
    store64(ft + cnt * 24 + 16, code_off)
-   store64(ar + 29409280 + cnt * 8, 1)   # listed in a shared library's symbol table
+   store64(ar + 29409280 + cnt * 8, 0)   # compile_ir records a library's symbol here
    store64(st + 16, cnt + 1)
    hadd(ar, ar + 30998528, off, ln, cnt)
    return cnt
@@ -1347,6 +1350,8 @@ fun op_id_from_tok(ar, ti):
    return 0
 
 fun emit_binop(ar, oid):
+   if ty_binop(ar, oid) == 1:
+      return 0
    if oid == 19:
       # Unary not: cmp x0, #0; cset x0, eq (no stack pop)
       emit32(ar, 4043309087)
@@ -1707,6 +1712,10 @@ fun emit_arena_builtin(ar, name_off, name_len):
 
 fun builtin_args(ar, no, nl):
    p = ar + no
+   if match_kw(p, nl, "f64") == 1 or match_kw(p, nl, "f32") == 1 or match_kw(p, nl, "int") == 1:
+      return 1
+   if match_kw(p, nl, "bits") == 1 or match_kw(p, nl, "as_f64") == 1 or match_kw(p, nl, "as_f32") == 1:
+      return 1
    if match_kw(p, nl, "arena_new") == 1:
       return 1
    if match_kw(p, nl, "arena_free") == 1 or arena_prot(ar, no, nl) >= 0:
@@ -1806,12 +1815,18 @@ fun check_program(ar):
          store64(tab + nf * 24, ta)
          store64(tab + nf * 24 + 8, tb)
          store64(tab + nf * 24 + 16, 0)
+         sig_clear(ar, nf)
          hadd(ar, ar + 30867456, ta, tb, nf)
          cur = nf
          nf = nf + 1
          store64(ar + 2134176, nf)
       if op == 2 and cur >= 0:
-         store64(tab + cur * 24 + 16, load64(tab + cur * 24 + 16) + 1)
+         pn = load64(tab + cur * 24 + 16)
+         if pn < 64:
+            store8(sig_at(ar, cur) + 8 + pn, tc / 256)
+         store64(tab + cur * 24 + 16, pn + 1)
+      if op == 21 and cur >= 0:
+         store8(sig_at(ar, cur), tc)
       if op == 3:
          cur = 0 - 1
       if op == 9 or op == 11 or op == 12:
@@ -1829,18 +1844,6 @@ fun check_program(ar):
       if op == 17:
          emit_err(ar, ta, "field assignment ('.') is not supported by this compiler yet", ta, tb)
       i = i + 1
-   # a number with a decimal point would otherwise read as an integer
-   ntok = load64(ar + 2134016 + 72)
-   j = 0
-   cyc j < ntok:
-      if tok_k(ar, j) == 2:
-         o = tok_o(ar, j)
-         q = 0
-         cyc q < tok_l(ar, j):
-            if load8(ar + o + q) == 46:
-               emit_err(ar, o, "floating-point numbers are not supported by this compiler", o, tok_l(ar, j))
-            q = q + 1
-      j = j + 1
    return 0
 fun is_value_start(ar, i):
    k = tok_k(ar, i)
@@ -2177,6 +2180,893 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       return 0
    return emit_user_call(ar, name_off, name_len, nargs)
 
+# ---- types: f64 and f32 ----------------------------------------------------
+# A value is 64 bits in the result register or a stack slot whatever its type:
+# a float is its IEEE bit pattern, an f32 in the low half with the rest zero.
+# Types are checked here, when compiling:
+#   0 int   1 f64   2 f32   3 integer literal   4 float literal
+# (5 i32 and 6 u32 describe only the C side of a call; 255 is a local whose
+# type is not fixed yet.) Arithmetic never converts by itself: only literals
+# take the type of the other side.
+#
+# Tables, from ty_base: +0 type of the current value, +8 argument type depth,
+# +16 this function's return type, +32 offset of the last operator,
+# +40 bignum length, +4096 local types, +16384 one entry per pending operator,
+# +81920 first argument of each open call, +90112 argument types,
+# +352256 extern signatures, +360448 literal bignum, +368640 signatures.
+
+fun ty_base(ar):
+   return ar + 34029568
+
+fun ty_cur(ar):
+   return load64(ty_base(ar))
+
+fun ty_set(ar, t):
+   store64(ty_base(ar), t)
+   return 0
+
+fun ty_isf(t):
+   if t == 1 or t == 2 or t == 4:
+      return 1
+   return 0
+
+fun ty_plain(t):
+   if t >= 5:
+      return 0
+   return t
+
+fun ty_fnret(ar):
+   return ty_plain(load64(ty_base(ar) + 16))
+
+# ---- function signatures: [0] return type, [8..71] parameter types ----
+fun sig_at(ar, i):
+   return ty_base(ar) + 368640 + i * 80
+
+fun sig_clear(ar, i):
+   p = sig_at(ar, i)
+   k = 0
+   cyc k < 10:
+      store64(p + k * 8, 0)
+      k = k + 1
+   return 0
+
+fun fn_index(ar, no, nl):
+   return hfind(ar, ar + 30867456, ar + 32079872, no, nl)
+
+fun sig_ret(ar, i):
+   if i < 0:
+      return 0
+   return load8(sig_at(ar, i))
+
+fun sig_has_float(ar, i):
+   s = sig_at(ar, i)
+   r = load8(s)
+   if r == 1 or r == 2:
+      return 1
+   k = 8
+   cyc k < 72:
+      t = load8(s + k)
+      if t == 1 or t == 2:
+         return 1
+      k = k + 1
+   return 0
+
+# ---- local variables ----
+fun ty_local(ar, li):
+   return load64(ty_base(ar) + 4096 + li * 8)
+
+fun ty_local_set(ar, li, t):
+   store64(ty_base(ar) + 4096 + li * 8, t)
+   return 0
+
+fun ty_read(ar, li):
+   t = ty_local(ar, li)
+   if t == 255:
+      t = 0
+      ty_local_set(ar, li, 0)
+   ty_set(ar, t)
+   return 0
+
+# x: f64 = ...   fixes the type before the value is compiled
+fun ty_declare(ar, li, t, no, nl):
+   old = ty_local(ar, li)
+   if old != 255 and old != ty_plain(t):
+      emit_err(ar, no, "already has another type", no, nl)
+   ty_local_set(ar, li, ty_plain(t))
+   return 0
+
+# the value of  x = ...  is ready: the first assignment fixes x's type
+fun ty_assign(ar, li, no, nl):
+   t = ty_local(ar, li)
+   have = ty_cur(ar)
+   if t == 255:
+      t = have
+      if have == 3:
+         t = 0
+      if have == 4:
+         t = 1
+      ty_local_set(ar, li, t)
+   if t == 0 and ty_isf(have) == 1:
+      emit_err(ar, no, "holds integers: declare it first (x: f64 = 0.0) or use int()", no, nl)
+   ty_coerce(ar, t, no)
+   return 0
+
+# make the current value fit a place of type 'want'
+fun ty_coerce(ar, want, at):
+   want = ty_plain(want)
+   have = ty_cur(ar)
+   if want == 0:
+      if ty_isf(have) == 1:
+         emit_err(ar, at, "a float can't go where an integer is needed; use int() or bits()", 0, 0)
+   if want == 1:
+      if have == 3:
+         be_i2f(ar, 1)
+      if have == 2:
+         emit_err(ar, at, "this is an f32 but an f64 is needed; use f64()", 0, 0)
+      if have == 0:
+         emit_err(ar, at, "this is an integer but an f64 is needed; use f64(), or as_f64() for float bits", 0, 0)
+   if want == 2:
+      if have == 4:
+         be_d2s(ar)
+      if have == 3:
+         be_i2f(ar, 2)
+      if have == 1:
+         emit_err(ar, at, "this is an f64 but an f32 is needed; use f32()", 0, 0)
+      if have == 0:
+         emit_err(ar, at, "this is an integer but an f32 is needed; use f32(), or as_f32() for float bits", 0, 0)
+   ty_set(ar, want)
+   return 0
+
+fun ty_cond(ar, at):
+   if ty_isf(ty_cur(ar)) == 1:
+      emit_err(ar, at, "a condition must be an integer; compare the float (x != 0.0)", 0, 0)
+   return 0
+
+# and, or, not
+fun ty_logic(ar, at):
+   if ty_isf(ty_cur(ar)) == 1:
+      emit_err(ar, at, "and, or and not need integers", 0, 0)
+   ty_set(ar, 0)
+   return 0
+
+# called before an operator's code; returns 1 when float code was emitted
+fun ty_binop(ar, oid):
+   slot = load64(ar + 2134016 + 40)
+   info = load64(ty_base(ar) + 16384 + slot * 8)
+   at = info / 8
+   if oid == 19:
+      ty_logic(ar, at)
+      return 0
+   lt = info % 8
+   rt = ty_cur(ar)
+   cmp = 0
+   if oid >= 6 and oid <= 11:
+      cmp = 1
+   if ty_isf(lt) == 0 and ty_isf(rt) == 0:
+      ty_set(ar, 0)
+      if cmp == 0 and lt == 3 and rt == 3:
+         ty_set(ar, 3)
+      return 0
+   if oid == 5 or oid >= 12:
+      emit_err(ar, at, "this operator needs integers", 0, 0)
+   if lt == 0 or rt == 0:
+      emit_err(ar, at, "int and float are mixed; convert with f64() or int()", 0, 0)
+   if (lt == 1 and rt == 2) or (lt == 2 and rt == 1):
+      emit_err(ar, at, "f64 and f32 are mixed; convert with f64() or f32()", 0, 0)
+   jt = 4
+   if lt == 2 or rt == 2:
+      jt = 2
+   if lt == 1 or rt == 1:
+      jt = 1
+   be_fbinop(ar, oid, jt, lt, rt)
+   if cmp == 1:
+      ty_set(ar, 0)
+   else:
+      ty_set(ar, jt)
+   return 1
+
+# ---- number literals ----
+# a point or an exponent, and not 0x...
+fun ty_is_float_text(ar, o, n):
+   p = ar + o
+   if n > 1 and load8(p) == 48:
+      if load8(p + 1) == 120 or load8(p + 1) == 88:
+         return 0
+   k = 0
+   cyc k < n:
+      c = load8(p + k)
+      if c == 46 or c == 101 or c == 69:
+         return 1
+      k = k + 1
+   return 0
+
+fun ty_number(ar, o, n):
+   if ty_is_float_text(ar, o, n) == 1:
+      ty_set(ar, 4)
+      return fl_parse(ar, o, n)
+   ty_set(ar, 3)
+   return parse_u64(ar, o, n)
+
+# a small bignum (32-bit limbs) so that float literals are rounded correctly
+fun big_mul_add(ar, m, a):
+   tb = ty_base(ar)
+   big = tb + 360448
+   n = load64(tb + 40)
+   carry = a
+   i = 0
+   cyc i < n:
+      v = load64(big + i * 8) * m + carry
+      store64(big + i * 8, (v & 4294967295))
+      carry = (v >> 32)
+      i = i + 1
+   cyc carry != 0:
+      if n >= 512:
+         emit_err(ar, 0, "a float literal is too long", 0, 0)
+      store64(big + n * 8, (carry & 4294967295))
+      carry = (carry >> 32)
+      n = n + 1
+   store64(tb + 40, n)
+   return 0
+
+# divides by 10 and returns the remainder
+fun big_div10(ar):
+   tb = ty_base(ar)
+   big = tb + 360448
+   n = load64(tb + 40)
+   r = 0
+   i = n - 1
+   cyc i >= 0:
+      v = r * 65536 * 65536 + load64(big + i * 8)
+      store64(big + i * 8, v / 10)
+      r = v % 10
+      i = i - 1
+   cyc n > 0 and load64(big + (n - 1) * 8) == 0:
+      n = n - 1
+   store64(tb + 40, n)
+   return r
+
+fun big_bits(ar):
+   tb = ty_base(ar)
+   n = load64(tb + 40)
+   if n == 0:
+      return 0
+   top = load64(tb + 360448 + (n - 1) * 8)
+   b = 0
+   cyc top != 0:
+      top = (top >> 1)
+      b = b + 1
+   return (n - 1) * 32 + b
+
+fun big_bit(ar, i):
+   if i < 0:
+      return 0
+   v = load64(ty_base(ar) + 360448 + (i / 32) * 8)
+   return ((v >> (i % 32)) & 1)
+
+fun fl_parse(ar, o, n):
+   store64(ty_base(ar) + 40, 0)
+   p = ar + o
+   i = 0
+   nd = 0
+   frac = 0
+   dot = 0
+   cyc i < n and load8(p + i) != 101 and load8(p + i) != 69:
+      c = load8(p + i)
+      if c == 46:
+         if dot == 1:
+            emit_err(ar, o, "is not a number: two decimal points", o, n)
+         dot = 1
+      else:
+         if nd > 0 or c != 48:
+            nd = nd + 1
+            if nd > 800:
+               emit_err(ar, o, "has more than 800 significant digits", o, n)
+            big_mul_add(ar, 10, c - 48)
+         if dot == 1:
+            frac = frac + 1
+      i = i + 1
+   ex = fl_exponent(ar, o, n, i)
+   if nd == 0:
+      return 0
+   e10 = ex - frac
+   if nd + e10 > 310:
+      emit_err(ar, o, "is too large for f64", o, n)
+   if nd + e10 < 0 - 325:
+      emit_err(ar, o, "is too small for f64", o, n)
+   return fl_round(ar, o, n, e10)
+
+# the number after 'e', from position i (0 if there is none)
+fun fl_exponent(ar, o, n, i):
+   if i >= n:
+      return 0
+   p = ar + o
+   i = i + 1
+   neg = 0
+   if load8(p + i) == 43:
+      i = i + 1
+   else:
+      if load8(p + i) == 45:
+         neg = 1
+         i = i + 1
+   ex = 0
+   cyc i < n:
+      if ex < 100000:
+         ex = ex * 10 + (load8(p + i) - 48)
+      i = i + 1
+   if neg == 1:
+      ex = 0 - ex
+   return ex
+
+# the digits are in the bignum: scale by 10^e10 and round half to even
+fun fl_round(ar, o, n, e10):
+   s = 0
+   sticky = 0
+   if e10 >= 0:
+      k = 0
+      cyc k < e10:
+         big_mul_add(ar, 10, 0)
+         k = k + 1
+   else:
+      m = 0 - e10
+      s = 64 + 4 * m
+      k = s
+      cyc k >= 30:
+         big_mul_add(ar, 1073741824, 0)
+         k = k - 30
+      if k > 0:
+         big_mul_add(ar, (1 << k), 0)
+      k = 0
+      cyc k < m:
+         if big_div10(ar) != 0:
+            sticky = 1
+         k = k + 1
+   len = big_bits(ar)
+   e = len - 1 - s
+   keep = 53
+   if e < 0 - 1022:
+      keep = 1075 + e
+   if keep < 0:
+      emit_err(ar, o, "is too small for f64", o, n)
+   mant = 0
+   j = len - 1
+   cyc j >= len - keep:
+      mant = mant * 2 + big_bit(ar, j)
+      j = j - 1
+   half = big_bit(ar, len - keep - 1)
+   j = len - keep - 2
+   cyc j >= 0 and sticky == 0:
+      sticky = big_bit(ar, j)
+      j = j - 1
+   if half == 1:
+      if sticky == 1 or (mant % 2) == 1:
+         mant = mant + 1
+   return fl_pack(ar, o, n, e, mant)
+
+fun fl_pack(ar, o, n, e, mant):
+   p52 = 1048576 * 65536 * 65536
+   if e < 0 - 1022:
+      if mant == 0:
+         emit_err(ar, o, "is too small for f64", o, n)
+      return mant
+   if mant == p52 * 2:
+      mant = p52
+      e = e + 1
+   if e > 1023:
+      emit_err(ar, o, "is too large for f64", o, n)
+   return (e + 1023) * p52 + (mant - p52)
+
+# ---- calls ----
+# conversions: f64() f32() int() bits() as_f64() as_f32(); 0 = none of these
+fun ty_conv_id(ar, no, nl):
+   p = ar + no
+   if match_kw(p, nl, "f64") == 1:
+      return 1
+   if match_kw(p, nl, "f32") == 1:
+      return 2
+   if match_kw(p, nl, "int") == 1:
+      return 3
+   if match_kw(p, nl, "bits") == 1:
+      return 4
+   if match_kw(p, nl, "as_f64") == 1:
+      return 5
+   if match_kw(p, nl, "as_f32") == 1:
+      return 6
+   return 0
+
+# what a built-in takes as argument idx: 0 an integer, 8 anything (checked at
+# the call), 10 f64 bits, 11 f32 bits, 9 = not a built-in
+fun ty_builtin_want(ar, no, nl, idx):
+   if ty_conv_id(ar, no, nl) > 0:
+      return 8
+   p = ar + no
+   if match_kw(p, nl, "fadd") == 1 or match_kw(p, nl, "fsub") == 1 or match_kw(p, nl, "fmul") == 1:
+      return 10
+   if match_kw(p, nl, "fdiv") == 1 or match_kw(p, nl, "fcmp") == 1 or match_kw(p, nl, "fneg") == 1:
+      return 10
+   if match_kw(p, nl, "f642i") == 1 or match_kw(p, nl, "f64_to_f32") == 1:
+      return 10
+   if match_kw(p, nl, "fstore64") == 1 and idx == 1:
+      return 10
+   if match_kw(p, nl, "f32_to_f64") == 1:
+      return 11
+   if match_kw(p, nl, "fstore32") == 1 and idx == 1:
+      return 11
+   if builtin_args(ar, no, nl) != 0 - 1:
+      return 0
+   return 9
+
+fun ty_call_open(ar, cc):
+   tb = ty_base(ar)
+   store64(tb + 81920 + cc * 8, load64(tb + 8))
+   return 0
+
+fun ty_push_arg(ar, at):
+   tb = ty_base(ar)
+   n = load64(tb + 8)
+   if n >= 32768:
+      emit_err(ar, at, "too many nested call arguments", 0, 0)
+   store64(tb + 90112 + n * 8, load64(tb))
+   store64(tb + 8, n + 1)
+   return 0
+
+fun ty_arg_type(ar, i):
+   return load64(ty_base(ar) + 90112 + i * 8)
+
+# argument idx of the call in slot cc is ready: give it the type the callee takes
+fun ty_arg(ar, cc, idx, at):
+   ctab = ar + 2162688
+   no = load64(ctab + cc * 24)
+   nl = load64(ctab + cc * 24 + 8)
+   f = fn_index(ar, no, nl)
+   if f >= 0:
+      if idx < 64:
+         ty_coerce(ar, load8(sig_at(ar, f) + 8 + idx), at)
+   else:
+      want = ty_builtin_want(ar, no, nl, idx)
+      if want == 0:
+         ty_coerce(ar, 0, at)
+      if want == 9:
+         ty_extern_arg(ar, no, nl, idx, at)
+      if want == 10:
+         if ty_cur(ar) == 2:
+            emit_err(ar, at, "takes f64 bits, not an f32; use f64()", no, nl)
+         ty_set(ar, 0)
+      if want == 11:
+         if ty_cur(ar) == 1:
+            emit_err(ar, at, "takes f32 bits, not an f64; use f32()", no, nl)
+         if ty_cur(ar) == 4:
+            be_d2s(ar)
+         ty_set(ar, 0)
+   ty_push_arg(ar, at)
+   return 0
+
+# the call's na arguments are on the stack
+fun ty_call(ar, cc, no, nl, na):
+   tb = ty_base(ar)
+   base = load64(tb + 81920 + cc * 8)
+   f = fn_index(ar, no, nl)
+   if f >= 0:
+      emit_call_finish(ar, no, nl, na)
+      r = ty_plain(sig_ret(ar, f))
+      be_from_float(ar, r)
+      ty_set(ar, r)
+   else:
+      if ty_conversion(ar, no, nl, na, base) == 0:
+         if ty_import_call(ar, no, nl, na, base) == 0:
+            emit_call_finish(ar, no, nl, na)
+            ty_set(ar, 0)
+   store64(tb + 8, base)
+   return 0
+
+fun ty_conversion(ar, no, nl, na, base):
+   k = ty_conv_id(ar, no, nl)
+   if k == 0:
+      return 0
+   check_call(ar, no, nl, na)
+   t = ty_arg_type(ar, base)
+   be_pop(ar)
+   if k == 1:
+      if t == 2:
+         be_s2d(ar)
+      if t == 0 or t == 3:
+         be_i2f(ar, 1)
+      ty_set(ar, 1)
+   if k == 2:
+      if t == 1 or t == 4:
+         be_d2s(ar)
+      if t == 0 or t == 3:
+         be_i2f(ar, 2)
+      ty_set(ar, 2)
+   if k == 3:
+      if t == 1 or t == 4:
+         be_f2i(ar, 1)
+      if t == 2:
+         be_f2i(ar, 2)
+      ty_set(ar, 0)
+   if k == 4:
+      if ty_isf(t) == 0:
+         emit_err(ar, no, "takes a float", no, nl)
+      ty_set(ar, 0)
+   if k >= 5:
+      if ty_isf(t) == 1:
+         emit_err(ar, no, "takes an integer holding float bits", no, nl)
+      if k == 6:
+         be_zext32(ar)
+      ty_set(ar, k - 4)
+   return 1
+
+fun ty_fnaddr(ar, fo, fl):
+   f = fn_index(ar, fo, fl)
+   if f >= 0:
+      if sig_has_float(ar, f) == 1:
+         emit_err(ar, fo, "fnaddr() of a function with float parameters or result is not supported", fo, fl)
+   else:
+      ty_fnaddr_import(ar, fo, fl)
+   ty_set(ar, 0)
+   return 0
+
+# ---- float instructions, AArch64 ----
+fun be_pop(ar):
+   emit32(ar, 4165011424)          # pop x0
+   return 0
+
+# integer in x0 -> float bits
+fun be_i2f(ar, t):
+   if t == 1:
+      emit32(ar, 2657222656)       # scvtf d0, x0
+      emit32(ar, 2657484800)       # fmov x0, d0
+   else:
+      emit32(ar, 2653028352)       # scvtf s0, x0
+      emit32(ar, 505806848)        # fmov w0, s0
+   return 0
+
+fun be_d2s(ar):
+   emit32(ar, 2657550336)          # fmov d0, x0
+   emit32(ar, 509755392)           # fcvt s0, d0
+   emit32(ar, 505806848)           # fmov w0, s0
+   return 0
+
+fun be_s2d(ar):
+   emit32(ar, 505872384)           # fmov s0, w0
+   emit32(ar, 505593856)           # fcvt d0, s0
+   emit32(ar, 2657484800)          # fmov x0, d0
+   return 0
+
+# float -> integer: saturates, NaN gives 0
+fun be_f2i(ar, t):
+   if t == 1:
+      emit32(ar, 2657550336)       # fmov d0, x0
+      emit32(ar, 2658664448)       # fcvtzs x0, d0
+   else:
+      emit32(ar, 505872384)        # fmov s0, w0
+      emit32(ar, 2654470144)       # fcvtzs x0, s0
+   return 0
+
+fun be_zext32(ar):
+   emit32(ar, 704644064)           # mov w0, w0
+   return 0
+
+fun be_sext32(ar):
+   emit32(ar, 2470476800)          # sxtw x0, w0
+   return 0
+
+# a float result is returned in d0 / s0 ...
+fun be_to_float(ar, t):
+   if t == 1:
+      emit32(ar, 2657550336)       # fmov d0, x0
+   if t == 2:
+      emit32(ar, 505872384)        # fmov s0, w0
+   return 0
+
+# ... and the caller takes it back from there
+fun be_from_float(ar, t):
+   if t == 1:
+      emit32(ar, 2657484800)       # fmov x0, d0
+   if t == 2:
+      emit32(ar, 505806848)        # fmov w0, s0
+   return 0
+
+# x{xr} (of type t) -> d{fr} or s{fr}, in the operation's type jt
+fun be_operand(ar, jt, t, xr, fr):
+   if jt != 2:
+      if t == 3:
+         emit32(ar, 2657222656 + 32 * xr + fr)     # scvtf d, x
+      else:
+         emit32(ar, 2657550336 + 32 * xr + fr)     # fmov d, x
+   else:
+      if t == 2:
+         emit32(ar, 505872384 + 32 * xr + fr)      # fmov s, w
+      if t == 3:
+         emit32(ar, 2653028352 + 32 * xr + fr)     # scvtf s, x
+      if t == 4:
+         emit32(ar, 2657550336 + 32 * xr + fr)     # fmov d, x
+         emit32(ar, 509755392 + 33 * fr)           # fcvt s, d
+   return 0
+
+fun be_fbinop(ar, oid, jt, lt, rt):
+   emit32(ar, 4165011425)          # pop x1: left; right is in x0
+   be_operand(ar, jt, lt, 1, 0)
+   be_operand(ar, jt, rt, 0, 1)
+   if oid >= 6 and oid <= 11:
+      if jt == 2:
+         emit32(ar, 505487360)     # fcmp s0, s1
+      else:
+         emit32(ar, 509681664)     # fcmp d0, d1
+      cc = 2594117600              # cset x0, eq
+      if oid == 7:
+         cc = 2594113504           # ne
+      if oid == 8:
+         cc = 2594133984           # mi: less, false when unordered
+      if oid == 9:
+         cc = 2594146272           # ls
+      if oid == 10:
+         cc = 2594166752           # gt
+      if oid == 11:
+         cc = 2594158560           # ge
+      emit32(ar, cc)
+      return 0
+   ins = 509683712                 # fadd d0, d0, d1
+   if oid == 2:
+      ins = 509687808              # fsub
+   if oid == 3:
+      ins = 509675520              # fmul
+   if oid == 4:
+      ins = 509679616              # fdiv
+   if jt == 2:
+      ins = ins - 4194304          # the s-register form
+   emit32(ar, ins)
+   if jt == 2:
+      emit32(ar, 505806848)        # fmov w0, s0
+   else:
+      emit32(ar, 2657484800)       # fmov x0, d0
+   return 0
+
+# ---- the C side: extern signatures, imported calls, exported entries -------
+# token t as a type name: f64 1, f32 2, i32 5, u32 6, anything else 0 (int)
+fun ty_type_word(ar, t):
+   if tok_k(ar, t) != 1:
+      return 0
+   p = ar + tok_o(ar, t)
+   n = tok_l(ar, t)
+   if match_kw(p, n, "f64") == 1:
+      return 1
+   if match_kw(p, n, "f32") == 1:
+      return 2
+   if match_kw(p, n, "i32") == 1:
+      return 5
+   if match_kw(p, n, "u32") == 1:
+      return 6
+   return 0
+
+# [0] result, [1] parameter count, [2] any float parameter, [8..71] types
+fun ty_ext_at(ar, icnt):
+   return ty_base(ar) + 352256 + icnt * 80
+
+# reads  (a, b: f64, ...) -> f32  after  extern "lib" fun name
+fun ty_extern_sig(ar, t, icnt):
+   s = ty_ext_at(ar, icnt)
+   k = 0
+   cyc k < 10:
+      store64(s + k * 8, 0)
+      k = k + 1
+   nt = load64(ar + 2134016 + 72)
+   if t >= nt:
+      return 0
+   if tok_is(ar, t, 40) == 0:
+      return 0
+   t = t + 1
+   n = 0
+   done = 0
+   cyc done == 0 and t < nt:
+      if tok_is(ar, t, 41) == 1 or tok_k(ar, t) == 6:
+         done = 1
+      else:
+         if tok_k(ar, t) == 1:
+            kind = 0
+            if t + 2 < nt:
+               if tok_is(ar, t + 1, 58) == 1:
+                  kind = ty_type_word(ar, t + 2)
+            if n < 64:
+               store8(s + 8 + n, kind)
+            if kind == 1 or kind == 2:
+               store8(s + 2, 1)
+            n = n + 1
+            cyc t + 1 < nt and tok_is(ar, t + 1, 44) == 0 and tok_is(ar, t + 1, 41) == 0 and tok_k(ar, t + 1) != 6:
+               t = t + 1
+         t = t + 1
+   store8(s + 1, n)
+   if t + 3 < nt:
+      if tok_is(ar, t + 1, 45) == 1 and tok_is(ar, t + 2, 62) == 1:
+         store8(s, ty_type_word(ar, t + 3))
+   return 0
+
+fun ty_import_index(ar, no, nl):
+   i = 0
+   cyc i < load64(ar + 30146560):
+      itab = ar + 30146568 + i * 48
+      if streq_src(ar, load64(itab + 16), load64(itab + 24), no, nl) == 1:
+         return i
+      i = i + 1
+   return 0 - 1
+
+fun ty_extern_arg(ar, no, nl, idx, at):
+   m = ty_import_index(ar, no, nl)
+   if m < 0:
+      return 0
+   s = ty_ext_at(ar, m)
+   if idx < load8(s + 1) and idx < 64:
+      ty_coerce(ar, load8(s + 8 + idx), at)
+   else:
+      # a variadic extra: C passes an f32 as f64
+      t = ty_cur(ar)
+      if t == 2:
+         be_s2d(ar)
+         ty_set(ar, 1)
+      if t == 4:
+         ty_set(ar, 1)
+      if t == 3:
+         ty_set(ar, 0)
+   return 0
+
+fun ty_import_call(ar, no, nl, na, base):
+   if builtin_args(ar, no, nl) != 0 - 1:
+      return 0
+   m = ty_import_index(ar, no, nl)
+   if m < 0:
+      return 0
+   check_call(ar, no, nl, na)
+   flt = 0
+   i = 0
+   cyc i < na:
+      if ty_isf(ty_arg_type(ar, base + i)) == 1:
+         flt = 1
+      i = i + 1
+   # without floats the ordinary call already follows the C convention
+   if flt == 1:
+      ty_marshal(ar, no, nl, na, base)
+   else:
+      emit_call_finish(ar, no, nl, na)
+   r = load8(ty_ext_at(ar, m))
+   if r == 1 or r == 2:
+      be_from_float(ar, r)
+      ty_set(ar, r)
+   else:
+      if r == 5:
+         be_sext32(ar)
+      if r == 6:
+         be_zext32(ar)
+      ty_set(ar, 0)
+   return 1
+
+# argument i is at [sp + 16 * (na - 1 - i)]: floats go to d0-d7, integers to
+# x0-x7, the rest to 8-byte stack slots in order (AAPCS64, Linux and Android)
+fun ty_marshal(ar, no, nl, na, base):
+   if na > 64:
+      emit_err(ar, no, "passes at most 64 arguments", no, nl)
+   s = ty_marshal_walk(ar, na, base, 0 - 1)
+   area = (s * 8 + 15) / 16 * 16
+   if area > 0:
+      emit32(ar, 3506439167 + area * 1024)         # sub sp, sp, #area
+   ty_marshal_walk(ar, na, base, area)
+   cpos = emit32(ar, 3573751839)                   # bl, patched to the import
+   record_call_patch(ar, cpos, no, nl)
+   emit_drop_stack(ar, area + 16 * na)
+   return 0
+
+# returns the number of stack slots; emits the loads when area >= 0
+fun ty_marshal_walk(ar, na, base, area):
+   ni = 0
+   nf = 0
+   s = 0
+   i = 0
+   cyc i < na:
+      t = ty_arg_type(ar, base + i)
+      off = (area + 16 * (na - 1 - i)) / 8
+      if ty_isf(t) == 1 and nf < 8:
+         if area >= 0:
+            emit32(ar, 4248830944 + nf + off * 1024)      # ldr d{nf}, [sp, #...]
+         nf = nf + 1
+      else:
+         if ty_isf(t) == 0 and ni < 8:
+            if area >= 0:
+               emit32(ar, 4181722080 + ni + off * 1024)   # ldr x{ni}, [sp, #...]
+            ni = ni + 1
+         else:
+            if area >= 0:
+               emit32(ar, 4181722089 + off * 1024)        # ldr x9, [sp, #...]
+               emit32(ar, 4177527785 + s * 1024)          # str x9, [sp, #8s]
+            s = s + 1
+      i = i + 1
+   return s
+
+fun ty_fnaddr_import(ar, no, nl):
+   m = ty_import_index(ar, no, nl)
+   if m < 0:
+      return 0
+   s = ty_ext_at(ar, m)
+   if load8(s + 2) == 1 or load8(s) == 1 or load8(s) == 2:
+      emit_err(ar, no, "fnaddr() of a C function with float parameters or result is not supported", no, nl)
+   return 0
+
+# An exported function with f64, f32, i32 or u32 parameters gets a short entry
+# in front of it that moves C's registers to where Inquisition expects them.
+# Returns that entry's code offset, or 0 when none is needed.
+fun be_export_thunk(ar, f, no, nl):
+   if f < 0:
+      return 0
+   np = load64(ar + 32079872 + f * 24 + 16)
+   s = sig_at(ar, f)
+   need = 0
+   nf = 0
+   i = 0
+   cyc i < np and i < 64:
+      t = load8(s + 8 + i)
+      if t != 0:
+         need = 1
+      if t == 1 or t == 2:
+         nf = nf + 1
+      i = i + 1
+   if need == 0:
+      return 0
+   if np > 8:
+      emit_err(ar, no, "is exported with float or 32-bit parameters but has more than 8", no, nl)
+   start = load64(ar + 2134016 + 0)
+   emit32(ar, 3573752927)                                 # bti c
+   # from the last parameter down, so no register is overwritten before it is read
+   ik = np - nf
+   i = np - 1
+   cyc i >= 0:
+      t = load8(s + 8 + i)
+      if t == 1:
+         nf = nf - 1
+         emit32(ar, 2657484800 + 32 * nf + i)             # fmov x{i}, d{nf}
+      if t == 2:
+         nf = nf - 1
+         emit32(ar, 505806848 + 32 * nf + i)              # fmov w{i}, s{nf}
+      if t == 0 or t == 5 or t == 6:
+         ik = ik - 1
+         if t == 5:
+            emit32(ar, 2470476800 + 32 * ik + i)          # sxtw x{i}, w{ik}
+         if t == 6:
+            emit32(ar, 704644064 + 65536 * ik + i)        # mov w{i}, w{ik}
+         if t == 0 and ik != i:
+            emit32(ar, 2852127712 + 65536 * ik + i)       # mov x{i}, x{ik}
+      i = i - 1
+   return start
+
+# the loop-sum fold computes in integers: keep it away from floats
+fun ty_float_tokens(ar, a, b):
+   j = a
+   cyc j < b:
+      if tok_k(ar, j) == 2:
+         if ty_is_float_text(ar, tok_o(ar, j), tok_l(ar, j)) == 1:
+            return 1
+      j = j + 1
+   return 0
+
+fun ty_float_local(ar, no, nl):
+   li = find_local(ar, no, nl)
+   if li < 0:
+      return 0
+   return ty_isf(ty_local(ar, li))
+
+fun ty_fold_ok(ar, ir_base, i):
+   k = i
+   cyc k <= i + 4:
+      r = ir_base + k * 32
+      op = load64(r)
+      if op == 10:
+         if ty_float_local(ar, load64(r + 8), load64(r + 16)) == 1:
+            return 0
+         tc = load64(r + 24)
+         if ty_float_tokens(ar, tc, find_eol(ar, tc)) == 1:
+            return 0
+      if op == 15:
+         if ty_float_tokens(ar, load64(r + 8), load64(r + 16)) == 1:
+            return 0
+      k = k + 1
+   return 1
+
 fun emit_say_stmt(ar, ta, tb):
    good = 0
    if tb - ta == 4:
@@ -2221,6 +3111,7 @@ fun emit_pending(ar, kind, val):
    if kind == 1:
       emit_binop(ar, val)
       return 0
+   ty_logic(ar, load64(ty_base(ar) + 16384 + load64(ar + 2134016 + 40) * 8) / 8)
    return emit_sc_end(ar, kind, val)
 fun flush_ops_prec(ar, min_prec):
    st = ar + 2134016
@@ -2261,9 +3152,12 @@ fun flush_to_paren(ar):
 fun binary_op(ar, oid):
    st = ar + 2134016
    flush_ops_prec(ar, op_prec(oid))
+   at = load64(ty_base(ar) + 32)
+   lt = ty_cur(ar)
    kind = 1
    val = oid
    if oid == 12 or oid == 13:
+      ty_logic(ar, at)
       kind = oid - 8
       val = emit_sc_begin(ar, oid)
    else:
@@ -2271,15 +3165,18 @@ fun binary_op(ar, oid):
    ot = load64(st + 40)
    store64(ar + 30720000 + ot * 16, kind)
    store64(ar + 30720000 + ot * 16 + 8, val)
+   store64(ty_base(ar) + 16384 + ot * 8, at * 8 + lt)
    store64(st + 40, ot + 1)
    return 0
 fun operator_tok(ar, i, expect_val):
    o = tok_o(ar, i)
    ln = tok_l(ar, i)
+   store64(ty_base(ar) + 32, o)
    if tok_k(ar, i) == 4 and match_kw(ar + o, ln, "not") == 1:
       ot = load64(ar + 2134016 + 40)
       store64(ar + 30720000 + ot * 16, 1)
       store64(ar + 30720000 + ot * 16 + 8, 19)
+      store64(ty_base(ar) + 16384 + ot * 8, o * 8)
       store64(ar + 2134016 + 40, ot + 1)
       return 1
    oid = op_id_from_tok(ar, i)
@@ -2304,8 +3201,9 @@ fun comma_tok(ar, o, expect_val):
          inside = 1
    if inside == 0:
       emit_err(ar, o, "',' is only used between the arguments of a call", 0, 0)
-   emit32(ar, 4162785248)
    cc = load64(ostk + (ot - 1) * 16 + 8)
+   ty_arg(ar, cc, load64(ar + 2162688 + cc * 24 + 16), o)
+   emit32(ar, 4162785248)
    store64(ar + 2162688 + cc * 24 + 16, load64(ar + 2162688 + cc * 24 + 16) + 1)
    return 0
 fun emit_expr(ar, start, end_pos):
@@ -2314,6 +3212,8 @@ fun emit_expr(ar, start, end_pos):
    ctab = ar + 2162688
    store64(st + 40, 0)
    store64(st + 48, 0)
+   ty_set(ar, 3)
+   store64(ty_base(ar) + 8, 0)
    expect_val = 1
    prev_open = 0
    i = start
@@ -2345,24 +3245,27 @@ fun emit_expr(ar, start, end_pos):
             ot = load64(st + 40)
             store64(ostk + ot * 16, 1)
             store64(ostk + ot * 16 + 8, 19)
+            store64(ty_base(ar) + 16384 + ot * 8, o * 8)
             store64(st + 40, ot + 1)
             expect_val = 1
             i = i + 1
             handled_top = 1
       if handled_top == 0:
          if k == 2:
-            val = parse_u64(ar, o, ln)
+            val = ty_number(ar, o, ln)
             emit_mov_x0_imm64(ar, val)
             expect_val = 0
             i = i + 1
          else:
             if k == 3:
                ro_off = add_ro_str(ar, o, ln, 0)
+               ty_set(ar, 0)
                emit_ro_addr(ar, 0, ro_off)
                expect_val = 0
                i = i + 1
             else:
                if k == 4 and (match_kw(ar + o, ln, "true") == 1 or match_kw(ar + o, ln, "false") == 1 or match_kw(ar + o, ln, "none") == 1):
+                  ty_set(ar, 0)
                   if match_kw(ar + o, ln, "true") == 1:
                      emit_movz(ar, 0, 1)
                   else:
@@ -2378,6 +3281,7 @@ fun emit_expr(ar, start, end_pos):
                         fpos = emit32(ar, 2415919104)
                         emit32(ar, 2432696320)
                         record_fnaddr_patch(ar, fpos, fo, fl)
+                        ty_fnaddr(ar, fo, fl)
                         expect_val = 0
                         i = i + 4
                      else:
@@ -2388,6 +3292,7 @@ fun emit_expr(ar, start, end_pos):
                            store64(ctab + cc * 24 + 8, ln)
                            store64(ctab + cc * 24 + 16, 0)
                            store64(st + 48, cc + 1)
+                           ty_call_open(ar, cc)
                            ot = load64(st + 40)
                            store64(ostk + ot * 16, 3)
                            store64(ostk + ot * 16 + 8, cc)
@@ -2400,6 +3305,7 @@ fun emit_expr(ar, start, end_pos):
                            if lidx < 0:
                               lidx = add_local(ar, o, ln)
                            check_read(ar, lidx)
+                           ty_read(ar, lidx)
                            emit32(ar, 4181721696 + (lidx * 1024))
                            expect_val = 0
                            i = i + 1
@@ -2434,11 +3340,12 @@ fun emit_expr(ar, start, end_pos):
                                  if pk == 3:
                                     na = load64(ctab + pv * 24 + 16)
                                     if expect_val == 0:
+                                       ty_arg(ar, pv, na, o)
                                        emit32(ar, 4162785248)
                                        na = na + 1
                                     no = load64(ctab + pv * 24)
                                     nl = load64(ctab + pv * 24 + 8)
-                                    emit_call_finish(ar, no, nl, na)
+                                    ty_call(ar, pv, no, nl, na)
                                     store64(st + 48, pv)
                               expect_val = 0
                               i = i + 1
@@ -2673,6 +3580,8 @@ fun try_fold_cyc_sum(ar, ir_base, i, nir):
       return 0
    if load64(ir_base + (i + 5) * 32) != 16:
       return 0
+      if ty_fold_ok(ar, ir_base, i) == 0:
+         return 0
    b1 = ar + 2138112
    b2 = ar + 2138144
    if is_assign_const(ar, ir_base, i, b1) == 0:
@@ -2818,10 +3727,12 @@ fun try_fold_cyc_sum(ar, ir_base, i, nir):
          end_acc = init_acc + add_val
    l_idx = add_local(ar, io, il)
    mark_set(ar, l_idx)
+   ty_local_set(ar, l_idx, 0)
    emit_mov_x0_imm64(ar, end_i)
    emit32(ar, 4177527392 + (l_idx * 1024))
    l_acc = add_local(ar, ao, al)
    mark_set(ar, l_acc)
+   ty_local_set(ar, l_acc, 0)
    emit_mov_x0_imm64(ar, end_acc)
    emit32(ar, 4177527392 + (l_acc * 1024))
    return 1
@@ -3056,39 +3967,51 @@ fun compile_ir(ar):
             store64(st + 88, 1)
             store64(st + 24, 0)
             store64(st + 112, 0)
+            store64(ty_base(ar) + 16, sig_ret(ar, fn_index(ar, ta, tb)))
+            listed = 0
+            if load64(st + 128) == 1:
+               if dce_is_root(ar, ta, tb, tc) == 1:
+                  listed = be_export_thunk(ar, fn_index(ar, ta, tb), ta, tb)
+                  if listed == 0:
+                     listed = load64(st + 0)
             fn_off = load64(st + 0)
             fi_new = add_fn(ar, ta, tb, fn_off)
-            if load64(st + 128) == 1:
-               store64(ar + 29409280 + fi_new * 8, dce_is_root(ar, ta, tb, tc))
+            store64(ar + 29409280 + fi_new * 8, listed)
             emit_fn_prologue(ar)
       else:
          if op == 2 and in_f == 1:
             lidx = add_local(ar, ta, tb)
             mark_set(ar, lidx)
-            if tc >= 64:
+            ty_local_set(ar, lidx, ty_plain(tc / 256))
+            pn = tc % 256
+            if pn >= 64:
                say("EMIT_FAIL param_cap_64")
                syscall(93, 9)
-            if tc < 8:
-               emit32(ar, 4177527392 + (lidx * 1024) + tc)
+            if pn < 8:
+               emit32(ar, 4177527392 + (lidx * 1024) + pn)
             else:
-               # the caller left it at [x29 + 16 + 8 * (tc - 8)]
-               emit32(ar, 4181722025 + (2 + tc - 8) * 1024)        # ldr x9, [x29, #...]
+               # the caller left it at [x29 + 16 + 8 * (pn - 8)]
+               emit32(ar, 4181722025 + (2 + pn - 8) * 1024)        # ldr x9, [x29, #...]
                emit32(ar, 4177527401 + lidx * 1024)                # str x9, [x19, #lidx*8]
          else:
             if op == 3 and in_f == 1:
                emit_movz(ar, 0, 0)
                flush_defers(ar)
                check_unset(ar)
+               be_to_float(ar, ty_fnret(ar))
                emit_fn_epilogue(ar)
                patch_frame(ar)
                in_f = 0
                store64(st + 88, 0)
+               store64(ty_base(ar) + 16, 0)
             else:
                if in_f == 1:
                   if op == 18 or op == 19:
                      loop_jump(ar, op, ta)
                   if op == 9:
                      push_defer(ar, ta, tb)
+                  if op == 20:
+                     ty_declare(ar, add_local(ar, ta, tb), tc, ta, tb)
                   if op == 10:
                      if try_fold_cyc_sum(ar, ir_base, i, nir) == 1:
                         i = i + 5
@@ -3100,13 +4023,17 @@ fun compile_ir(ar):
                         emit_expr(ar, tc, eol)
                         lidx = add_local(ar, ta, tb)
                         mark_set(ar, lidx)
+                        ty_assign(ar, lidx, ta, tb)
                         emit32(ar, 4177527392 + (lidx * 1024))
                   else:
                      if op == 11:
                         emit_expr(ar, ta, tb)
                         if ta >= tb:
                            emit_movz(ar, 0, 0)
+                        else:
+                           ty_coerce(ar, ty_fnret(ar), tok_o(ar, ta))
                         flush_defers(ar)
+                        be_to_float(ar, ty_fnret(ar))
                         emit_fn_epilogue(ar)
                      else:
                         if op == 12:
@@ -3117,6 +4044,7 @@ fun compile_ir(ar):
                         else:
                            if op == 13:
                               emit_expr(ar, ta, tb)
+                              ty_cond(ar, tok_o(ar, ta))
                               bp = emit_jz_far(ar)
                               ct = load64(st + 32)
                               if ct >= 65536:
@@ -3142,6 +4070,7 @@ fun compile_ir(ar):
                                  if op == 15:
                                     ltop = load64(st + 0)
                                     emit_expr(ar, ta, tb)
+                                    ty_cond(ar, tok_o(ar, ta))
                                     bp = emit_jz_far(ar)
                                     ct = load64(st + 32)
                                     if ct >= 65536:
@@ -3206,6 +4135,8 @@ fun compile_ir(ar):
                   loop_jump(ar, op, ta)
                if op == 9:
                   push_defer(ar, ta, tb)
+               if op == 20:
+                  ty_declare(ar, add_local(ar, ta, tb), tc, ta, tb)
                if op == 10:
                   if try_fold_cyc_sum(ar, ir_base, i, nir) == 1:
                      i = i + 5
@@ -3217,12 +4148,15 @@ fun compile_ir(ar):
                      emit_expr(ar, tc, eol)
                      lidx = add_local(ar, ta, tb)
                      mark_set(ar, lidx)
+                     ty_assign(ar, lidx, ta, tb)
                      emit32(ar, 4177527392 + (lidx * 1024))
                else:
                   if op == 11:
                      emit_expr(ar, ta, tb)
                      if ta >= tb:
                         emit_movz(ar, 0, 0)
+                     else:
+                        ty_coerce(ar, 0, tok_o(ar, ta))
                      flush_defers(ar)
                      emit_movz(ar, 8, 93)
                      emit32(ar, 3556769793)
@@ -3238,6 +4172,7 @@ fun compile_ir(ar):
                      else:
                         if op == 13:
                            emit_expr(ar, ta, tb)
+                           ty_cond(ar, tok_o(ar, ta))
                            bp = emit_jz_far(ar)
                            ct = load64(st + 32)
                            if ct >= 65536:
@@ -3262,6 +4197,7 @@ fun compile_ir(ar):
                               if op == 15:
                                  ltop = load64(st + 0)
                                  emit_expr(ar, ta, tb)
+                                 ty_cond(ar, tok_o(ar, ta))
                                  bp = emit_jz_far(ar)
                                  ct = load64(st + 32)
                                  if ct >= 65536:
@@ -3441,47 +4377,47 @@ fun main_arm64():
 
    fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_src < 0:
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 2
    sread = read_full(fd_src, ar, 2097152)
    syscall(57, fd_src)
    if sread >= 2097152:
       say("EMIT_FAIL src_cap_2MB")
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 9
    if sread < 0:
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 3
    store8(ar + sread, 0)
    store64(st + 64, sread)
 
    fd_ir = syscall(56, 0 - 100, "ir.tmp", 0, 0)
    if fd_ir < 0:
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 4
    ir_read = read_full(fd_ir, ar + 2392064, 4194304)
    syscall(57, fd_ir)
    if ir_read >= 4194304:
       say("EMIT_FAIL ir_cap_4MB")
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 9
    if ir_read < 0:
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 5
    store64(st + 80, ir_read / 32)
 
    fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 6
    tread = read_full(fd_tok, ar + 15007744, 12582912)
    syscall(57, fd_tok)
    if tread >= 12582912:
       say("EMIT_FAIL tok_cap_12MB")
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 9
    if tread < 0:
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 7
    store64(st + 72, tread / 24)
 
@@ -3543,7 +4479,7 @@ fun main_arm64():
          ii = ii + 1
       fi = 0
       cyc fi < fcnt:
-         if load64(ar + 29409280 + fi * 8) == 1:
+         if load64(ar + 29409280 + fi * 8) != 0:
             so_dynstr_len = so_dynstr_len + load64(ftab + fi * 24 + 8) + 1
             so_syms = so_syms + 1
          fi = fi + 1
@@ -3592,7 +4528,7 @@ fun main_arm64():
             max_elf = dyn_cap
    if need_sz > max_elf:
       say("OVF:elf_sz")
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 10
    big_elf = 0
    big_map_sz = 0
@@ -3601,7 +4537,7 @@ fun main_arm64():
       big_elf = syscall(222, 0, big_map_sz, 3, 34, 0 - 1, 0)
       if big_elf <= 0:
          say("OVF:elf_mmap")
-         syscall(215, ar - 16384, 34045952)
+         syscall(215, ar - 16384, 35110912)
          return 10
       ci = 0
       cyc ci < code_end:
@@ -3701,14 +4637,16 @@ fun main_arm64():
       fi = 0
       si = so_imps
       cyc fi < fcnt:
-         if load64(ar + 29409280 + fi * 8) == 1:
+         if load64(ar + 29409280 + fi * 8) != 0:
             si = si + 1
             fno = load64(ftab + fi * 24)
             fnl = load64(ftab + fi * 24 + 8)
-            fad = load64(ftab + fi * 24 + 16)
+            fad = load64(ar + 29409280 + fi * 8)
             next_ad = code_end
             if fi + 1 < fcnt:
                next_ad = load64(ftab + (fi + 1) * 24 + 16)
+               if load64(ar + 29409280 + (fi + 1) * 8) != 0:
+                  next_ad = load64(ar + 29409280 + (fi + 1) * 8)
             sym_name_off = ds_pos - dynstr_off
             k = 0
             cyc k < fnl:
@@ -3879,7 +4817,7 @@ fun main_arm64():
       if fd_so < 0:
          if big_elf > 0:
             syscall(215, big_elf, big_map_sz)
-         syscall(215, ar - 16384, 34045952)
+         syscall(215, ar - 16384, 35110912)
          return 8
       if syscall(64, fd_so, elf, total_sz) != total_sz:
          say("EMIT_FAIL write_output")
@@ -3898,7 +4836,7 @@ fun main_arm64():
       say("")
       if big_elf > 0:
          syscall(215, big_elf, big_map_sz)
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 0
    imp_cnt_e = load64(ar + 30146560)
    if is_bionic == 1 and imp_cnt_e > 0:
@@ -4163,7 +5101,7 @@ fun main_arm64():
       if fd_out < 0:
          if big_elf > 0:
             syscall(215, big_elf, big_map_sz)
-         syscall(215, ar - 16384, 34045952)
+         syscall(215, ar - 16384, 35110912)
          return 8
       if syscall(64, fd_out, elf, total_sz) != total_sz:
          say("EMIT_FAIL write_output")
@@ -4184,7 +5122,7 @@ fun main_arm64():
       say("")
       if big_elf > 0:
          syscall(215, big_elf, big_map_sz)
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 0
    if is_bionic == 1:
       write_bionic_interp_str(elf, interp_off)
@@ -4496,6 +5434,8 @@ fun main_arm64():
             next_ad = code_end
             if fi + 1 < fcnt:
                next_ad = load64(ftab + (fi + 1) * 24 + 16)
+               if load64(ar + 29409280 + (fi + 1) * 8) != 0:
+                  next_ad = load64(ar + 29409280 + (fi + 1) * 8)
             se_off = sym_off + (fi + 1) * 24
             put_u32(elf, se_off + 0, cur_nm)
             store8(elf + se_off + 4, 18)
@@ -4570,7 +5510,7 @@ fun main_arm64():
    if fd_out < 0:
       if big_elf > 0:
          syscall(215, big_elf, big_map_sz)
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 8
    if syscall(64, fd_out, elf, total_sz) != total_sz:
       say("EMIT_FAIL write_output")
@@ -4580,7 +5520,7 @@ fun main_arm64():
    if rc < 0:
       if big_elf > 0:
          syscall(215, big_elf, big_map_sz)
-      syscall(215, ar - 16384, 34045952)
+      syscall(215, ar - 16384, 35110912)
       return 9
    syscall(53, 0 - 100, "out.elf", 493, 0)
 
@@ -4599,7 +5539,7 @@ fun main_arm64():
    say("")
    if big_elf > 0:
       syscall(215, big_elf, big_map_sz)
-   syscall(215, ar - 16384, 34045952)
+   syscall(215, ar - 16384, 35110912)
    return 0
 
 return main_arm64()
