@@ -1119,25 +1119,33 @@ fun note_frame_site(ar, canary_pos, add_pos):
    store64(st + 136, n + 1)
    return 0
 
+# sub sp, sp, #bytes (bytes a multiple of 16; past 4 KB rounded up to whole pages)
+fun sp_sub_insn(bytes):
+   if bytes < 4096:
+      return 3506439167 + bytes * 1024
+   return 3510633471 + ((bytes + 4095) / 4096) * 1024
+
 fun patch_frame(ar):
-   # Frames hold 256 locals; re-size this one (in 4 KB steps) if the function declared more
+   # size the frame to this function: its locals plus the canary slot
    st = ar + 2101248
-   cnt = load64(st + 24)
-   if cnt <= 256:
-      return 0
-   pages = (cnt * 8 + 16 + 4095) / 4096
-   slot = (pages * 4096 - 16) / 8
+   frame = ((load64(st + 24) * 8 + 15) / 16) * 16 + 16
+   if frame >= 4096:
+      frame = ((frame + 4095) / 4096) * 4096
+   sub_insn = sp_sub_insn(frame)
+   # add sp, sp, #frame: same fields as the sub, one opcode bit apart
+   add_insn = sub_insn - 3506439167 + 2432697343
+   slot = (frame - 16) / 8
    code = ar + 6461440
-   # sub sp, sp, #pages, lsl #12   and   str x16, [x19, #slot*8]
-   put_u32(code, load64(st + 144), 3510633471 + pages * 1024)
+   put_u32(code, load64(st + 144), sub_insn)
+   # str x16, [x19, #slot*8]
    put_u32(code, load64(st + 152), 4177527408 + slot * 1024)
    fs = ar + 31457280
    n = load64(st + 136)
    i = 0
    cyc i < n:
-      # ldr x17, [x19, #slot*8]   and   add sp, sp, #pages, lsl #12
+      # ldr x17, [x19, #slot*8]   and   add sp, sp, #frame
       put_u32(code, load64(fs + i * 16), 4181721713 + slot * 1024)
-      put_u32(code, load64(fs + i * 16 + 8), 2436891647 + pages * 1024)
+      put_u32(code, load64(fs + i * 16 + 8), add_insn)
       i = i + 1
    return 0
 
@@ -1265,12 +1273,20 @@ fun emit_binop(ar, oid):
       emit32(ar, 2600500256)
       return 0
    if oid == 4:
-      emit32(ar, 3036676160)
+      # divisor 0, or smallest int / -1: brk
+      emit32(ar, 3019899008)
+      emit32(ar, 2969568287)
+      emit32(ar, 4198565920)
+      emit32(ar, 1409286215)
       emit32(ar, 3558866944)
       emit32(ar, 2596277280)
       return 0
    if oid == 5:
-      emit32(ar, 3036676160)
+      # divisor 0, or smallest int % -1: brk
+      emit32(ar, 3019899008)
+      emit32(ar, 2969568287)
+      emit32(ar, 4198565920)
+      emit32(ar, 1409286215)
       emit32(ar, 3558866944)
       emit32(ar, 2596277282)
       emit32(ar, 2600502336)
@@ -2909,9 +2925,7 @@ fun compile_ir(ar):
       i = i + 1
 
    check_unset(ar)
-   n_top = load64(st + 24)
-   if n_top > 256:
-      put_u32(ar + 6461440, top_pos, 3510633471 + ((n_top * 8 + 4095) / 4096) * 1024)
+   put_u32(ar + 6461440, top_pos, sp_sub_insn(((load64(st + 24) * 8 + 15) / 16) * 16))
    # Default exit(0)
    emit_movz(ar, 0, 0)
    emit_movz(ar, 8, 93)
@@ -2959,7 +2973,7 @@ fun main_arm64():
       say("EMIT_FAIL ir_cap_4MB")
       syscall(215, ar, 33554432)
       return 9
-   if ir_read <= 0:
+   if ir_read < 0:
       syscall(215, ar, 33554432)
       return 5
    store64(st + 80, ir_read / 32)
@@ -2974,7 +2988,7 @@ fun main_arm64():
       say("EMIT_FAIL tok_cap_12MB")
       syscall(215, ar, 33554432)
       return 9
-   if tread <= 0:
+   if tread < 0:
       syscall(215, ar, 33554432)
       return 7
    store64(st + 72, tread / 24)
