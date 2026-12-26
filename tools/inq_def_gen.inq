@@ -1,0 +1,108 @@
+# Apache License 2.0 - Copyright (c) 2026 Bl00mingR0se
+# tools/inq_def_gen.inq - Pure .inq C-layout ABI offset generator (AAPCS64 LP64 / JNI)
+# Computes natural alignment, field offsets, and sizeof() without libc or C headers.
+
+fun align_up(v, a):
+   rem = v % a
+   if rem == 0:
+      return v
+   return v + (a - rem)
+
+fun print_u64(buf, n):
+   if n == 0:
+      store8(buf, 48)
+      syscall(64, 1, buf, 1)
+      return 0
+   i = 0
+   v = n
+   cyc v > 0:
+      q = v / 10
+      r = v - q * 10
+      store8(buf + 31 - i, 48 + r)
+      v = q
+      i = i + 1
+   syscall(64, 1, buf + 32 - i, i)
+   return 0
+
+fun emit_kv(buf, key, klen, val):
+   syscall(64, 1, key, klen)
+   syscall(64, 1, " = ", 3)
+   print_u64(buf, val)
+   say("")
+   return 0
+
+fun emit_sockaddr_in(buf):
+   off = 0
+   # sa_family_t sin_family (u16, align 2)
+   off = align_up(off, 2)
+   f_fam = off
+   off = off + 2
+   # in_port_t sin_port (u16, align 2)
+   off = align_up(off, 2)
+   f_port = off
+   off = off + 2
+   # struct in_addr sin_addr (u32, align 4)
+   off = align_up(off, 4)
+   f_addr = off
+   off = off + 4
+   # unsigned char sin_zero[8] (8 x u8, align 1)
+   f_zero = off
+   off = off + 8
+   sz = align_up(off, 4)
+   say("# struct sockaddr_in (AAPCS64 LP64)")
+   emit_kv(buf, "SIZEOF_SOCKADDR_IN", 18, sz)
+   emit_kv(buf, "OFF_SIN_FAMILY", 14, f_fam)
+   emit_kv(buf, "OFF_SIN_PORT", 12, f_port)
+   emit_kv(buf, "OFF_SIN_ADDR", 12, f_addr)
+   emit_kv(buf, "OFF_SIN_ZERO", 12, f_zero)
+   return 0
+
+fun emit_timespec(buf):
+   off = 0
+   # time_t tv_sec (i64, align 8)
+   f_sec = off
+   off = off + 8
+   # long tv_nsec (i64, align 8)
+   off = align_up(off, 8)
+   f_nsec = off
+   off = off + 8
+   sz = align_up(off, 8)
+   say("# struct timespec (AAPCS64 LP64)")
+   emit_kv(buf, "SIZEOF_TIMESPEC", 15, sz)
+   emit_kv(buf, "OFF_TV_SEC", 10, f_sec)
+   emit_kv(buf, "OFF_TV_NSEC", 11, f_nsec)
+   return 0
+
+fun emit_jni_table(buf):
+   say("# JNINativeInterface function table offsets (64-bit ptr = 8 bytes)")
+   emit_kv(buf, "JNI_GetVersion", 14, 4 * 8)
+   emit_kv(buf, "JNI_DefineClass", 15, 5 * 8)
+   emit_kv(buf, "JNI_FindClass", 13, 6 * 8)
+   emit_kv(buf, "JNI_ExceptionOccurred", 21, 15 * 8)
+   emit_kv(buf, "JNI_ExceptionClear", 18, 17 * 8)
+   emit_kv(buf, "JNI_GetObjectClass", 18, 31 * 8)
+   emit_kv(buf, "JNI_GetMethodID", 15, 33 * 8)
+   emit_kv(buf, "JNI_CallObjectMethodV", 21, 35 * 8)
+   emit_kv(buf, "JNI_CallIntMethodV", 18, 50 * 8)
+   emit_kv(buf, "JNI_CallVoidMethodV", 19, 62 * 8)
+   emit_kv(buf, "JNI_GetFieldID", 14, 94 * 8)
+   emit_kv(buf, "JNI_GetStaticMethodID", 21, 113 * 8)
+   emit_kv(buf, "JNI_NewStringUTF", 16, 167 * 8)
+   emit_kv(buf, "JNI_GetStringUTFLength", 22, 168 * 8)
+   emit_kv(buf, "JNI_GetStringUTFChars", 21, 169 * 8)
+   emit_kv(buf, "JNI_ReleaseStringUTFChars", 25, 170 * 8)
+   emit_kv(buf, "JNI_GetArrayLength", 18, 171 * 8)
+   emit_kv(buf, "JNI_NewByteArray", 16, 176 * 8)
+   emit_kv(buf, "JNI_RegisterNatives", 19, 215 * 8)
+   emit_kv(buf, "JNI_UnregisterNatives", 21, 216 * 8)
+   emit_kv(buf, "JNI_GetJavaVM", 13, 219 * 8)
+   return 0
+
+buf = syscall(222, 0, 4096, 3, 34, 0 - 1, 0)
+if buf == 0:
+   return 1
+emit_sockaddr_in(buf)
+emit_timespec(buf)
+emit_jni_table(buf)
+syscall(215, buf, 4096)
+return 0
