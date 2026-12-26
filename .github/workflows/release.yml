@@ -37,7 +37,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p sh_work out
-          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "${{ matrix.prefix }}-*" -D sh_work
+          # Stop if a seed differs from the release checksum list, or is not on it.
+          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "${{ matrix.prefix }}-*" -p SHA256SUMS.txt -D sh_work
+          (cd sh_work && diff <(grep "  ${{ matrix.prefix }}-" SHA256SUMS.txt | sort -k2) <(sha256sum ${{ matrix.prefix }}-* | sort -k2))
           cp "sh_work/${{ matrix.prefix }}-lex" sh_work/inq_lex
           cp "sh_work/${{ matrix.prefix }}-parse" sh_work/inq_parse
           cp "sh_work/${{ matrix.prefix }}-emit" "sh_work/${{ matrix.emit }}"

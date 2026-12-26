@@ -27,7 +27,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p sh_work out_mac out_win
-          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "inq-arm64-*" -D sh_work
+          # Stop if a seed differs from the release checksum list, or is not on it.
+          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "inq-arm64-*" -p SHA256SUMS.txt -D sh_work
+          (cd sh_work && diff <(grep "  inq-arm64-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-arm64-* | sort -k2))
           cp sh_work/inq-arm64-lex sh_work/inq_lex
           cp sh_work/inq-arm64-parse sh_work/inq_parse
           cp sh_work/inq-arm64-emit sh_work/inq_arm64

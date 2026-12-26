@@ -25,8 +25,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p sh_x64 sh_arm64
-          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "inq-x64-*" -D sh_x64
-          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "inq-arm64-*" -D sh_arm64
+          # Stop if a seed differs from the release checksum list, or is not on it.
+          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "inq-x64-*" -p SHA256SUMS.txt -D sh_x64
+          (cd sh_x64 && diff <(grep "  inq-x64-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-x64-* | sort -k2))
+          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "inq-arm64-*" -p SHA256SUMS.txt -D sh_arm64
+          (cd sh_arm64 && diff <(grep "  inq-arm64-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-arm64-* | sort -k2))
           chmod +x sh_x64/* sh_arm64/*
 
       - name: Syntax check pure-.inq compliance modules
