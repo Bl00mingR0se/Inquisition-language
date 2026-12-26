@@ -62,6 +62,94 @@ fun emit_ldar64(ar, rt, rn):
 fun emit_stlr64(ar, rt, rn):
    return emit32(ar, 3365927936 + ((rn % 32) * 32) + (rt % 32))
 
+fun write_dyn_bind_now(buf, dyn_off):
+   # Minimal 64-byte .dynamic: DT_BIND_NOW, DF_BIND_NOW, DF_1_NOW|DF_1_PIE, DT_NULL
+   put_u64(buf, dyn_off + 0, 24)
+   put_u64(buf, dyn_off + 8, 0)
+   put_u64(buf, dyn_off + 16, 30)
+   put_u64(buf, dyn_off + 24, 8)
+   put_u64(buf, dyn_off + 32, 1879048187)
+   put_u64(buf, dyn_off + 40, 134217729)
+   put_u64(buf, dyn_off + 48, 0)
+   put_u64(buf, dyn_off + 56, 0)
+   return 64
+
+fun write_elf_hdr_pie(buf, code_end, ro_off, ro_len, relro_off, relro_len, dyn_off, dyn_len, sh_off):
+   i = 0
+   cyc i < 400:
+      store8(buf + i, 0)
+      i = i + 1
+   store8(buf + 0, 127)
+   store8(buf + 1, 69)
+   store8(buf + 2, 76)
+   store8(buf + 3, 70)
+   store8(buf + 4, 2)
+   store8(buf + 5, 1)
+   store8(buf + 6, 1)
+   # e_type = ET_DYN (3, PIE), e_machine = EM_AARCH64 (183)
+   put_u16(buf, 16, 3)
+   put_u16(buf, 18, 183)
+   put_u32(buf, 20, 1)
+   put_u64(buf, 24, 400)
+   put_u64(buf, 32, 64)
+   put_u64(buf, 40, sh_off)
+   put_u16(buf, 52, 64)
+   put_u16(buf, 54, 56)
+   put_u16(buf, 56, 6)
+   put_u16(buf, 58, 64)
+   put_u16(buf, 60, 4)
+   put_u16(buf, 62, 3)
+   # PHDR 0: PT_LOAD RX (header + code), 16 KB aligned
+   put_u32(buf, 64, 1)
+   put_u32(buf, 68, 5)
+   put_u64(buf, 72, 0)
+   put_u64(buf, 80, 0)
+   put_u64(buf, 88, 0)
+   put_u64(buf, 96, code_end)
+   put_u64(buf, 104, code_end)
+   put_u64(buf, 112, 16384)
+   # PHDR 1: PT_LOAD R (.rodata), 16 KB aligned
+   put_u32(buf, 120, 1)
+   put_u32(buf, 124, 4)
+   put_u64(buf, 128, ro_off)
+   put_u64(buf, 136, ro_off)
+   put_u64(buf, 144, ro_off)
+   put_u64(buf, 152, ro_len)
+   put_u64(buf, 160, ro_len)
+   put_u64(buf, 168, 16384)
+   # PHDR 2: PT_LOAD RW (.dynamic + RELRO region), 16 KB aligned
+   put_u32(buf, 176, 1)
+   put_u32(buf, 180, 6)
+   put_u64(buf, 184, relro_off)
+   put_u64(buf, 192, relro_off)
+   put_u64(buf, 200, relro_off)
+   put_u64(buf, 208, relro_len)
+   put_u64(buf, 216, relro_len)
+   put_u64(buf, 224, 16384)
+   # PHDR 3: PT_DYNAMIC
+   put_u32(buf, 232, 2)
+   put_u32(buf, 236, 6)
+   put_u64(buf, 240, dyn_off)
+   put_u64(buf, 248, dyn_off)
+   put_u64(buf, 256, dyn_off)
+   put_u64(buf, 264, dyn_len)
+   put_u64(buf, 272, dyn_len)
+   put_u64(buf, 280, 8)
+   # PHDR 4: PT_GNU_RELRO
+   put_u32(buf, 288, 1685382482)
+   put_u32(buf, 292, 4)
+   put_u64(buf, 296, relro_off)
+   put_u64(buf, 304, relro_off)
+   put_u64(buf, 312, relro_off)
+   put_u64(buf, 320, relro_len)
+   put_u64(buf, 328, relro_len)
+   put_u64(buf, 336, 1)
+   # PHDR 5: PT_GNU_STACK RW (non-executable stack)
+   put_u32(buf, 344, 1685382481)
+   put_u32(buf, 348, 6)
+   put_u64(buf, 392, 16)
+   return 400
+
 fun patch32(ar, pos, insn):
    put_u32(ar + 1900544, pos, insn)
    return 0
