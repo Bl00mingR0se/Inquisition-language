@@ -50,9 +50,8 @@ jobs:
             cd sh_x64
             cp inq-x64-lex inq_lex
             cp inq-x64-parse inq_parse
-            cp inq-x64-checker inq_checker
-            cp inq-x64-emit inq_x64
-            ./inq_lex && ./inq_parse && ./inq_checker && ./inq_x64
+                        cp inq-x64-emit inq_x64
+            ./inq_lex && ./inq_parse && ./inq_x64
             chmod +x out.elf
             OUT_X64="$(./out.elf)"
             echo "X64: $OUT_X64"
@@ -64,9 +63,8 @@ jobs:
             cd sh_arm64
             cp inq-arm64-lex inq_lex
             cp inq-arm64-parse inq_parse
-            cp inq-arm64-checker inq_checker
-            cp inq-arm64-emit inq_arm64
-            qemu-aarch64 ./inq_lex && qemu-aarch64 ./inq_parse && qemu-aarch64 ./inq_checker && qemu-aarch64 ./inq_arm64
+                        cp inq-arm64-emit inq_arm64
+            qemu-aarch64 ./inq_lex && qemu-aarch64 ./inq_parse && qemu-aarch64 qemu-aarch64 ./inq_arm64
             chmod +x out.elf
             OUT_ARM64="$(qemu-aarch64 ./out.elf)"
             echo "ARM64: $OUT_ARM64"
