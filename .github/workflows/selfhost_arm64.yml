@@ -23,7 +23,7 @@ jobs:
         run: |
           mkdir -p sh_work out
           # Stop if a seed differs from the release checksum list, or is not on it.
-          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "inq-arm64-*" -p SHA256SUMS.txt -D sh_work
+          gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-arm64-*" -p SHA256SUMS.txt -D sh_work
           (cd sh_work && diff <(grep "  inq-arm64-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-arm64-* | sort -k2))
           cp sh_work/inq-arm64-lex sh_work/inq_lex
           cp sh_work/inq-arm64-parse sh_work/inq_parse
@@ -90,13 +90,14 @@ jobs:
         run: |
           mkdir -p sh_x64 out_x64
           # Stop if a seed differs from the release checksum list, or is not on it.
-          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "inq-x64-*" -p SHA256SUMS.txt -D sh_x64
+          gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-x64-*" -p SHA256SUMS.txt -D sh_x64
           (cd sh_x64 && diff <(grep "  inq-x64-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-x64-* | sort -k2))
           cp sh_x64/inq-x64-lex sh_x64/inq_lex
           cp sh_x64/inq-x64-parse sh_x64/inq_parse
           cp sh_x64/inq-x64-emit sh_x64/inq_x64
           cp sh_x64/inq-x64-driver sh_x64/inq_driver
-          chmod +x sh_x64/inq_lex sh_x64/inq_parse sh_x64/inq_x64 sh_x64/inq_driver
+          cp sh_x64/inq-x64-checker sh_x64/inq_checker
+          chmod +x sh_x64/inq_lex sh_x64/inq_parse sh_x64/inq_x64 sh_x64/inq_driver sh_x64/inq_checker
       - name: Verify x86-64 Stage-2 execution + fixed-point SHA-256 (zero Rust)
         run: |
           cd sh_x64

@@ -38,13 +38,14 @@ jobs:
         run: |
           mkdir -p sh_work out
           # Stop if a seed differs from the release checksum list, or is not on it.
-          gh release download selfhost-bootstrap -R "${{ github.repository }}" -p "${{ matrix.prefix }}-*" -p SHA256SUMS.txt -D sh_work
+          gh release download v1.3.7 -R "${{ github.repository }}" -p "${{ matrix.prefix }}-*" -p SHA256SUMS.txt -D sh_work
           (cd sh_work && diff <(grep "  ${{ matrix.prefix }}-" SHA256SUMS.txt | sort -k2) <(sha256sum ${{ matrix.prefix }}-* | sort -k2))
           cp "sh_work/${{ matrix.prefix }}-lex" sh_work/inq_lex
           cp "sh_work/${{ matrix.prefix }}-parse" sh_work/inq_parse
           cp "sh_work/${{ matrix.prefix }}-emit" "sh_work/${{ matrix.emit }}"
           cp "sh_work/${{ matrix.prefix }}-driver" sh_work/inq_driver
-          chmod +x sh_work/inq_lex sh_work/inq_parse "sh_work/${{ matrix.emit }}" sh_work/inq_driver
+          cp "sh_work/${{ matrix.prefix }}-checker" sh_work/inq_checker
+          chmod +x sh_work/inq_lex sh_work/inq_parse "sh_work/${{ matrix.emit }}" sh_work/inq_driver sh_work/inq_checker
       - name: Build Stage-2/3/4 and verify fixed-point SHA-256 (zero Rust)
         run: |
           cd sh_work
