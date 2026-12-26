@@ -51,7 +51,7 @@ jobs:
             cp inq-x64-lex inq_lex
             cp inq-x64-parse inq_parse
                         cp inq-x64-emit inq_x64
-            ./inq_lex && ./inq_parse && ./inq_x64
+            cp ../selfhost/inq_checker_x64.inq in.inq && ./inq_lex && ./inq_parse && ./inq_x64 && mv out.elf inq_checker && chmod +x inq_checker && cp ../tests/nepi_boot_check.inq in.inq && ./inq_lex && ./inq_parse && ./inq_checker && ./inq_x64
             chmod +x out.elf
             OUT_X64="$(./out.elf)"
             echo "X64: $OUT_X64"
