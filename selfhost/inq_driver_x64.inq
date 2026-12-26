@@ -20,6 +20,25 @@
 #   inq_driver --run-stages <list>      (sequential stage runner w/ budget yield)
 #   inq_driver --ram                    (live/peak RSS telemetry)
 
+# Work buffers sit between locked 16 KB pages: a buffer that overflows stops the compiler with
+# a fault instead of silently overwriting the next one. (16 KB suits 4 KB and 16 KB page kernels.)
+fun open_rw(addr, n):
+   if syscall(10, addr, n, 3) < 0:
+      return 1
+   return 0
+
+fun arena_map():
+   base = syscall(9, 0, 49152, 0, 34, 0 - 1, 0)
+   if base <= 0:
+      return 0
+   ar = base + 16384
+   bad = open_rw(ar, 16384)   # driver
+   if bad > 0:
+      # pages larger than 16 KB: use one unguarded block
+      if syscall(10, base, 49152, 3) < 0:
+         return 0
+   return ar
+
 fun streq_c(a, b):
    i = 0
    cyc 1 == 1:
@@ -165,7 +184,7 @@ fun dispatch_one(arena, copy_buf, arg_path, stage_name, tool_path):
    return run_stage(arena, tool_path)
 
 fun main_driver():
-   arena = syscall(9, 0, 16384, 3, 34, 0 - 1, 0)
+   arena = arena_map()
    if arena == 0 or arena == 0 - 1:
       return 1
    nbuf = arena + 128
@@ -175,7 +194,7 @@ fun main_driver():
    cn = read_cmdline(arena)
    if cn < 0:
       say("DRIVER_FAIL arguments_too_long")
-      syscall(11, arena, 16384)
+      syscall(11, arena - 16384, 49152)
       return 9
    a1 = argv_ptr(cb, cn, 1)
    a2 = argv_ptr(cb, cn, 2)
@@ -185,35 +204,35 @@ fun main_driver():
    if a1 != 0:
       if streq_c(a1, "--ram") == 1:
          rc = run_stage(arena, "./inq_telemetry")
-         syscall(11, arena, 16384)
+         syscall(11, arena - 16384, 49152)
          return rc
       if streq_c(a1, "--check") == 1:
          rc = dispatch_one(arena, copy_buf, a2, "in.inq", "./inq_checker")
-         syscall(11, arena, 16384)
+         syscall(11, arena - 16384, 49152)
          return rc
       if streq_c(a1, "--sha256") == 1:
          rc = dispatch_one(arena, copy_buf, a2, "in.bin", "./inq_sha256")
-         syscall(11, arena, 16384)
+         syscall(11, arena - 16384, 49152)
          return rc
       if streq_c(a1, "--link-seq") == 1:
          rc = dispatch_one(arena, copy_buf, a2, "chunks.list", "./inq_obj_link")
-         syscall(11, arena, 16384)
+         syscall(11, arena - 16384, 49152)
          return rc
       if streq_c(a1, "--emit-img") == 1:
          rc = dispatch_one(arena, copy_buf, a2, "img.cfg", "./inq_img_emit")
-         syscall(11, arena, 16384)
+         syscall(11, arena - 16384, 49152)
          return rc
       if streq_c(a1, "--manifest") == 1:
          rc = dispatch_one(arena, copy_buf, a2, "build.inq_manifest", "./inq_manifest")
-         syscall(11, arena, 16384)
+         syscall(11, arena - 16384, 49152)
          return rc
       if streq_c(a1, "--journal") == 1:
          rc = dispatch_one(arena, copy_buf, a2, "journal.cfg", "./inq_journal")
-         syscall(11, arena, 16384)
+         syscall(11, arena - 16384, 49152)
          return rc
       if streq_c(a1, "--run-stages") == 1:
          rc = dispatch_one(arena, copy_buf, a2, "stages.list", "./inq_runner")
-         syscall(11, arena, 16384)
+         syscall(11, arena - 16384, 49152)
          return rc
 
    run_mode = 0
@@ -265,7 +284,7 @@ fun main_driver():
          syscall(1, 1, "DRIVER_FAIL read_in rc=", 23)
          print_u64(nbuf, rc_cp)
          say("")
-         syscall(11, arena, 16384)
+         syscall(11, arena - 16384, 49152)
          return rc_cp
 
    rc0 = run_stage(arena, "./inq_checker")
@@ -273,7 +292,7 @@ fun main_driver():
       syscall(1, 1, "DRIVER_FAIL check rc=", 21)
       print_u64(nbuf, rc0)
       say("")
-      syscall(11, arena, 16384)
+      syscall(11, arena - 16384, 49152)
       return rc0
 
    rc1 = run_stage(arena, "./inq_lex")
@@ -281,7 +300,7 @@ fun main_driver():
       syscall(1, 1, "DRIVER_FAIL lex rc=", 19)
       print_u64(nbuf, rc1)
       say("")
-      syscall(11, arena, 16384)
+      syscall(11, arena - 16384, 49152)
       return rc1
 
    rc2 = run_stage(arena, "./inq_parse")
@@ -289,7 +308,7 @@ fun main_driver():
       syscall(1, 1, "DRIVER_FAIL parse rc=", 21)
       print_u64(nbuf, rc2)
       say("")
-      syscall(11, arena, 16384)
+      syscall(11, arena - 16384, 49152)
       return rc2
 
    emitter = "./inq_x64"
@@ -309,18 +328,18 @@ fun main_driver():
       syscall(1, 1, "DRIVER_FAIL emit rc=", 20)
       print_u64(nbuf, rc3)
       say("")
-      syscall(11, arena, 16384)
+      syscall(11, arena - 16384, 49152)
       return rc3
 
    if run_mode == 1:
       rc_cp2 = copy_file(copy_buf, "out.elf", "inq_run.tmp", 493)
       if rc_cp2 != 0:
-         syscall(11, arena, 16384)
+         syscall(11, arena - 16384, 49152)
          return rc_cp2
       syscall(268, 0 - 100, "inq_run.tmp", 493, 0)
       rrc = run_stage(arena, "./inq_run.tmp")
       syscall(263, 0 - 100, "inq_run.tmp", 0)
-      syscall(11, arena, 16384)
+      syscall(11, arena - 16384, 49152)
       return rrc
 
    if arg_out != 0:
@@ -329,12 +348,12 @@ fun main_driver():
          syscall(1, 1, "DRIVER_FAIL write_out rc=", 25)
          print_u64(nbuf, rc_out)
          say("")
-         syscall(11, arena, 16384)
+         syscall(11, arena - 16384, 49152)
          return rc_out
       syscall(268, 0 - 100, arg_out, 493, 0)
 
    say("INQ_SELFHOST_DRIVER OK (4/4 stages)")
-   syscall(11, arena, 16384)
+   syscall(11, arena - 16384, 49152)
    return 0
 
 return main_driver()

@@ -6,6 +6,28 @@
 #   unexpected ';', double '::', single '=' in if/elif/cyc, extra ',', missing indent after ':'
 # Pure .inq | ARM64 Linux syscalls | Zero libc | Includes 'elif' | Max 50 errors/file
 
+# Work buffers sit between locked 16 KB pages: a buffer that overflows stops the compiler with
+# a fault instead of silently overwriting the next one. (16 KB suits 4 KB and 16 KB page kernels.)
+fun open_rw(addr, n):
+   if syscall(226, addr, n, 3) < 0:
+      return 1
+   return 0
+
+fun arena_map():
+   base = syscall(222, 0, 147456, 0, 34, 0 - 1, 0)
+   if base <= 0:
+      return 0
+   ar = base + 16384
+   bad = open_rw(ar, 16384)   # delimiter stack
+   bad = bad + open_rw(ar + 32768, 16384)   # delimiter lines
+   bad = bad + open_rw(ar + 65536, 16384)   # number buffer
+   bad = bad + open_rw(ar + 98304, 16384)   # indent stack
+   if bad > 0:
+      # pages larger than 16 KB: use one unguarded block
+      if syscall(226, base, 147456, 3) < 0:
+         return 0
+   return ar
+
 fun out_u64(dbuf, v):
    if v == 0:
       store8(dbuf, 48)
@@ -138,37 +160,37 @@ fun report_err(dbuf, errs, line, msg, mlen):
       syscall(64, 1, "\n", 1)
    return errs + 1
 
-arena = syscall(222, 0, 131072, 3, 34, 0 - 1, 0)
+arena = arena_map()
 if arena <= 0:
    say("ERR:mmap")
    return 1
 
 dstk_c = arena
-dstk_l = arena + 4096
-dbuf = arena + 8192
+dstk_l = arena + 32768
+dbuf = arena + 65536
 
 fd = syscall(56, 0 - 100, "in.inq", 0, 0)
 if fd < 0:
-   syscall(215, arena, 131072)
+   syscall(215, arena - 16384, 147456)
    say("ERR:open_in_inq")
    return 1
 
 in_sz = syscall(62, fd, 0, 2)
 if in_sz < 0:
    syscall(57, fd)
-   syscall(215, arena, 131072)
+   syscall(215, arena - 16384, 147456)
    say("ERR:read_in_inq")
    return 1
 if in_sz == 0:
    syscall(57, fd)
-   syscall(215, arena, 131072)
+   syscall(215, arena - 16384, 147456)
    say("CHECK OK (0 lines)")
    return 0
 
 in_ptr = syscall(222, 0, in_sz, 1, 2, fd, 0)
 syscall(57, fd)
 if in_ptr <= 0:
-   syscall(215, arena, 131072)
+   syscall(215, arena - 16384, 147456)
    say("ERR:mmap_in_inq")
    return 1
 
@@ -178,7 +200,7 @@ errs = 0
 line_no = 0
 pos = 0
 expect_indent = 0
-istk = arena + 16384
+istk = arena + 98304
 itop = 0
 store64(istk, 0)
 expect_line = 0
@@ -342,7 +364,7 @@ if expect_indent == 1:
    errs = report_err(dbuf, errs, expect_line, "expected 3-space indented block before EOF", 42)
 
 syscall(215, in_ptr, in_sz)
-syscall(215, arena, 131072)
+syscall(215, arena - 16384, 147456)
 
 if errs > 0:
    say("CHECK FAIL")

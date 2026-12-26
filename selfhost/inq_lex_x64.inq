@@ -8,6 +8,26 @@
 # Usage: inq_lex          (tokenizes in.inq -> tok.tmp)
 #        inq_lex dump     (prints token count from tok.tmp)
 
+# Work buffers sit between locked 16 KB pages: a buffer that overflows stops the compiler with
+# a fault instead of silently overwriting the next one. (16 KB suits 4 KB and 16 KB page kernels.)
+fun open_rw(addr, n):
+   if syscall(10, addr, n, 3) < 0:
+      return 1
+   return 0
+
+fun arena_map():
+   base = syscall(9, 0, 2179072, 0, 34, 0 - 1, 0)
+   if base <= 0:
+      return 0
+   ar = base + 16384
+   bad = open_rw(ar, 2113536)   # source
+   bad = bad + open_rw(ar + 2129920, 16384)   # lexer state
+   if bad > 0:
+      # pages larger than 16 KB: use one unguarded block
+      if syscall(10, base, 2179072, 3) < 0:
+         return 0
+   return ar
+
 # reads until end of file or until cap bytes; a single read() may return less than asked
 fun read_full(fd, buf, cap):
    n = 0
@@ -127,7 +147,7 @@ fun is_dump_mode(arena):
    fd = syscall(257, 0 - 100, "/proc/self/cmdline", 0, 0)
    if fd < 0:
       return 0
-   cb = arena + 2097152
+   cb = arena + 2129920
    nr = syscall(0, fd, cb, 255)
    syscall(3, fd)
    if nr <= 0:
@@ -147,8 +167,8 @@ fun dump_toks(arena):
    fd = syscall(257, 0 - 100, "tok.tmp", 0, 0)
    if fd < 0:
       return 2
-   rec = arena + 2097472
-   nbuf = arena + 2097664
+   rec = arena + 2130240
+   nbuf = arena + 2130432
    cnt = 0
    idents = 0
    kws = 0
@@ -216,9 +236,9 @@ fun lex_file(arena):
    if fd_out < 0:
       return 4
 
-   rec = arena + 2097472
-   istk = arena + 2098176
-   nbuf = arena + 2097664
+   rec = arena + 2130240
+   istk = arena + 2130944
+   nbuf = arena + 2130432
    store64(istk, 0)
    itop = 0
    tok_cnt = 0
@@ -354,7 +374,7 @@ fun lex_file(arena):
    say("")
    return 0
 
-arena = syscall(9, 0, 4194304, 3, 34, 0 - 1, 0)
+arena = arena_map()
 if arena == 0 or arena == 0 - 1:
    return 1
 rc = 0
@@ -362,5 +382,5 @@ if is_dump_mode(arena) == 1:
    rc = dump_toks(arena)
 else:
    rc = lex_file(arena)
-syscall(11, arena, 4194304)
+syscall(11, arena - 16384, 2179072)
 return rc

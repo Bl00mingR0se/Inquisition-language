@@ -11,6 +11,29 @@
 # Usage: inq_parse        (parses in.inq + tok.tmp -> ir.tmp)
 #        inq_parse dump   (prints IR summary counts from ir.tmp)
 
+# Work buffers sit between locked 16 KB pages: a buffer that overflows stops the compiler with
+# a fault instead of silently overwriting the next one. (16 KB suits 4 KB and 16 KB page kernels.)
+fun open_rw(addr, n):
+   if syscall(226, addr, n, 3) < 0:
+      return 1
+   return 0
+
+fun arena_map():
+   base = syscall(222, 0, 16891904, 0, 34, 0 - 1, 0)
+   if base <= 0:
+      return 0
+   ar = base + 16384
+   bad = open_rw(ar, 2113536)   # source
+   bad = bad + open_rw(ar + 2129920, 65536)   # parser state
+   bad = bad + open_rw(ar + 2211840, 12582912)   # tokens
+   bad = bad + open_rw(ar + 14811136, 524288)   # block stack
+   bad = bad + open_rw(ar + 15351808, 1507328)   # elif chain counts
+   if bad > 0:
+      # pages larger than 16 KB: use one unguarded block
+      if syscall(226, base, 16891904, 3) < 0:
+         return 0
+   return ar
+
 # reads until end of file or until cap bytes; a single read() may return less than asked
 fun read_full(fd, buf, cap):
    n = 0
@@ -92,7 +115,7 @@ fun is_dump_mode(arena):
    fd = syscall(56, 0 - 100, "/proc/self/cmdline", 0, 0)
    if fd < 0:
       return 0
-   cb = arena + 2097152
+   cb = arena + 2129920
    nr = syscall(63, fd, cb, 255)
    syscall(57, fd)
    if nr <= 0:
@@ -112,8 +135,8 @@ fun dump_ir(arena):
    fd = syscall(56, 0 - 100, "ir.tmp", 0, 0)
    if fd < 0:
       return 2
-   rec = arena + 2097408
-   nbuf = arena + 2097472
+   rec = arena + 2130176
+   nbuf = arena + 2130240
    cnt = 0
    funs = 0
    structs = 0
@@ -239,7 +262,7 @@ fun parse_file(arena):
       return 3
    store8(arena + sread, 0)
 
-   tbase = arena + 2162688
+   tbase = arena + 2211840
    fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
       return 4
@@ -256,9 +279,9 @@ fun parse_file(arena):
    if fd_out < 0:
       return 6
 
-   rec = arena + 2097408
-   nbuf = arena + 2097472
-   blk_stk = arena + 14745600
+   rec = arena + 2130176
+   nbuf = arena + 2130240
+   blk_stk = arena + 14811136
    btop = 0
    chain = 0 - 1
    ir_cnt = 0
@@ -289,7 +312,7 @@ fun parse_file(arena):
                         emit_ir(fd_out, rec, 16, bk, 0)
                   ir_cnt = ir_cnt + 1
                   if bk == 3 or bk == 7:
-                     nsyn = load64(arena + 15269888 + btop * 8)
+                     nsyn = load64(arena + 15351808 + btop * 8)
                      more = 0
                      if bk == 3:
                         if tok_word(arena, tbase, pos + 1, "elif") == 1 or tok_word(arena, tbase, pos + 1, "else") == 1:
@@ -395,7 +418,7 @@ fun parse_file(arena):
                                                 emit_ir(fd_out, rec, 14, 0, 0)
                                                 ir_cnt = ir_cnt + 1
                                                 nsyn = chain + 1
-                                             store64(arena + 15269888 + btop * 8, nsyn)
+                                             store64(arena + 15351808 + btop * 8, nsyn)
                                              chain = 0 - 1
                                              emit_ir(fd_out, rec, 13, pos + 1, lend)
                                              ir_cnt = ir_cnt + 1
@@ -410,7 +433,7 @@ fun parse_file(arena):
                                                    perr(arena, o, "else without a matching if")
                                                 if pos + 2 < lend:
                                                    perr(arena, o, "else takes no condition; use elif")
-                                                store64(arena + 15269888 + btop * 8, chain)
+                                                store64(arena + 15351808 + btop * 8, chain)
                                                 chain = 0 - 1
                                                 emit_ir(fd_out, rec, 14, 0, 0)
                                                 ir_cnt = ir_cnt + 1
@@ -471,7 +494,7 @@ fun parse_file(arena):
             emit_ir(fd_out, rec, 16, bk, 0)
       ir_cnt = ir_cnt + 1
       if bk == 3 or bk == 7:
-         ir_cnt = ir_cnt + close_chain(fd_out, rec, load64(arena + 15269888 + btop * 8))
+         ir_cnt = ir_cnt + close_chain(fd_out, rec, load64(arena + 15351808 + btop * 8))
    syscall(57, fd_out)
 
    rc = syscall(38, 0 - 100, "ir.tmp.part", 0 - 100, "ir.tmp")
@@ -485,7 +508,7 @@ fun parse_file(arena):
    say("")
    return 0
 
-arena = syscall(222, 0, 16777216, 3, 34, 0 - 1, 0)
+arena = arena_map()
 if arena == 0 or arena == 0 - 1:
    return 1
 rc = 0
@@ -493,5 +516,5 @@ if is_dump_mode(arena) == 1:
    rc = dump_ir(arena)
 else:
    rc = parse_file(arena)
-syscall(215, arena, 16777216)
+syscall(215, arena - 16384, 16891904)
 return rc
