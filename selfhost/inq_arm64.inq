@@ -1100,6 +1100,7 @@ fun add_fn(ar, off, ln, code_off):
    store64(ft + cnt * 24, off)
    store64(ft + cnt * 24 + 8, ln)
    store64(ft + cnt * 24 + 16, code_off)
+   store64(ar + 29409280 + cnt * 8, 1)   # listed in a shared library's symbol table
    store64(st + 16, cnt + 1)
    hadd(ar, ar + 30998528, off, ln, cnt)
    return cnt
@@ -2827,16 +2828,39 @@ fun dce_push(ar, k):
    store64(ar + 31145984, n + 1)
    return 0
 
-fun dce_is_root(ar, no, nl):
-   if load64(ar + 2134016 + 128) == 1:
-      return 1
-   if match_kw(ar + no, nl, "main") == 1:
-      return 1
+# JNI_OnLoad and Java_* are called from outside by name
+fun is_jni_name(ar, no, nl):
    if match_kw(ar + no, nl, "JNI_OnLoad") == 1:
       return 1
-   if nl >= 5 and load8(ar + no) == 74 and load8(ar + no + 1) == 97 and load8(ar + no + 2) == 118 and load8(ar + no + 3) == 97 and load8(ar + no + 4) == 95:
+   if nl < 5:
+      return 0
+   if load8(ar + no) == 74 and load8(ar + no + 1) == 97 and load8(ar + no + 2) == 118 and load8(ar + no + 3) == 97 and load8(ar + no + 4) == 95:
       return 1
    return 0
+
+# number of 'export fun' definitions (IR fun record, field c)
+fun count_exports(ir_base, nir):
+   n = 0
+   i = 0
+   cyc i < nir:
+      if load64(ir_base + i * 32) == 1:
+         if load64(ir_base + i * 32 + 24) == 1:
+            n = n + 1
+      i = i + 1
+   return n
+
+fun dce_is_root(ar, no, nl, exported):
+   st = ar + 2134016
+   if load64(st + 128) == 1:
+      # a shared library: everything, or only what 'export' marks
+      if load64(st + 232) == 0:
+         return 1
+      if exported == 1:
+         return 1
+      return is_jni_name(ar, no, nl)
+   if match_kw(ar + no, nl, "main") == 1:
+      return 1
+   return is_jni_name(ar, no, nl)
 
 fun dce_mark_tokens(ar, ta, tb):
    chg = 0
@@ -2881,7 +2905,7 @@ fun dce_build(ar, ir_base, nir):
             tb = load64(ir_base + i * 32 + 16)
             store64(tab + cnt * 32, ta)
             store64(tab + cnt * 32 + 8, tb)
-            store64(tab + cnt * 32 + 16, dce_is_root(ar, ta, tb))
+            store64(tab + cnt * 32 + 16, dce_is_root(ar, ta, tb, load64(ir_base + i * 32 + 24)))
             if load64(tab + cnt * 32 + 16) == 1:
                dce_push(ar, cnt)
             store64(tab + cnt * 32 + 24, i)
@@ -2999,6 +3023,7 @@ fun compile_ir(ar):
    store64(ar + 30064640, 0)
 
    # Item 2: Mark reachable functions (dead-code elimination)
+   store64(st + 232, count_exports(ir_base, nir))
    dce_build(ar, ir_base, nir)
    # Emit only live function definitions (pass 1 = FUN bodies)
    i = 0
@@ -3022,7 +3047,9 @@ fun compile_ir(ar):
             store64(st + 24, 0)
             store64(st + 112, 0)
             fn_off = load64(st + 0)
-            add_fn(ar, ta, tb, fn_off)
+            fi_new = add_fn(ar, ta, tb, fn_off)
+            if load64(st + 128) == 1:
+               store64(ar + 29409280 + fi_new * 8, dce_is_root(ar, ta, tb, tc))
             emit_fn_prologue(ar)
       else:
          if op == 2 and in_f == 1:
@@ -3469,6 +3496,7 @@ fun main_arm64():
    dyn_len = 64
    so_dynstr_len = 0
    so_nbucket = 1
+   so_syms = 0
    so_dynsym_len = 0
    so_hash_len = 0
    so_ro_end = 0
@@ -3489,16 +3517,18 @@ fun main_arm64():
       so_dynstr_len = so_name_len + 2
       fi = 0
       cyc fi < fcnt:
-         so_dynstr_len = so_dynstr_len + load64(ftab + fi * 24 + 8) + 1
+         if load64(ar + 29409280 + fi * 8) == 1:
+            so_dynstr_len = so_dynstr_len + load64(ftab + fi * 24 + 8) + 1
+            so_syms = so_syms + 1
          fi = fi + 1
       dynstr_off = note_off + note_len
       dynsym_off = ((dynstr_off + so_dynstr_len + 7) / 8) * 8
-      so_dynsym_len = (fcnt + 1) * 24
+      so_dynsym_len = (so_syms + 1) * 24
       hash_off = dynsym_off + so_dynsym_len
-      so_nbucket = fcnt
+      so_nbucket = so_syms
       if so_nbucket < 1:
          so_nbucket = 1
-      so_hash_len = (2 + so_nbucket + (fcnt + 1)) * 4
+      so_hash_len = (2 + so_nbucket + (so_syms + 1)) * 4
       so_ro_end = hash_off + so_hash_len
       relro_off = ((so_ro_end + 16383) / 16384) * 16384
       dyn_len = 160
@@ -3581,34 +3611,37 @@ fun main_arm64():
          store8(elf + hash_off + zi, 0)
          zi = zi + 1
       put_u32(elf, hash_off + 0, so_nbucket)
-      put_u32(elf, hash_off + 4, fcnt + 1)
+      put_u32(elf, hash_off + 4, so_syms + 1)
       fi = 0
+      si = 0
       cyc fi < fcnt:
-         fno = load64(ftab + fi * 24)
-         fnl = load64(ftab + fi * 24 + 8)
-         fad = load64(ftab + fi * 24 + 16)
-         next_ad = code_end
-         if fi + 1 < fcnt:
-            next_ad = load64(ftab + (fi + 1) * 24 + 16)
-         sym_name_off = ds_pos - dynstr_off
-         k = 0
-         cyc k < fnl:
-            store8(elf + ds_pos + k, load8(ar + fno + k))
-            k = k + 1
-         store8(elf + ds_pos + fnl, 0)
-         ds_pos = ds_pos + fnl + 1
-         se_off = dynsym_off + (fi + 1) * 24
-         put_u32(elf, se_off + 0, sym_name_off)
-         store8(elf + se_off + 4, 18)
-         store8(elf + se_off + 5, 0)
-         put_u16(elf, se_off + 6, 1)
-         put_u64(elf, se_off + 8, fad)
-         put_u64(elf, se_off + 16, next_ad - fad)
-         hv = elf_hash_str(ar, fno, fnl) % so_nbucket
-         b_off = hash_off + 8 + hv * 4
-         prev_idx = load32_u(elf, b_off)
-         put_u32(elf, b_off, fi + 1)
-         put_u32(elf, hash_off + 8 + so_nbucket * 4 + (fi + 1) * 4, prev_idx)
+         if load64(ar + 29409280 + fi * 8) == 1:
+            si = si + 1
+            fno = load64(ftab + fi * 24)
+            fnl = load64(ftab + fi * 24 + 8)
+            fad = load64(ftab + fi * 24 + 16)
+            next_ad = code_end
+            if fi + 1 < fcnt:
+               next_ad = load64(ftab + (fi + 1) * 24 + 16)
+            sym_name_off = ds_pos - dynstr_off
+            k = 0
+            cyc k < fnl:
+               store8(elf + ds_pos + k, load8(ar + fno + k))
+               k = k + 1
+            store8(elf + ds_pos + fnl, 0)
+            ds_pos = ds_pos + fnl + 1
+            se_off = dynsym_off + si * 24
+            put_u32(elf, se_off + 0, sym_name_off)
+            store8(elf + se_off + 4, 18)
+            store8(elf + se_off + 5, 0)
+            put_u16(elf, se_off + 6, 1)
+            put_u64(elf, se_off + 8, fad)
+            put_u64(elf, se_off + 16, next_ad - fad)
+            hv = elf_hash_str(ar, fno, fnl) % so_nbucket
+            b_off = hash_off + 8 + hv * 4
+            prev_idx = load32_u(elf, b_off)
+            put_u32(elf, b_off, si)
+            put_u32(elf, hash_off + 8 + so_nbucket * 4 + si * 4, prev_idx)
          fi = fi + 1
       write_so_dynamic(elf, relro_off, dynstr_off, so_dynstr_len, dynsym_off, hash_off)
       str_off = relro_off + dyn_len

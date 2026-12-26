@@ -338,6 +338,15 @@ fun parse_file(arena):
                      ir_cnt = ir_cnt + 1
                      pos = lend
                   else:
+                     # export fun name(...): marks the function for a shared library's symbol table
+                     exported = 0
+                     if k == 1:
+                        if pos + 1 < lend:
+                           if tok_word(arena, tbase, pos + 1, "fun") == 1:
+                              if match_kw(arena + tok_off(tbase, pos), tok_len(tbase, pos), "export") == 1:
+                                 exported = 1
+                                 pos = pos + 1
+                                 k = 4
                      # Keyword-led statements
                      if k == 4:
                         o = tok_off(tbase, pos)
@@ -361,7 +370,7 @@ fun parse_file(arena):
                               if p < lend:
                                  p = p + 1
                            # Count params inside (...)
-                           emit_ir4(fd_out, rec, 1, n_off, n_len, 0)
+                           emit_ir4(fd_out, rec, 1, n_off, n_len, exported)
                            ir_cnt = ir_cnt + 1
                            fun_cnt = fun_cnt + 1
                            pidx = 0

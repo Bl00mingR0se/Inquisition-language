@@ -269,6 +269,17 @@ cyc pos < in_sz:
       last = code_end(in_ptr, p, le) - 1
       cyc last > p and (load8(in_ptr + last) == 32 or load8(in_ptr + last) == 9):
          last = last - 1
+      # export fun name(...): is checked as a function header
+      if kw_e - kw_s == 6:
+         if eq_s(in_ptr + kw_s, 6, "export", 6) == 1:
+            after_exp = kw_e
+            cyc after_exp < le and load8(in_ptr + after_exp) == 32:
+               after_exp = after_exp + 1
+            if after_exp + 3 <= le:
+               if eq_s(in_ptr + after_exp, 3, "fun", 3) == 1:
+                  if is_ident_ch(load8(in_ptr + after_exp + 3)) == 0:
+                     kw_s = after_exp
+                     kw_e = after_exp + 3
       header = 0
       if kw_e > kw_s:
          if load8(in_ptr + last) == 58:
