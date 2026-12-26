@@ -325,31 +325,66 @@ fun record_ro_patch(ar, imm_pos, ro_off):
       store64(st + 56, rcnt + 1)
    return 0
 
+fun emit_x64_canary_load_r11(ar):
+   # movabs r11, 0x5A3C96E1F0B4D287; xor r11, r12
+   emit1(ar, 73)
+   emit1(ar, 187)
+   emit1(ar, 135)
+   emit1(ar, 210)
+   emit1(ar, 180)
+   emit1(ar, 240)
+   emit1(ar, 225)
+   emit1(ar, 150)
+   emit1(ar, 60)
+   emit1(ar, 90)
+   emit1(ar, 77)
+   emit1(ar, 49)
+   emit1(ar, 227)
+   return 0
+
 fun emit_fn_prologue(ar):
    # endbr64 for x86_64 Indirect Branch Tracking (IBT)
    emit1(ar, 243)
    emit1(ar, 15)
    emit1(ar, 30)
    emit1(ar, 250)
-   # push rbp; push r12; sub rsp, 2048; mov r12, rsp
+   # push rbp; push r12; sub rsp, 2064; mov r12, rsp
    emit1(ar, 85)
    emit1(ar, 65)
    emit1(ar, 84)
    emit1(ar, 72)
    emit1(ar, 129)
    emit1(ar, 236)
-   emit_u32(ar, 2048)
+   emit_u32(ar, 2064)
    emit1(ar, 73)
    emit1(ar, 137)
    emit1(ar, 228)
+   # stack-protector canary: mov [r12 + 2048], r11
+   emit_x64_canary_load_r11(ar)
+   emit1(ar, 77)
+   emit1(ar, 137)
+   emit1(ar, 156)
+   emit1(ar, 36)
+   emit_u32(ar, 2048)
    return 0
 
 fun emit_fn_epilogue(ar):
-   # add rsp, 2048; pop r12; pop rbp; ret
+   # stack-protector canary verify: cmp [r12 + 2048], r11; je +2; ud2
+   emit_x64_canary_load_r11(ar)
+   emit1(ar, 77)
+   emit1(ar, 57)
+   emit1(ar, 156)
+   emit1(ar, 36)
+   emit_u32(ar, 2048)
+   emit1(ar, 116)
+   emit1(ar, 2)
+   emit1(ar, 15)
+   emit1(ar, 11)
+   # add rsp, 2064; pop r12; pop rbp; ret
    emit1(ar, 72)
    emit1(ar, 129)
    emit1(ar, 196)
-   emit_u32(ar, 2048)
+   emit_u32(ar, 2064)
    emit1(ar, 65)
    emit1(ar, 92)
    emit1(ar, 93)
@@ -994,7 +1029,7 @@ fun write_elf_hdr(buf, code_end, ro_off, ro_len, sh_off):
    put_u32(buf, 344, 1685382481)
    put_u32(buf, 348, 6)
    put_u64(buf, 392, 16)
-   # PHDR 6: PT_NOTE (.note.gnu.property: IBT)
+   # PHDR 6: PT_NOTE (.note.gnu.property: IBT | SHSTK)
    put_u32(buf, 400, 4)
    put_u32(buf, 404, 4)
    put_u64(buf, 408, note_off)
@@ -1537,7 +1572,7 @@ fun main_x64():
    cyc zp < relro_off:
       store8(elf + zp, 0)
       zp = zp + 1
-   # .note.gnu.property (NT_GNU_PROPERTY_TYPE_0: x86_64 IBT)
+   # .note.gnu.property (NT_GNU_PROPERTY_TYPE_0: x86_64 IBT | SHSTK)
    put_u32(elf, note_off + 0, 4)
    put_u32(elf, note_off + 4, 16)
    put_u32(elf, note_off + 8, 5)
@@ -1547,7 +1582,7 @@ fun main_x64():
    store8(elf + note_off + 15, 0)
    put_u32(elf, note_off + 16, 3221225474)
    put_u32(elf, note_off + 20, 4)
-   put_u32(elf, note_off + 24, 1)
+   put_u32(elf, note_off + 24, 3)
    put_u32(elf, note_off + 28, 0)
    write_dyn_bind_now(elf, relro_off)
    str_off = relro_off + dyn_len
