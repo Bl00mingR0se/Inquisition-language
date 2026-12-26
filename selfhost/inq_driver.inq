@@ -3,13 +3,15 @@
 # Inquisition Self-Host Unified CLI Driver: inq_driver.inq (v1.0)
 # Orchestrates the full pure-.inq toolchain (zero Rust, zero libc, zero external tools)
 # Usage:
-#   inq_driver                          (check -> lex -> parse -> emit in.inq -> out.elf)
-#   inq_driver <src> <out>              (Linux ARM64 ELF64)
-#   inq_driver <src> <out> --target <t> (t = linux-arm64|linux-x64|mac-arm64|win64)
-#   inq_driver --emit-arm64 <src> <out> (Linux ARM64 ELF64, v1.0.2-compat CLI)
-#   inq_driver --emit-elf <src> <out>   (Linux x86-64 ELF64, v1.0.2-compat CLI)
-#   inq_driver --emit-mac <src> <out>   (macOS ARM64 Mach-O)
-#   inq_driver --emit-win64 <src> <out> (Windows x64 PE32+)
+#   inq_driver                          (check -> lex -> parse -> emit in.inq -> out.elf, Linux ARM64)
+#   inq_driver <src> <out> [options]    (options may go anywhere)
+#     --target <t>      linux-arm64 | linux-x64 | mac-arm64 | win64
+#     --emit-arm64 | --emit-elf | --emit-mac | --emit-win64   (short for --target)
+#     --emit-so         shared library          (linux-arm64)
+#     --soname <name>   its DT_SONAME           (default libinq.so)
+#     --symtab          keep function names in the ELF symbol table  (linux-arm64)
+#     --map             also write out.map: offset and name of each function
+#     --bionic          Android executable that uses the system linker
 #   inq_driver --run <src>              (compile to inq_run.tmp, execute, clean up)
 #   inq_driver --check <src>            (syntax/indent/delimiter/block checker)
 #   inq_driver --sha256 <file>          (FIPS 180-4 SHA-256 digest)
@@ -51,12 +53,9 @@ fun streq_c(a, b):
       i = i + 1
    return 0
 
-fun run_stage(arena, path):
-   argv = arena + 0
+fun spawn(arena, path, argv):
    envp = arena + 32
    wstat = arena + 64
-   store64(argv + 0, path)
-   store64(argv + 8, 0)
    store64(envp + 0, 0)
    store64(wstat + 0, 0)
 
@@ -75,6 +74,12 @@ fun run_stage(arena, path):
       return 128 + sig
    rc = (st / 256) % 256
    return rc
+
+fun run_stage(arena, path):
+   argv = arena + 0
+   store64(argv + 0, path)
+   store64(argv + 8, 0)
+   return spawn(arena, path, argv)
 
 fun print_u64(nbuf, v):
    if v == 0:
@@ -183,6 +188,189 @@ fun dispatch_one(arena, copy_buf, arg_path, stage_name, tool_path):
          return rc_cp
    return run_stage(arena, tool_path)
 
+# ---- command line: options go anywhere; the other words are source and output ----
+fun put_s(s):
+   n = 0
+   cyc load8(s + n) != 0:
+      n = n + 1
+   syscall(64, 1, s, n)
+   return 0
+
+fun fail_args(msg, word):
+   put_s("DRIVER_FAIL ")
+   put_s(msg)
+   if word != 0:
+      put_s(word)
+   put_s("\n")
+   return 9
+
+fun argc_of(cb, n):
+   c = 0
+   i = 0
+   cyc i < n:
+      if load8(cb + i) == 0:
+         c = c + 1
+      i = i + 1
+   return c
+
+# the option record o: +0 target (0 linux-arm64, 1 win64, 2 mac-arm64, 3 linux-x64),
+# +8 run, +16 shared library, +24 its name, +32 symbol table, +40 map, +48 bionic,
+# +56 source, +64 output
+fun flag_option(o, a):
+   if streq_c(a, "--run") == 1:
+      store64(o + 8, 1)
+      return 1
+   if streq_c(a, "--emit-arm64") == 1:
+      store64(o + 0, 0)
+      return 1
+   if streq_c(a, "--emit-elf") == 1:
+      store64(o + 0, 3)
+      return 1
+   if streq_c(a, "--emit-mac") == 1:
+      store64(o + 0, 2)
+      return 1
+   if streq_c(a, "--emit-win64") == 1:
+      store64(o + 0, 1)
+      return 1
+   if streq_c(a, "--emit-so") == 1:
+      store64(o + 16, 1)
+      return 1
+   if streq_c(a, "--symtab") == 1:
+      store64(o + 32, 1)
+      return 1
+   if streq_c(a, "--map") == 1:
+      store64(o + 40, 1)
+      return 1
+   if streq_c(a, "--bionic") == 1:
+      store64(o + 48, 1)
+      return 1
+   return 0
+
+fun target_named(t):
+   if streq_c(t, "linux-arm64") == 1:
+      return 0
+   if streq_c(t, "win64") == 1:
+      return 1
+   if streq_c(t, "mac-arm64") == 1:
+      return 2
+   if streq_c(t, "linux-x64") == 1:
+      return 3
+   return 0 - 1
+
+# 0 if the words make sense, else 9 after saying what is wrong
+fun parse_args(o, cb, cn):
+   z = 0
+   cyc z < 9:
+      store64(o + z * 8, 0)
+      z = z + 1
+   store64(o + 0, 0)
+   argc = argc_of(cb, cn)
+   i = 1
+   cyc i < argc:
+      a = argv_ptr(cb, cn, i)
+      if a == 0:
+         return fail_args("empty argument", 0)
+      if load8(a) == 45:
+         if flag_option(o, a) == 0:
+            takes = 0
+            if streq_c(a, "--target") == 1:
+               takes = 1
+            if streq_c(a, "--soname") == 1:
+               takes = 2
+            if takes == 0:
+               return fail_args("unknown option ", a)
+            i = i + 1
+            v = argv_ptr(cb, cn, i)
+            if v == 0:
+               return fail_args("missing value after ", a)
+            if takes == 1:
+               t = target_named(v)
+               if t < 0:
+                  return fail_args("--target is linux-arm64, linux-x64, mac-arm64 or win64, not ", v)
+               store64(o + 0, t)
+            if takes == 2:
+               store64(o + 24, v)
+      else:
+         if load64(o + 56) == 0:
+            store64(o + 56, a)
+         else:
+            if load64(o + 64) != 0:
+               return fail_args("only a source and an output file may be given: ", a)
+            store64(o + 64, a)
+      i = i + 1
+   return 0
+
+fun soname_ok(s):
+   n = 0
+   cyc load8(s + n) != 0:
+      if load8(s + n) == 47:
+         return 0
+      n = n + 1
+   if n == 0 or n > 200:
+      return 0
+   return 1
+
+fun check_args(o):
+   so = load64(o + 16)
+   if so + load64(o + 32) + load64(o + 40) + load64(o + 48) > 0:
+      if load64(o + 0) != 0:
+         return fail_args("--emit-so, --symtab, --map and --bionic need the linux-arm64 target", 0)
+   name = load64(o + 24)
+   if name != 0:
+      if so == 0:
+         return fail_args("--soname needs --emit-so", 0)
+      if soname_ok(name) == 0:
+         return fail_args("--soname takes a file name of up to 200 characters: ", name)
+   if so == 1 and load64(o + 48) == 1:
+      return fail_args("use --emit-so or --bionic, not both", 0)
+   if load64(o + 8) == 1:
+      if so == 1 or load64(o + 0) != 0 or load64(o + 64) != 0:
+         return fail_args("--run takes one source file and builds a program for this machine", 0)
+   return 0
+
+fun emitter_path(target):
+   if target == 0:
+      return "./inq_arm64"
+   if target == 1:
+      return "./inq_win64"
+   if target == 2:
+      return "./inq_mac_arm64"
+   return "./inq_x64"
+
+# the file that emitter writes
+fun emitted_file(o):
+   target = load64(o + 0)
+   if target == 1:
+      return "out.exe"
+   if target == 2:
+      return "out.macho"
+   if target == 0 and load64(o + 16) == 1:
+      return "out.so"
+   return "out.elf"
+
+# argument list for the ARM64 emitter
+fun emitter_argv(o, v, emitter):
+   store64(v + 0, emitter)
+   n = 1
+   if load64(o + 16) == 1:
+      store64(v + n * 8, "--emit-so")
+      n = n + 1
+   if load64(o + 24) != 0:
+      store64(v + n * 8, "--soname")
+      store64(v + n * 8 + 8, load64(o + 24))
+      n = n + 2
+   if load64(o + 32) == 1:
+      store64(v + n * 8, "--symtab")
+      n = n + 1
+   if load64(o + 40) == 1:
+      store64(v + n * 8, "--map")
+      n = n + 1
+   if load64(o + 48) == 1:
+      store64(v + n * 8, "--bionic")
+      n = n + 1
+   store64(v + n * 8, 0)
+   return v
+
 fun main_driver():
    arena = arena_map()
    if arena == 0 or arena == 0 - 1:
@@ -235,48 +423,28 @@ fun main_driver():
          syscall(215, arena - 16384, 49152)
          return rc
 
-   run_mode = 0
-   flag_cli = 0
-   arg_in = a1
-   arg_out = a2
-   target = 0
+   o = arena + 13312
+   bad = parse_args(o, cb, cn)
+   if bad == 0:
+      bad = check_args(o)
+   if bad != 0:
+      syscall(215, arena - 16384, 49152)
+      return bad
+   run_mode = load64(o + 8)
+   target = load64(o + 0)
+   arg_in = load64(o + 56)
+   arg_out = load64(o + 64)
 
-   if a1 != 0:
-      if streq_c(a1, "--run") == 1:
-         run_mode = 1
-         flag_cli = 1
-         arg_in = a2
-         arg_out = 0
-      if streq_c(a1, "--emit-arm64") == 1:
-         flag_cli = 1
-         arg_in = a2
-         arg_out = a3
-         target = 0
-      if streq_c(a1, "--emit-elf") == 1:
-         flag_cli = 1
-         arg_in = a2
-         arg_out = a3
-         target = 3
-      if streq_c(a1, "--emit-mac") == 1:
-         flag_cli = 1
-         arg_in = a2
-         arg_out = a3
-         target = 2
-      if streq_c(a1, "--emit-win64") == 1:
-         flag_cli = 1
-         arg_in = a2
-         arg_out = a3
-         target = 1
-   if flag_cli == 0:
-      if a3 != 0:
-         if a4 != 0:
-            if streq_c(a3, "--target") == 1:
-               if streq_c(a4, "win64") == 1:
-                  target = 1
-               if streq_c(a4, "mac-arm64") == 1:
-                  target = 2
-               if streq_c(a4, "linux-x64") == 1:
-                  target = 3
+   emitter = emitter_path(target)
+   gen_file = emitted_file(o)
+   fd_e = syscall(56, 0 - 100, emitter, 0, 0)
+   if fd_e < 0:
+      put_s("DRIVER_FAIL this toolchain has no emitter for that target: ")
+      put_s(emitter)
+      put_s("\n")
+      syscall(215, arena - 16384, 49152)
+      return 9
+   syscall(57, fd_e)
 
    if arg_in != 0:
       rc_cp = copy_file(copy_buf, arg_in, "in.inq", 420)
@@ -311,19 +479,7 @@ fun main_driver():
       syscall(215, arena - 16384, 49152)
       return rc2
 
-   emitter = "./inq_arm64"
-   gen_file = "out.elf"
-   if target == 1:
-      emitter = "./inq_win64"
-      gen_file = "out.exe"
-   if target == 2:
-      emitter = "./inq_mac_arm64"
-      gen_file = "out.macho"
-   if target == 3:
-      emitter = "./inq_x64"
-      gen_file = "out.elf"
-
-   rc3 = run_stage(arena, emitter)
+   rc3 = spawn(arena, emitter, emitter_argv(o, arena + 13568, emitter))
    if rc3 != 0:
       syscall(64, 1, "DRIVER_FAIL emit rc=", 20)
       print_u64(nbuf, rc3)

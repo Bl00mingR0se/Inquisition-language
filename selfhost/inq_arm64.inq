@@ -2929,26 +2929,27 @@ fun compile_ir(ar):
    ctrl = ar + 32440320
 
    imp_n = load_externs_from_tokens(ar)
-   so_fd = syscall(56, 0 - 100, "so.flag", 0, 0)
-   if so_fd >= 0:
-      syscall(57, so_fd)
+   if load64(st + 192) == 1:
+      if imp_n > 0:
+         say("EMIT_FAIL --emit-so cannot use extern imports yet")
+         syscall(93, 9)
       store64(st + 128, 1)
       store64(st + 120, 0)
       store64(st + 0, 576)
    else:
       store64(st + 128, 0)
-      if imp_n > 0:
+      if imp_n > 0 or load64(st + 224) == 1:
          store64(st + 120, 1)
          store64(st + 0, 576)
       else:
-         bionic_fd = syscall(56, 0 - 100, "bionic.flag", 0, 0)
-         if bionic_fd >= 0:
-            syscall(57, bionic_fd)
-            store64(st + 120, 1)
-            store64(st + 0, 576)
-         else:
-            store64(st + 120, 0)
-            store64(st + 0, 464)
+         store64(st + 120, 0)
+         store64(st + 0, 464)
+   if load64(st + 192) == 1 and load64(st + 224) == 1:
+      say("EMIT_FAIL use --emit-so or --bionic, not both")
+      syscall(93, 9)
+   if load64(st + 208) == 1 and load64(st + 120) == 1:
+      say("EMIT_FAIL --symtab does not work with --bionic or extern imports yet")
+      syscall(93, 9)
    entry_jmp = emit32(ar, 335544320)
    store64(st + 96, entry_jmp)
    store64(st + 88, 0)
@@ -3227,6 +3228,124 @@ fun compile_ir(ar):
    patch_ro_table(ar)
    return 0
 
+# ---- options: --emit-so --soname <name> --symtab --map --bionic ----
+# inq_driver passes them as arguments; they are read from /proc/self/cmdline.
+# Compiler state: st+192 shared library, st+200 its name, st+208 symbol table,
+# st+216 map file, st+224 Android (bionic) executable.
+fun cstr_eq(a, b):
+   i = 0
+   cyc load8(a + i) != 0 and load8(a + i) == load8(b + i):
+      i = i + 1
+   if load8(a + i) == load8(b + i):
+      return 1
+   return 0
+
+fun option_slot(a):
+   if cstr_eq(a, "--emit-so") == 1:
+      return 192
+   if cstr_eq(a, "--symtab") == 1:
+      return 208
+   if cstr_eq(a, "--map") == 1:
+      return 216
+   if cstr_eq(a, "--bionic") == 1:
+      return 224
+   return 0 - 1
+
+# a file name: not empty, no '/', at most 200 bytes
+fun soname_ok(s):
+   n = 0
+   cyc load8(s + n) != 0:
+      if load8(s + n) == 47:
+         return 0
+      n = n + 1
+   if n == 0 or n > 200:
+      return 0
+   return 1
+
+fun read_options(ar):
+   st = ar + 2134016
+   cb = ar + 2142208
+   fd = syscall(56, 0 - 100, "/proc/self/cmdline", 0, 0)
+   if fd < 0:
+      return 0
+   n = read_full(fd, cb, 4095)
+   syscall(57, fd)
+   if n < 0:
+      return 0
+   if n >= 4095:
+      say("EMIT_FAIL options_too_long")
+      syscall(93, 9)
+   store8(cb + n, 0)
+   i = 0
+   cyc load8(cb + i) != 0:
+      i = i + 1
+   i = i + 1
+   want_name = 0
+   cyc i < n:
+      a = cb + i
+      if want_name == 1:
+         store64(st + 200, a)
+         want_name = 0
+      else:
+         if cstr_eq(a, "--soname") == 1:
+            want_name = 1
+         else:
+            slot = option_slot(a)
+            if slot < 0:
+               put_text("EMIT_FAIL unknown option ")
+               put_text(a)
+               say("")
+               syscall(93, 9)
+            store64(st + slot, 1)
+      cyc load8(cb + i) != 0:
+         i = i + 1
+      i = i + 1
+   if want_name == 1:
+      say("EMIT_FAIL missing value after --soname")
+      syscall(93, 9)
+   name = load64(st + 200)
+   if name != 0:
+      if load64(st + 192) != 1:
+         say("EMIT_FAIL --soname needs --emit-so")
+         syscall(93, 9)
+      if soname_ok(name) == 0:
+         say("EMIT_FAIL --soname takes a file name of up to 200 characters")
+         syscall(93, 9)
+   return 0
+
+fun write_map(ar):
+   st = ar + 2134016
+   om_fd = syscall(56, 0 - 100, "out.map", 577, 420)
+   if om_fd < 0:
+      say("EMIT_FAIL write_map")
+      syscall(93, 5)
+   fcnt = load64(st + 16)
+   ftab = ar + 29212672
+   mbuf = ar + 2129920
+   fi = 0
+   cyc fi < fcnt:
+      fno = load64(ftab + fi * 24)
+      fnl = load64(ftab + fi * 24 + 8)
+      fad = load64(ftab + fi * 24 + 16)
+      # decimal offset + space + name + newline
+      tmp = fad
+      mp = 20
+      if tmp == 0:
+         mp = mp - 1
+         store8(mbuf + mp, 48)
+      else:
+         cyc tmp > 0:
+            mp = mp - 1
+            store8(mbuf + mp, 48 + (tmp % 10))
+            tmp = tmp / 10
+      syscall(64, om_fd, mbuf + mp, 20 - mp)
+      syscall(64, om_fd, " ", 1)
+      syscall(64, om_fd, ar + fno, fnl)
+      syscall(64, om_fd, "\n", 1)
+      fi = fi + 1
+   syscall(57, om_fd)
+   return 0
+
 fun main_arm64():
    ar = arena_map()
    if ar == 0 or ar == 0 - 1:
@@ -3283,6 +3402,7 @@ fun main_arm64():
       return 7
    store64(st + 72, tread / 24)
 
+   read_options(ar)
    compile_ir(ar)
 
    code_end = load64(st + 0)
@@ -3314,7 +3434,13 @@ fun main_arm64():
       relro_off = ((hash_off + 16 + 16383) / 16384) * 16384
       dyn_len = 160
    if is_so == 1:
-      so_dynstr_len = 11
+      so_name = "libinq.so"
+      if load64(st + 200) != 0:
+         so_name = load64(st + 200)
+      so_name_len = 0
+      cyc load8(so_name + so_name_len) != 0:
+         so_name_len = so_name_len + 1
+      so_dynstr_len = so_name_len + 2
       fi = 0
       cyc fi < fcnt:
          so_dynstr_len = so_dynstr_len + load64(ftab + fi * 24 + 8) + 1
@@ -3333,6 +3459,14 @@ fun main_arm64():
    str_off_chk = relro_off + dyn_len
    sh_off_chk = ((str_off_chk + 96 + 7) / 8) * 8
    need_sz = sh_off_chk + 640
+   if load64(st + 208) == 1:
+      fi = 0
+      cyc fi < fcnt:
+         need_sz = need_sz + load64(ftab + fi * 24 + 8) + 1 + 24
+         fi = fi + 1
+      need_sz = need_sz + 1024
+   if load64(ar + 30146560) > 0:
+      need_sz = need_sz + 131072
    # Determine ARM64 ELF guard from live sysinfo (syscall 179), capped at 20 GiB
    max_elf = 2818048
    si_buf = ar + 2129920
@@ -3391,7 +3525,7 @@ fun main_arm64():
    put_u32(elf, note_off + 28, 0)
    if is_so == 1:
       store8(elf + dynstr_off, 0)
-      ds_pos = copy_cstr(elf, dynstr_off + 1, "libinq.so", 9)
+      ds_pos = copy_cstr(elf, dynstr_off + 1, so_name, so_name_len)
       zi = 0
       cyc zi < 24:
          store8(elf + dynsym_off + zi, 0)
@@ -3536,6 +3670,8 @@ fun main_arm64():
       syscall(38, 0 - 100, "out.so.part", 0 - 100, "out.so")
       syscall(53, 0 - 100, "out.so", 493, 0)
       nbuf = ar + 2129920
+      if load64(st + 216) == 1:
+         write_map(ar)
       say("INQ_SELFHOST_ARM64_SO v0.2 OK")
       syscall(64, 1, "so=", 3)
       print_u64(nbuf, total_sz)
@@ -3818,6 +3954,8 @@ fun main_arm64():
       syscall(38, 0 - 100, "out.elf.part", 0 - 100, "out.elf")
       syscall(53, 0 - 100, "out.elf", 493, 0)
       nbuf = ar + 2129920
+      if load64(st + 216) == 1:
+         write_map(ar)
       say("INQ_SELFHOST_ARM64_IMP v0.2 OK")
       syscall(64, 1, "elf=", 4)
       print_u64(nbuf, total_sz)
@@ -4098,9 +4236,7 @@ fun main_arm64():
       put_u64(elf, sh_off + 344, str_off)
       put_u64(elf, sh_off + 352, 53)
       put_u64(elf, sh_off + 368, 1)
-      sym_fd = syscall(56, 0 - 100, "sym.flag", 0, 0)
-      if sym_fd >= 0:
-         syscall(57, sym_fd)
+      if load64(st + 208) == 1:
          # Write .note.gnu.build-id right after .dynamic? No: append non-alloc .strtab + .symtab after .shstrtab
          # .symtab (SHT_SYMTAB=2) + .strtab (SHT_STRTAB=3) with all live function names
          symstr_off = sh_off + 512
@@ -4230,36 +4366,8 @@ fun main_arm64():
       return 9
    syscall(53, 0 - 100, "out.elf", 493, 0)
 
-   map_fd = syscall(56, 0 - 100, "map.flag", 0, 0)
-   if map_fd >= 0:
-      syscall(57, map_fd)
-      om_fd = syscall(56, 0 - 100, "out.map", 577, 420)
-      if om_fd >= 0:
-         fcnt = load64(st + 16)
-         ftab = ar + 29212672
-         mbuf = ar + 2129920
-         fi = 0
-         cyc fi < fcnt:
-            fno = load64(ftab + fi * 24)
-            fnl = load64(ftab + fi * 24 + 8)
-            fad = load64(ftab + fi * 24 + 16)
-            # Write decimal offset + space + name + newline
-            tmp = fad
-            mp = 20
-            if tmp == 0:
-               mp = mp - 1
-               store8(mbuf + mp, 48)
-            else:
-               cyc tmp > 0:
-                  mp = mp - 1
-                  store8(mbuf + mp, 48 + (tmp % 10))
-                  tmp = tmp / 10
-            syscall(64, om_fd, mbuf + mp, 20 - mp)
-            syscall(64, om_fd, " ", 1)
-            syscall(64, om_fd, ar + fno, fnl)
-            syscall(64, om_fd, "\n", 1)
-            fi = fi + 1
-         syscall(57, om_fd)
+   if load64(st + 216) == 1:
+      write_map(ar)
    nbuf = ar + 2129920
    say("INQ_SELFHOST_ARM64 v0.2 OK")
    syscall(64, 1, "elf=", 4)
