@@ -1,0 +1,20 @@
+fun add_via_ptr(a, b):
+   return a + b
+
+fun apply2(fp, x, y):
+   return callp(fp, x, y)
+
+p_add = fnaddr(add_via_ptr)
+p_mul = fnaddr(mul_later)
+
+fun mul_later(a, b):
+   return a * b
+
+r1 = callp(p_add, 20, 22)
+if r1 != 42:
+   return 1
+r2 = apply2(p_mul, 6, 7)
+if r2 != 42:
+   return 2
+say("STEP24_FNADDR_SYM_BUILDID_PASS")
+return 0
