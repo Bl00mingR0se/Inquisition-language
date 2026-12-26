@@ -152,7 +152,12 @@ if fd < 0:
    return 1
 
 in_sz = syscall(62, fd, 0, 2)
-if in_sz <= 0:
+if in_sz < 0:
+   syscall(57, fd)
+   syscall(215, arena, 131072)
+   say("ERR:read_in_inq")
+   return 1
+if in_sz == 0:
    syscall(57, fd)
    syscall(215, arena, 131072)
    say("CHECK OK (0 lines)")
@@ -323,6 +328,8 @@ cyc pos < in_sz:
                   if c != 32 and c != 9:
                      prev_ch = c
                i = i + 1
+      if in_str == 1:
+         errs = report_err(dbuf, errs, line_no, "unterminated string", 19)
 
 cyc dtop > 0:
    dtop = dtop - 1

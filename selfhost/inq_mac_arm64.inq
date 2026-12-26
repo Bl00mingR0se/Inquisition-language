@@ -5,6 +5,18 @@
 #           string literals, say("..."), defer say("..."), top-level return.
 # Reads: in.inq + tok.tmp + ir.tmp -> emits executable ARM64 ELF64 'out.elf'
 
+# reads until end of file or until cap bytes; a single read() may return less than asked
+fun read_full(fd, buf, cap):
+   n = 0
+   cyc n < cap:
+      got = syscall(63, fd, buf + n, cap - n)
+      if got < 0:
+         return got
+      if got == 0:
+         return n
+      n = n + got
+   return n
+
 fun put_u8(buf, off, v):
    store8(buf + off, v % 256)
    return off + 1
@@ -300,7 +312,7 @@ fun add_ro_str(ar, src_off, slen, add_nl):
       nx = 0
       if ch == 92 and m + 1 < slen:
          nx = load8(ar + src_off + m + 1)
-      # \n \t \r \\ \" \0 become one byte; any other backslash stays as written
+      # \n \t \r \\ \" \' \0 become one byte; any other backslash stays as written
       code = 0 - 1
       if nx == 110:
          code = 10
@@ -312,6 +324,8 @@ fun add_ro_str(ar, src_off, slen, add_nl):
          code = 92
       if nx == 34:
          code = 34
+      if nx == 39:
+         code = 39
       if nx == 48:
          code = 0
       if code >= 0:
@@ -1587,7 +1601,7 @@ fun main_arm64():
    if fd_src < 0:
       syscall(215, ar, 33554432)
       return 2
-   sread = syscall(63, fd_src, ar, 2097152)
+   sread = read_full(fd_src, ar, 2097152)
    if sread >= 2097152:
       say("EMIT_FAIL src_cap_2MB")
       syscall(93, 9)
@@ -1602,7 +1616,7 @@ fun main_arm64():
    if fd_ir < 0:
       syscall(215, ar, 33554432)
       return 4
-   ir_read = syscall(63, fd_ir, ar + 2267136, 4194304)
+   ir_read = read_full(fd_ir, ar + 2267136, 4194304)
    if ir_read >= 4194304:
       say("EMIT_FAIL ir_cap_4MB")
       syscall(93, 9)
@@ -1616,7 +1630,7 @@ fun main_arm64():
    if fd_tok < 0:
       syscall(215, ar, 33554432)
       return 6
-   tread = syscall(63, fd_tok, ar + 15900672, 12582912)
+   tread = read_full(fd_tok, ar + 15900672, 12582912)
    if tread >= 12582912:
       say("EMIT_FAIL tok_cap_12MB")
       syscall(93, 9)

@@ -6,6 +6,18 @@
 # Usage: inq_lex          (tokenizes in.inq -> tok.tmp)
 #        inq_lex dump     (prints token count from tok.tmp)
 
+# reads until end of file or until cap bytes; a single read() may return less than asked
+fun read_full(fd, buf, cap):
+   n = 0
+   cyc n < cap:
+      got = syscall(63, fd, buf + n, cap - n)
+      if got < 0:
+         return got
+      if got == 0:
+         return n
+      n = n + got
+   return n
+
 fun is_alpha(c):
    if c >= 65 and c <= 90:
       return 1
@@ -90,7 +102,9 @@ fun emit_tok(fd, rec, kind, off, tlen):
    store64(rec + 0, kind)
    store64(rec + 8, off)
    store64(rec + 16, tlen)
-   syscall(64, fd, rec, 24)
+   if syscall(64, fd, rec, 24) != 24:
+      say("LEX_FAIL write_tokens")
+      syscall(93, 5)
    return 0
 
 fun print_u64(nbuf, v):
@@ -187,7 +201,7 @@ fun lex_file(arena):
    fd_in = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_in < 0:
       return 2
-   nread = syscall(63, fd_in, arena, 2097152)
+   nread = read_full(fd_in, arena, 2097152)
    syscall(57, fd_in)
    if nread >= 2097152:
       say("LEX_FAIL src_cap_2MB")
@@ -267,14 +281,20 @@ fun lex_file(arena):
                         q = c
                         start = pos + 1
                         pos = pos + 1
-                        cyc pos < nread and load8(arena + pos) != q:
-                           if load8(arena + pos) == 92 and pos + 1 < nread:
+                        cyc pos < nread and load8(arena + pos) != q and load8(arena + pos) != 10:
+                           if load8(arena + pos) == 92 and pos + 1 < nread and load8(arena + pos + 1) != 10:
                               pos = pos + 2
                            else:
                               pos = pos + 1
+                        # a string ends on its own line; a missing quote must not swallow the code below it
+                        if load8(arena + pos) != q or pos >= nread:
+                           syscall(64, 1, "LEX_FAIL unterminated string on line ", 37)
+                           print_u64(nbuf, line)
+                           say("")
+                           syscall(57, fd_out)
+                           return 13
                         tlen = pos - start
-                        if pos < nread:
-                           pos = pos + 1
+                        pos = pos + 1
                         emit_tok(fd_out, rec, 3, start, tlen)
                         tok_cnt = tok_cnt + 1
                      else:

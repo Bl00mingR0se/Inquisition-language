@@ -9,6 +9,18 @@
 # Usage: inq_parse        (parses in.inq + tok.tmp -> ir.tmp)
 #        inq_parse dump   (prints IR summary counts from ir.tmp)
 
+# reads until end of file or until cap bytes; a single read() may return less than asked
+fun read_full(fd, buf, cap):
+   n = 0
+   cyc n < cap:
+      got = syscall(0, fd, buf + n, cap - n)
+      if got < 0:
+         return got
+      if got == 0:
+         return n
+      n = n + got
+   return n
+
 fun match_kw(ptr, n, kw):
    i = 0
    cyc i < n:
@@ -41,7 +53,9 @@ fun emit_ir(fd, rec, op, a, b):
    store64(rec + 8, a)
    store64(rec + 16, b)
    store64(rec + 24, 0)
-   syscall(1, fd, rec, 32)
+   if syscall(1, fd, rec, 32) != 32:
+      say("PARSE_FAIL write_ir")
+      syscall(60, 5)
    return 0
 
 fun emit_ir4(fd, rec, op, a, b, c):
@@ -49,7 +63,9 @@ fun emit_ir4(fd, rec, op, a, b, c):
    store64(rec + 8, a)
    store64(rec + 16, b)
    store64(rec + 24, c)
-   syscall(1, fd, rec, 32)
+   if syscall(1, fd, rec, 32) != 32:
+      say("PARSE_FAIL write_ir")
+      syscall(60, 5)
    return 0
 
 fun tok_kind(tbase, i):
@@ -212,7 +228,7 @@ fun parse_file(arena):
    fd_src = syscall(257, 0 - 100, "in.inq", 0, 0)
    if fd_src < 0:
       return 2
-   sread = syscall(0, fd_src, arena, 2097152)
+   sread = read_full(fd_src, arena, 2097152)
    syscall(3, fd_src)
    if sread >= 2097152:
       say("PARSE_FAIL src_cap_2MB")
@@ -225,7 +241,7 @@ fun parse_file(arena):
    fd_tok = syscall(257, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
       return 4
-   tread = syscall(0, fd_tok, tbase, 12582912)
+   tread = read_full(fd_tok, tbase, 12582912)
    syscall(3, fd_tok)
    if tread >= 12582912:
       say("PARSE_FAIL tok_cap_12MB")

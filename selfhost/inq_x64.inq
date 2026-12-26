@@ -4,6 +4,18 @@
 #                              renameat=264 fchmodat=268 exit=60
 # Reads: in.inq + tok.tmp + ir.tmp -> emits executable x86-64 ELF64 'out.elf'
 
+# reads until end of file or until cap bytes; a single read() may return less than asked
+fun read_full(fd, buf, cap):
+   n = 0
+   cyc n < cap:
+      got = syscall(0, fd, buf + n, cap - n)
+      if got < 0:
+         return got
+      if got == 0:
+         return n
+      n = n + got
+   return n
+
 fun put_u8(buf, off, v):
    store8(buf + off, v % 256)
    return off + 1
@@ -386,8 +398,8 @@ fun add_ro_str(ar, src_off, slen, add_nl):
                      rpos = rpos + 1
                      m = m + 2
                   else:
-                     if nx == 34:
-                        store8(ro + rpos, 34)
+                     if nx == 34 or nx == 39:
+                        store8(ro + rpos, nx)
                         rpos = rpos + 1
                         m = m + 2
                      else:
@@ -2059,7 +2071,7 @@ fun main_x64():
    if fd_src < 0:
       syscall(11, ar, 33554432)
       return 2
-   sread = syscall(0, fd_src, ar, 2097152)
+   sread = read_full(fd_src, ar, 2097152)
    syscall(3, fd_src)
    if sread >= 2097152:
       say("EMIT_FAIL src_cap_2MB")
@@ -2075,7 +2087,7 @@ fun main_x64():
    if fd_ir < 0:
       syscall(11, ar, 33554432)
       return 4
-   ir_read = syscall(0, fd_ir, ar + 2267136, 4194304)
+   ir_read = read_full(fd_ir, ar + 2267136, 4194304)
    syscall(3, fd_ir)
    if ir_read >= 4194304:
       say("EMIT_FAIL ir_cap_4MB")
@@ -2090,7 +2102,7 @@ fun main_x64():
    if fd_tok < 0:
       syscall(11, ar, 33554432)
       return 6
-   tread = syscall(0, fd_tok, ar + 15900672, 12582912)
+   tread = read_full(fd_tok, ar + 15900672, 12582912)
    syscall(3, fd_tok)
    if tread >= 12582912:
       say("EMIT_FAIL tok_cap_12MB")
@@ -2285,7 +2297,9 @@ fun main_x64():
          syscall(11, big_elf, big_map_sz)
       syscall(11, ar, 33554432)
       return 8
-   syscall(1, fd_out, elf, total_sz)
+   if syscall(1, fd_out, elf, total_sz) != total_sz:
+      say("EMIT_FAIL write_output")
+      syscall(60, 5)
    syscall(3, fd_out)
    rc = syscall(264, 0 - 100, "out.elf.part", 0 - 100, "out.elf")
    if rc < 0:
