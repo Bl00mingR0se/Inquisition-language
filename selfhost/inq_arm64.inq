@@ -458,9 +458,11 @@ fun elf_hash_str(ar, off, ln):
       i = i + 1
    return h & 4294967295
 
-fun write_elf_hdr_so(buf, code_end, ro_off, ro_seg_end, note_off, relro_off, sh_off):
+# info: [0] bytes of .dynamic + .got, [8] bytes of .dynamic, [16] section count
+fun write_elf_hdr_so(buf, code_end, ro_off, ro_seg_end, note_off, relro_off, sh_off, info):
    note_len = 32
-   dyn_len = 160
+   relro_len = load64(info)
+   dyn_len = load64(info + 8)
    i = 0
    cyc i < 576:
       store8(buf + i, 0)
@@ -483,7 +485,7 @@ fun write_elf_hdr_so(buf, code_end, ro_off, ro_seg_end, note_off, relro_off, sh_
    put_u16(buf, 54, 56)
    put_u16(buf, 56, 8)
    put_u16(buf, 58, 64)
-   put_u16(buf, 60, 9)
+   put_u16(buf, 60, load64(info + 16))
    put_u16(buf, 62, 8)
    # PHDR 0: PT_PHDR (6, R)
    put_u32(buf, 64, 6)
@@ -518,8 +520,8 @@ fun write_elf_hdr_so(buf, code_end, ro_off, ro_seg_end, note_off, relro_off, sh_
    put_u64(buf, 240, relro_off)
    put_u64(buf, 248, relro_off)
    put_u64(buf, 256, relro_off)
-   put_u64(buf, 264, dyn_len)
-   put_u64(buf, 272, dyn_len)
+   put_u64(buf, 264, relro_len)
+   put_u64(buf, 272, relro_len)
    put_u64(buf, 280, 16384)
    # PHDR 4: PT_DYNAMIC (RW)
    put_u32(buf, 288, 2)
@@ -536,8 +538,8 @@ fun write_elf_hdr_so(buf, code_end, ro_off, ro_seg_end, note_off, relro_off, sh_
    put_u64(buf, 352, relro_off)
    put_u64(buf, 360, relro_off)
    put_u64(buf, 368, relro_off)
-   put_u64(buf, 376, dyn_len)
-   put_u64(buf, 384, dyn_len)
+   put_u64(buf, 376, relro_len)
+   put_u64(buf, 384, relro_len)
    put_u64(buf, 392, 1)
    # PHDR 6: PT_GNU_STACK (RW, NX)
    put_u32(buf, 400, 1685382481)
@@ -576,6 +578,11 @@ fun write_so_dynamic(buf, dyn_off, dynstr_va, dynstr_sz, dynsym_va, hash_va):
    put_u64(buf, dyn_off + 144, 0)
    put_u64(buf, dyn_off + 152, 0)
    return 160
+
+fun put_dyn(buf, off, tag, val):
+   put_u64(buf, off, tag)
+   put_u64(buf, off + 8, val)
+   return off + 16
 
 fun copy_cstr(dst, off, src_lit, ln):
    k = 0
@@ -674,7 +681,8 @@ fun emit_import_stubs(ar):
       stub_pos = load64(st + 0)
       store64(itab + 32, stub_pos)
       # Register imported symbol in fn table so BL & fnaddr() work identically to user funcs
-      add_fn(ar, load64(itab + 16), load64(itab + 24), stub_pos)
+      k = add_fn(ar, load64(itab + 16), load64(itab + 24), stub_pos)
+      store64(ar + 29409280 + k * 8, 0)   # an import is never listed as the library's own
       # Placeholder 3-instruction GOT stub: ADRP x16, #0; LDR x16, [x16, #0]; BR x16
       emit32(ar, 2415919120)
       emit32(ar, 4181721616)
@@ -2829,8 +2837,13 @@ fun dce_push(ar, k):
    return 0
 
 # JNI_OnLoad and Java_* are called from outside by name
+# names Android looks up itself: exported from a library even without 'export'
 fun is_jni_name(ar, no, nl):
    if match_kw(ar + no, nl, "JNI_OnLoad") == 1:
+      return 1
+   if match_kw(ar + no, nl, "JNI_OnUnload") == 1:
+      return 1
+   if match_kw(ar + no, nl, "ANativeActivity_onCreate") == 1:
       return 1
    if nl < 5:
       return 0
@@ -2995,9 +3008,6 @@ fun compile_ir(ar):
 
    imp_n = load_externs_from_tokens(ar)
    if load64(st + 192) == 1:
-      if imp_n > 0:
-         say("EMIT_FAIL --emit-so cannot use extern imports yet")
-         syscall(93, 9)
       store64(st + 128, 1)
       store64(st + 120, 0)
       store64(st + 0, 576)
@@ -3497,6 +3507,10 @@ fun main_arm64():
    so_dynstr_len = 0
    so_nbucket = 1
    so_syms = 0
+   so_imps = 0
+   so_libs = 0
+   rela_off = 0
+   got_len = 0
    so_dynsym_len = 0
    so_hash_len = 0
    so_ro_end = 0
@@ -3515,6 +3529,18 @@ fun main_arm64():
       cyc load8(so_name + so_name_len) != 0:
          so_name_len = so_name_len + 1
       so_dynstr_len = so_name_len + 2
+      so_imps = load64(ar + 30146560)
+      so_libs = 0
+      if so_imps > 0:
+         so_libs = load64(ar + 30150664)
+      li = 0
+      cyc li < so_libs:
+         so_dynstr_len = so_dynstr_len + load64(ar + 30150672 + li * 24 + 8) + 1
+         li = li + 1
+      ii = 0
+      cyc ii < so_imps:
+         so_dynstr_len = so_dynstr_len + load64(ar + 30146568 + ii * 48 + 24) + 1
+         ii = ii + 1
       fi = 0
       cyc fi < fcnt:
          if load64(ar + 29409280 + fi * 8) == 1:
@@ -3523,18 +3549,25 @@ fun main_arm64():
          fi = fi + 1
       dynstr_off = note_off + note_len
       dynsym_off = ((dynstr_off + so_dynstr_len + 7) / 8) * 8
-      so_dynsym_len = (so_syms + 1) * 24
+      so_nsym = so_imps + so_syms
+      so_dynsym_len = (so_nsym + 1) * 24
       hash_off = dynsym_off + so_dynsym_len
-      so_nbucket = so_syms
+      so_nbucket = so_nsym
       if so_nbucket < 1:
          so_nbucket = 1
-      so_hash_len = (2 + so_nbucket + (so_syms + 1)) * 4
+      so_hash_len = (2 + so_nbucket + (so_nsym + 1)) * 4
       so_ro_end = hash_off + so_hash_len
-      relro_off = ((so_ro_end + 16383) / 16384) * 16384
       dyn_len = 160
-   str_off_chk = relro_off + dyn_len
-   sh_off_chk = ((str_off_chk + 96 + 7) / 8) * 8
-   need_sz = sh_off_chk + 640
+      if so_imps > 0:
+         rela_off = ((so_ro_end + 7) / 8) * 8
+         so_ro_end = rela_off + so_imps * 24
+         # NEEDED per library, SONAME HASH STRTAB STRSZ SYMTAB SYMENT RELA RELASZ RELAENT BIND_NOW FLAGS FLAGS_1 NULL
+         dyn_len = (so_libs + 13) * 16
+         got_len = so_imps * 8
+      relro_off = ((so_ro_end + 16383) / 16384) * 16384
+   str_off_chk = relro_off + dyn_len + got_len
+   sh_off_chk = ((str_off_chk + 128 + 7) / 8) * 8
+   need_sz = sh_off_chk + 1024
    if load64(st + 208) == 1:
       fi = 0
       cyc fi < fcnt:
@@ -3611,9 +3644,62 @@ fun main_arm64():
          store8(elf + hash_off + zi, 0)
          zi = zi + 1
       put_u32(elf, hash_off + 0, so_nbucket)
-      put_u32(elf, hash_off + 4, so_syms + 1)
+      put_u32(elf, hash_off + 4, so_nsym + 1)
+      got_off = relro_off + dyn_len
+      if so_imps > 0:
+         li = 0
+         cyc li < so_libs:
+            lt = ar + 30150672 + li * 24
+            store64(lt + 16, ds_pos - dynstr_off)
+            lo = load64(lt)
+            ll = load64(lt + 8)
+            k = 0
+            cyc k < ll:
+               store8(elf + ds_pos + k, load8(ar + lo + k))
+               k = k + 1
+            store8(elf + ds_pos + ll, 0)
+            ds_pos = ds_pos + ll + 1
+            li = li + 1
+         # imports: undefined symbols 1..n, one GOT slot each
+         ii = 0
+         cyc ii < so_imps:
+            it = ar + 30146568 + ii * 48
+            io = load64(it + 16)
+            il = load64(it + 24)
+            sym_name_off = ds_pos - dynstr_off
+            k = 0
+            cyc k < il:
+               store8(elf + ds_pos + k, load8(ar + io + k))
+               k = k + 1
+            store8(elf + ds_pos + il, 0)
+            ds_pos = ds_pos + il + 1
+            se_off = dynsym_off + (ii + 1) * 24
+            put_u32(elf, se_off + 0, sym_name_off)
+            store8(elf + se_off + 4, 18)
+            store8(elf + se_off + 5, 0)
+            put_u16(elf, se_off + 6, 0)
+            put_u64(elf, se_off + 8, 0)
+            put_u64(elf, se_off + 16, 0)
+            hv = elf_hash_str(ar, io, il) % so_nbucket
+            b_off = hash_off + 8 + hv * 4
+            prev_idx = load32_u(elf, b_off)
+            put_u32(elf, b_off, ii + 1)
+            put_u32(elf, hash_off + 8 + so_nbucket * 4 + (ii + 1) * 4, prev_idx)
+            re_off = rela_off + ii * 24
+            put_u64(elf, re_off + 0, got_off + ii * 8)
+            put_u32(elf, re_off + 8, 1025)
+            put_u32(elf, re_off + 12, ii + 1)
+            put_u64(elf, re_off + 16, 0)
+            put_u64(elf, got_off + ii * 8, 0)
+            ii = ii + 1
+         patch_import_stubs(ar, got_off)
+         if big_elf > 0:
+            ci = 576
+            cyc ci < code_end:
+               store8(elf + ci, load8(ar + 6602752 + ci))
+               ci = ci + 1
       fi = 0
-      si = 0
+      si = so_imps
       cyc fi < fcnt:
          if load64(ar + 29409280 + fi * 8) == 1:
             si = si + 1
@@ -3643,8 +3729,28 @@ fun main_arm64():
             put_u32(elf, b_off, si)
             put_u32(elf, hash_off + 8 + so_nbucket * 4 + si * 4, prev_idx)
          fi = fi + 1
-      write_so_dynamic(elf, relro_off, dynstr_off, so_dynstr_len, dynsym_off, hash_off)
-      str_off = relro_off + dyn_len
+      if so_imps == 0:
+         write_so_dynamic(elf, relro_off, dynstr_off, so_dynstr_len, dynsym_off, hash_off)
+      else:
+         dp = relro_off
+         li = 0
+         cyc li < so_libs:
+            dp = put_dyn(elf, dp, 1, load64(ar + 30150672 + li * 24 + 16))
+            li = li + 1
+         dp = put_dyn(elf, dp, 14, 1)
+         dp = put_dyn(elf, dp, 4, hash_off)
+         dp = put_dyn(elf, dp, 5, dynstr_off)
+         dp = put_dyn(elf, dp, 10, so_dynstr_len)
+         dp = put_dyn(elf, dp, 6, dynsym_off)
+         dp = put_dyn(elf, dp, 11, 24)
+         dp = put_dyn(elf, dp, 7, rela_off)
+         dp = put_dyn(elf, dp, 8, so_imps * 24)
+         dp = put_dyn(elf, dp, 9, 24)
+         dp = put_dyn(elf, dp, 24, 0)
+         dp = put_dyn(elf, dp, 30, 8)
+         dp = put_dyn(elf, dp, 1879048187, 1)
+         dp = put_dyn(elf, dp, 0, 0)
+      str_off = relro_off + dyn_len + got_len
       sp = str_off
       store8(elf + sp, 0)
       sp = copy_cstr(elf, sp + 1, ".text", 5)
@@ -3655,14 +3761,24 @@ fun main_arm64():
       sp = copy_cstr(elf, sp, ".hash", 5)
       sp = copy_cstr(elf, sp, ".dynamic", 8)
       sp = copy_cstr(elf, sp, ".shstrtab", 9)
+      rela_name = 0
+      got_name = 0
+      if so_imps > 0:
+         rela_name = sp - str_off
+         sp = copy_cstr(elf, sp, ".rela.dyn", 9)
+         got_name = sp - str_off
+         sp = copy_cstr(elf, sp, ".got", 4)
       shstr_len = sp - str_off
       sh_off = ((sp + 7) / 8) * 8
       zp = sp
       cyc zp < sh_off:
          store8(elf + zp, 0)
          zp = zp + 1
+      shnum = 9
+      if so_imps > 0:
+         shnum = 11
       si = 0
-      cyc si < 576:
+      cyc si < shnum * 64:
          store8(elf + sh_off + si, 0)
          si = si + 1
       # SHDR 1: .text
@@ -3734,8 +3850,31 @@ fun main_arm64():
       put_u64(elf, sh_off + 536, str_off)
       put_u64(elf, sh_off + 544, shstr_len)
       put_u64(elf, sh_off + 560, 1)
-      total_sz = sh_off + 576
-      write_elf_hdr_so(elf, code_end, ro_off, so_ro_end, note_off, relro_off, sh_off)
+      if so_imps > 0:
+         # SHDR 9: .rela.dyn (sh_link=5 -> .dynsym), SHDR 10: .got
+         put_u32(elf, sh_off + 576, rela_name)
+         put_u32(elf, sh_off + 580, 4)
+         put_u64(elf, sh_off + 584, 2)
+         put_u64(elf, sh_off + 592, rela_off)
+         put_u64(elf, sh_off + 600, rela_off)
+         put_u64(elf, sh_off + 608, so_imps * 24)
+         put_u32(elf, sh_off + 616, 5)
+         put_u64(elf, sh_off + 624, 8)
+         put_u64(elf, sh_off + 632, 24)
+         put_u32(elf, sh_off + 640, got_name)
+         put_u32(elf, sh_off + 644, 1)
+         put_u64(elf, sh_off + 648, 3)
+         put_u64(elf, sh_off + 656, got_off)
+         put_u64(elf, sh_off + 664, got_off)
+         put_u64(elf, sh_off + 672, got_len)
+         put_u64(elf, sh_off + 688, 8)
+         put_u64(elf, sh_off + 696, 8)
+      total_sz = sh_off + shnum * 64
+      so_info = st + 240
+      store64(so_info, dyn_len + got_len)
+      store64(so_info + 8, dyn_len)
+      store64(so_info + 16, shnum)
+      write_elf_hdr_so(elf, code_end, ro_off, so_ro_end, note_off, relro_off, sh_off, so_info)
       fd_so = syscall(56, 0 - 100, "out.so.part", 577, 493)
       if fd_so < 0:
          if big_elf > 0:
