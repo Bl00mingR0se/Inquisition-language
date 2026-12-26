@@ -158,8 +158,31 @@ fun streq_src(ar, o1, l1, o2, l2):
       i = i + 1
    return 1
 
+fun low16(v):
+   r = v % 65536
+   if r < 0:
+      r = r + 65536
+   return r
+
 fun parse_u64(ar, off, n):
    acc = 0
+   if n >= 2:
+      if load8(ar + off) == 48:
+         c1 = load8(ar + off + 1)
+         if c1 == 120 or c1 == 88:
+            i = 2
+            cyc i < n:
+               c = load8(ar + off + i)
+               if c >= 48 and c <= 57:
+                  acc = acc * 16 + (c - 48)
+               else:
+                  if c >= 65 and c <= 70:
+                     acc = acc * 16 + (c - 55)
+                  else:
+                     if c >= 97 and c <= 102:
+                        acc = acc * 16 + (c - 87)
+               i = i + 1
+            return acc
    i = 0
    cyc i < n:
       c = load8(ar + off + i)
@@ -203,7 +226,8 @@ fun add_local(ar, off, ln):
    st = ar + 65664
    cnt = load64(st + 24)
    if cnt >= 64:
-      return 63
+      say("EMIT_FAIL local_cap_64")
+      syscall(93, 9)
    lt = ar + 67840
    store64(lt + cnt * 24, off)
    store64(lt + cnt * 24 + 8, ln)
@@ -226,7 +250,8 @@ fun add_fn(ar, off, ln, code_off):
    st = ar + 65664
    cnt = load64(st + 16)
    if cnt >= 85:
-      return 0
+      say("EMIT_FAIL fn_cap_85")
+      syscall(93, 9)
    ft = ar + 65792
    store64(ft + cnt * 24, off)
    store64(ft + cnt * 24 + 8, ln)
@@ -244,6 +269,9 @@ fun add_ro_str(ar, src_off, slen, add_nl):
       store8(ro + rpos, load8(ar + src_off + m))
       rpos = rpos + 1
       m = m + 1
+   if rpos >= 32700:
+      say("EMIT_FAIL ro_pool_32KB")
+      syscall(93, 9)
    if add_nl == 1:
       store8(ro + rpos, 10)
       rpos = rpos + 1
@@ -257,6 +285,9 @@ fun emit_ro_addr(ar, rd, ro_off):
    cpos = load64(st + 0)
    rcnt = load64(st + 56)
    rp = ar + 80128
+   if rcnt >= 1024:
+      say("EMIT_FAIL ro_cap_1024")
+      syscall(93, 9)
    if rcnt < 1024:
       store64(rp + rcnt * 16, cpos)
       store64(rp + rcnt * 16 + 8, ro_off)
@@ -397,7 +428,8 @@ fun emit_binop(ar, oid):
 fun record_call_patch(ar, cpos, name_off, name_len):
    cnt = load64(ar + 1572864)
    if cnt >= 1024:
-      return 0
+      say("EMIT_FAIL call_cap_1024")
+      syscall(93, 9)
    cp = ar + 1572872 + cnt * 24
    store64(cp + 0, cpos)
    store64(cp + 8, name_off)
@@ -434,6 +466,9 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit32(ar, 3556773889)
       return 0
    # User function call
+   if nargs > 8:
+      say("EMIT_FAIL arg_cap_8")
+      syscall(93, 9)
    k = nargs - 1
    cyc k >= 0:
       emit32(ar, 4165011424 + k)
@@ -460,7 +495,7 @@ fun emit_say_stmt(ar, ta, tb):
 
 fun flush_ops_prec(ar, min_prec):
    st = ar + 65664
-   ostk = ar + 71936
+   ostk = ar + 2097152
    done = 0
    cyc done == 0:
       otop = load64(st + 40)
@@ -478,7 +513,7 @@ fun flush_ops_prec(ar, min_prec):
 
 fun flush_to_paren(ar):
    st = ar + 65664
-   ostk = ar + 71936
+   ostk = ar + 2097152
    done = 0
    cyc done == 0:
       otop = load64(st + 40)
@@ -496,13 +531,19 @@ fun flush_to_paren(ar):
 
 fun emit_expr(ar, start, end_pos):
    st = ar + 65664
-   ostk = ar + 71936
-   ctab = ar + 76032
+   ostk = ar + 2097152
+   ctab = ar + 2162688
    store64(st + 40, 0)
    store64(st + 48, 0)
    expect_val = 1
    i = start
    cyc i < end_pos:
+      if load64(st + 40) >= 4096:
+         say("EMIT_FAIL expr_depth_4096")
+         syscall(93, 9)
+      if load64(st + 48) >= 1024:
+         say("EMIT_FAIL call_nest_1024")
+         syscall(93, 9)
       k = tok_k(ar, i)
       o = tok_o(ar, i)
       ln = tok_l(ar, i)
@@ -512,13 +553,23 @@ fun emit_expr(ar, start, end_pos):
       else:
          if k == 2:
             val = parse_u64(ar, o, ln)
-            emit_movz(ar, 0, val % 65536)
-            if val >= 65536:
-               emit_movk16(ar, 0, (val / 65536) % 65536)
-            if val >= 65536 * 65536:
-               emit_movk32(ar, 0, (val / (65536 * 65536)) % 65536)
-            if val >= 65536 * 65536 * 65536:
-               emit_movk48(ar, 0, (val / (65536 * 65536 * 65536)) % 65536)
+            if val < 0:
+               # Top bit set: floor-divide so every 16-bit chunk is exact, and write all four
+               v1 = (val - low16(val)) / 65536
+               v2 = (v1 - low16(v1)) / 65536
+               v3 = (v2 - low16(v2)) / 65536
+               emit_movz(ar, 0, low16(val))
+               emit_movk16(ar, 0, low16(v1))
+               emit_movk32(ar, 0, low16(v2))
+               emit_movk48(ar, 0, low16(v3))
+            else:
+               emit_movz(ar, 0, val % 65536)
+               if val >= 65536:
+                  emit_movk16(ar, 0, (val / 65536) % 65536)
+               if val >= 65536 * 65536:
+                  emit_movk32(ar, 0, (val / (65536 * 65536)) % 65536)
+               if val >= 65536 * 65536 * 65536:
+                  emit_movk48(ar, 0, (val / (65536 * 65536 * 65536)) % 65536)
             expect_val = 0
             i = i + 1
          else:
@@ -594,6 +645,7 @@ fun emit_expr(ar, start, end_pos):
                                     no = load64(ctab + pv * 24)
                                     nl = load64(ctab + pv * 24 + 8)
                                     emit_call_finish(ar, no, nl, na)
+                                    store64(st + 48, pv)
                               expect_val = 0
                               i = i + 1
                            else:
@@ -611,6 +663,13 @@ fun emit_expr(ar, start, end_pos):
    flush_ops_prec(ar, 1)
    return 0
 
+fun report_undefined(ar, no, nl):
+   say("EMIT_FAIL undefined_function:")
+   syscall(64, 1, ar + no, nl)
+   say("")
+   syscall(93, 9)
+   return 0
+
 fun patch_call_table(ar):
    cnt = load64(ar + 1572864)
    i = 0
@@ -626,6 +685,8 @@ fun patch_call_table(ar):
             dw = dw + 67108864
          imm26 = dw % 67108864
          patch32(ar, cpos, 2483027968 + imm26)
+      else:
+         report_undefined(ar, no, nl)
       i = i + 1
    return 0
 
@@ -751,6 +812,9 @@ fun write_macho_hdr(buf, code_len, ro_len, text_sz):
 fun push_defer(ar, ta, tb):
    st = ar + 65664
    dc = load64(st + 112)
+   if dc >= 16:
+      say("EMIT_FAIL defer_cap_16")
+      syscall(93, 9)
    if dc < 16:
       dt = ar + 129280
       store64(dt + dc * 16, ta)
@@ -811,8 +875,10 @@ fun compile_ir(ar):
       else:
          if op == 2 and in_f == 1:
             lidx = add_local(ar, ta, tb)
-            if tc < 8:
-               emit32(ar, 4177527392 + (lidx * 1024) + tc)
+            if tc >= 8:
+               say("EMIT_FAIL param_cap_8")
+               syscall(93, 9)
+            emit32(ar, 4177527392 + (lidx * 1024) + tc)
          else:
             if op == 3 and in_f == 1:
                emit_movz(ar, 0, 0)
@@ -994,7 +1060,7 @@ fun compile_ir(ar):
    return 0
 
 fun main_arm64():
-   ar = syscall(222, 0, 2097152, 3, 34, 0 - 1, 0)
+   ar = syscall(222, 0, 2228224, 3, 34, 0 - 1, 0)
    if ar == 0 or ar == 0 - 1:
       return 1
    st = ar + 65664
@@ -1005,35 +1071,44 @@ fun main_arm64():
 
    fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_src < 0:
-      syscall(215, ar, 2097152)
+      syscall(215, ar, 2228224)
       return 2
    sread = syscall(63, fd_src, ar, 65535)
+   if sread >= 65535:
+      say("EMIT_FAIL src_cap_64KB")
+      syscall(93, 9)
    syscall(57, fd_src)
    if sread < 0:
-      syscall(215, ar, 2097152)
+      syscall(215, ar, 2228224)
       return 3
    store8(ar + sread, 0)
    store64(st + 64, sread)
 
    fd_ir = syscall(56, 0 - 100, "ir.tmp", 0, 0)
    if fd_ir < 0:
-      syscall(215, ar, 2097152)
+      syscall(215, ar, 2228224)
       return 4
    ir_read = syscall(63, fd_ir, ar + 131072, 131072)
+   if ir_read >= 131072:
+      say("EMIT_FAIL ir_cap_128KB")
+      syscall(93, 9)
    syscall(57, fd_ir)
    if ir_read <= 0:
-      syscall(215, ar, 2097152)
+      syscall(215, ar, 2228224)
       return 5
    store64(st + 80, ir_read / 32)
 
    fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
-      syscall(215, ar, 2097152)
+      syscall(215, ar, 2228224)
       return 6
    tread = syscall(63, fd_tok, ar + 262144, 524280)
+   if tread >= 524280:
+      say("EMIT_FAIL tok_cap_512KB")
+      syscall(93, 9)
    syscall(57, fd_tok)
    if tread <= 0:
-      syscall(215, ar, 2097152)
+      syscall(215, ar, 2228224)
       return 7
    store64(st + 72, tread / 24)
 
@@ -1061,14 +1136,14 @@ fun main_arm64():
             max_elf = dyn_cap
    if text_sz > max_elf:
       say("OVF:macho_sz")
-      syscall(215, ar, 2097152)
+      syscall(215, ar, 2228224)
       return 10
    big_elf = 0
    if text_sz > 1310720:
       big_elf = syscall(222, 0, text_sz, 3, 34, 0 - 1, 0)
       if big_elf <= 0:
          say("OVF:macho_mmap")
-         syscall(215, ar, 2097152)
+         syscall(215, ar, 2228224)
          return 10
       ci = 0
       cyc ci < code_end:
@@ -1089,7 +1164,7 @@ fun main_arm64():
    if fd_out < 0:
       if big_elf > 0:
          syscall(215, big_elf, text_sz)
-      syscall(215, ar, 2097152)
+      syscall(215, ar, 2228224)
       return 8
    syscall(64, fd_out, elf, text_sz)
    syscall(57, fd_out)
@@ -1097,7 +1172,7 @@ fun main_arm64():
    if rc < 0:
       if big_elf > 0:
          syscall(215, big_elf, text_sz)
-      syscall(215, ar, 2097152)
+      syscall(215, ar, 2228224)
       return 9
    syscall(53, 0 - 100, "out.macho", 493, 0)
 
@@ -1114,7 +1189,7 @@ fun main_arm64():
    say("")
    if big_elf > 0:
       syscall(215, big_elf, text_sz)
-   syscall(215, ar, 2097152)
+   syscall(215, ar, 2228224)
    return 0
 
 return main_arm64()

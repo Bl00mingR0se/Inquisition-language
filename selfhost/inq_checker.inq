@@ -117,8 +117,9 @@ cyc pos < in_sz:
    le = pos
    if pos < in_sz and load8(in_ptr + pos) == 10:
       pos = pos + 1
-   if le > ls and load8(in_ptr + le - 1) == 13:
-      le = le - 1
+   if le > ls:
+      if load8(in_ptr + le - 1) == 13:
+         le = le - 1
 
    sp = 0
    p = ls
@@ -172,6 +173,8 @@ cyc pos < in_sz:
                         store64(dstk_c + dtop * 8, c)
                         store64(dstk_l + dtop * 8, line_no)
                         dtop = dtop + 1
+                     else:
+                        errs = errs + report_err(dbuf, line_no, "nesting deeper than 500", 23)
                   else:
                      if c == 41 or c == 93 or c == 125:
                         if dtop == 0:

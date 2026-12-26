@@ -220,6 +220,8 @@ cyc pos < in_sz:
                         store64(dstk_c + dtop * 8, c)
                         store64(dstk_l + dtop * 8, line_no)
                         dtop = dtop + 1
+                     else:
+                        errs = report_err(dbuf, errs, line_no, "nesting deeper than 500", 23)
                   else:
                      if c == 41 or c == 93 or c == 125:
                         if dtop == 0:

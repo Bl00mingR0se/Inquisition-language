@@ -28,8 +28,12 @@ fun put_u64(buf, off, v):
    x = v
    i = 0
    cyc i < 8:
-      store8(buf + off + i, x % 256)
-      x = x / 256
+      # % and / are signed: take a floored byte so top-bit values come out right
+      b = x % 256
+      if b < 0:
+         b = b + 256
+      store8(buf + off + i, b)
+      x = (x - b) / 256
       i = i + 1
    return off + 8
 
@@ -165,6 +169,20 @@ fun emit_store_param(ar, lidx, pidx):
       emit1(ar, 77)
       emit1(ar, 137)
       emit1(ar, 140)
+      emit1(ar, 36)
+      emit_u32(ar, lidx * 8)
+      return 0
+   # params 7 and 8 travel in r10 and rax (internal convention; x86-64 has no extern calls)
+   if pidx == 6:
+      emit1(ar, 77)
+      emit1(ar, 137)
+      emit1(ar, 148)
+      emit1(ar, 36)
+      emit_u32(ar, lidx * 8)
+   if pidx == 7:
+      emit1(ar, 73)
+      emit1(ar, 137)
+      emit1(ar, 132)
       emit1(ar, 36)
       emit_u32(ar, lidx * 8)
    return 0
@@ -350,6 +368,9 @@ fun add_ro_str(ar, src_off, slen, add_nl):
          store8(ro + rpos, ch)
          rpos = rpos + 1
          m = m + 1
+   if rpos >= 131000:
+      say("EMIT_FAIL ro_pool_128KB")
+      syscall(60, 9)
    if add_nl == 1:
       store8(ro + rpos, 10)
       rpos = rpos + 1
@@ -361,11 +382,13 @@ fun add_ro_str(ar, src_off, slen, add_nl):
 fun record_ro_patch(ar, imm_pos, ro_off):
    st = ar + 2101248
    rcnt = load64(st + 56)
-   rp = ar + 2115648
-   if rcnt < 1024:
-      store64(rp + rcnt * 16, imm_pos)
-      store64(rp + rcnt * 16 + 8, ro_off)
-      store64(st + 56, rcnt + 1)
+   rp = ar + 29360128
+   if rcnt >= 32768:
+      say("EMIT_FAIL ro_cap_32768")
+      syscall(60, 9)
+   store64(rp + rcnt * 16, imm_pos)
+   store64(rp + rcnt * 16 + 8, ro_off)
+   store64(st + 56, rcnt + 1)
    return 0
 
 fun emit_x64_canary_load_r11(ar):
@@ -385,6 +408,37 @@ fun emit_x64_canary_load_r11(ar):
    emit1(ar, 227)
    return 0
 
+fun note_frame_site(ar, canary_pos, add_pos):
+   st = ar + 2101248
+   n = load64(st + 136)
+   if n >= 8192:
+      say("EMIT_FAIL return_cap_8192")
+      syscall(60, 9)
+   fs = ar + 30801920
+   store64(fs + n * 16, canary_pos)
+   store64(fs + n * 16 + 8, add_pos)
+   store64(st + 136, n + 1)
+   return 0
+
+fun patch_frame(ar):
+   # Frames hold 256 locals; re-size this one if the function declared more
+   st = ar + 2101248
+   cnt = load64(st + 24)
+   if cnt <= 256:
+      return 0
+   frame = ((cnt * 8 + 15) / 16) * 16 + 16
+   elf = ar + 6461440
+   put_u32(elf, load64(st + 144), frame)
+   put_u32(elf, load64(st + 152), frame - 16)
+   fs = ar + 30801920
+   n = load64(st + 136)
+   i = 0
+   cyc i < n:
+      put_u32(elf, load64(fs + i * 16), frame - 16)
+      put_u32(elf, load64(fs + i * 16 + 8), frame)
+      i = i + 1
+   return 0
+
 fun emit_fn_prologue(ar):
    # endbr64 for x86_64 Indirect Branch Tracking (IBT)
    emit1(ar, 243)
@@ -398,7 +452,10 @@ fun emit_fn_prologue(ar):
    emit1(ar, 72)
    emit1(ar, 129)
    emit1(ar, 236)
-   emit_u32(ar, 2064)
+   st = ar + 2101248
+   store64(st + 136, 0)
+   p = emit_u32(ar, 2064)
+   store64(st + 144, p)
    emit1(ar, 73)
    emit1(ar, 137)
    emit1(ar, 228)
@@ -408,7 +465,8 @@ fun emit_fn_prologue(ar):
    emit1(ar, 137)
    emit1(ar, 156)
    emit1(ar, 36)
-   emit_u32(ar, 2048)
+   p = emit_u32(ar, 2048)
+   store64(st + 152, p)
    return 0
 
 fun emit_fn_epilogue(ar):
@@ -418,7 +476,7 @@ fun emit_fn_epilogue(ar):
    emit1(ar, 57)
    emit1(ar, 156)
    emit1(ar, 36)
-   emit_u32(ar, 2048)
+   cmp_pos = emit_u32(ar, 2048)
    emit1(ar, 116)
    emit1(ar, 2)
    emit1(ar, 15)
@@ -427,11 +485,12 @@ fun emit_fn_epilogue(ar):
    emit1(ar, 72)
    emit1(ar, 129)
    emit1(ar, 196)
-   emit_u32(ar, 2064)
+   add_pos = emit_u32(ar, 2064)
    emit1(ar, 65)
    emit1(ar, 92)
    emit1(ar, 93)
    emit1(ar, 195)
+   note_frame_site(ar, cmp_pos, add_pos)
    return 0
 
 fun emit_exit_rax(ar):
@@ -686,6 +745,16 @@ fun emit_pop_sysv(ar, idx):
    if idx == 5:
       emit1(ar, 65)
       emit1(ar, 89)
+      return 0
+   if idx == 6:
+      emit1(ar, 65)
+      emit1(ar, 90)
+      return 0
+   if idx == 7:
+      emit1(ar, 88)
+      return 0
+   say("EMIT_FAIL arg_cap_8")
+   syscall(60, 9)
    return 0
 
 fun emit_pop_syscall_reg(ar, idx):
@@ -713,17 +782,21 @@ fun emit_pop_syscall_reg(ar, idx):
    if idx == 6:
       emit1(ar, 65)
       emit1(ar, 89)
+      return 0
+   say("EMIT_FAIL syscall_args_7")
+   syscall(60, 9)
    return 0
 
 fun record_call_patch(ar, disp_pos, name_off, name_len):
-   cnt = load64(ar + 14850048)
-   if cnt >= 1024:
-      return 0
-   cp = ar + 14850056 + cnt * 24
+   cnt = load64(ar + 29884416)
+   if cnt >= 32768:
+      say("EMIT_FAIL call_cap_32768")
+      syscall(60, 9)
+   cp = ar + 29884424 + cnt * 24
    store64(cp + 0, disp_pos)
    store64(cp + 8, name_off)
    store64(cp + 16, name_len)
-   store64(ar + 14850048, cnt + 1)
+   store64(ar + 29884416, cnt + 1)
    return 0
 
 fun emit_call_finish(ar, name_off, name_len, nargs):
@@ -797,7 +870,7 @@ fun emit_say_stmt(ar, ta, tb):
 
 fun flush_ops_prec(ar, min_prec):
    st = ar + 2101248
-   ostk = ar + 2107456
+   ostk = ar + 14876672
    done = 0
    cyc done == 0:
       otop = load64(st + 40)
@@ -815,7 +888,7 @@ fun flush_ops_prec(ar, min_prec):
 
 fun flush_to_paren(ar):
    st = ar + 2101248
-   ostk = ar + 2107456
+   ostk = ar + 14876672
    done = 0
    cyc done == 0:
       otop = load64(st + 40)
@@ -833,13 +906,19 @@ fun flush_to_paren(ar):
 
 fun emit_expr(ar, start, end_pos):
    st = ar + 2101248
-   ostk = ar + 2107456
+   ostk = ar + 14876672
    ctab = ar + 2111552
    store64(st + 40, 0)
    store64(st + 48, 0)
    expect_val = 1
    i = start
    cyc i < end_pos:
+      if load64(st + 40) >= 4096:
+         say("EMIT_FAIL expr_depth_4096")
+         syscall(60, 9)
+      if load64(st + 48) >= 850:
+         say("EMIT_FAIL call_nest_850")
+         syscall(60, 9)
       k = tok_k(ar, i)
       o = tok_o(ar, i)
       ln = tok_l(ar, i)
@@ -935,6 +1014,7 @@ fun emit_expr(ar, start, end_pos):
                                     no = load64(ctab + pv * 24)
                                     nl = load64(ctab + pv * 24 + 8)
                                     emit_call_finish(ar, no, nl, na)
+                                    store64(st + 48, pv)
                               expect_val = 0
                               i = i + 1
                            else:
@@ -952,17 +1032,26 @@ fun emit_expr(ar, start, end_pos):
    flush_ops_prec(ar, 1)
    return 0
 
+fun report_undefined(ar, no, nl):
+   say("EMIT_FAIL undefined_function:")
+   syscall(1, 1, ar + no, nl)
+   say("")
+   syscall(60, 9)
+   return 0
+
 fun patch_call_table(ar):
-   cnt = load64(ar + 14850048)
+   cnt = load64(ar + 29884416)
    i = 0
    cyc i < cnt:
-      cp = ar + 14850056 + i * 24
+      cp = ar + 29884424 + i * 24
       disp_pos = load64(cp + 0)
       no = load64(cp + 8)
       nl = load64(cp + 16)
       target = find_fn(ar, no, nl)
       if target >= 0:
          patch_rel32(ar, disp_pos, target)
+      else:
+         report_undefined(ar, no, nl)
       i = i + 1
    return 0
 
@@ -971,7 +1060,7 @@ fun patch_ro_table(ar):
    code_end = load64(st + 0)
    ro_off = ((code_end + 16383) / 16384) * 16384
    rcnt = load64(st + 56)
-   rp = ar + 2115648
+   rp = ar + 29360128
    elf = ar + 6461440
    i = 0
    cyc i < rcnt:
@@ -1086,11 +1175,13 @@ fun write_elf_hdr(buf, code_end, ro_off, ro_len, sh_off):
 fun push_defer(ar, ta, tb):
    st = ar + 2101248
    dc = load64(st + 112)
-   if dc < 16:
-      dt = ar + 2263040
-      store64(dt + dc * 16, ta)
-      store64(dt + dc * 16 + 8, tb)
-      store64(st + 112, dc + 1)
+   if dc >= 128:
+      say("EMIT_FAIL defer_cap_128")
+      syscall(60, 9)
+   dt = ar + 2263040
+   store64(dt + dc * 16, ta)
+   store64(dt + dc * 16 + 8, tb)
+   store64(st + 112, dc + 1)
    return 0
 
 fun flush_defers(ar):
@@ -1303,7 +1394,7 @@ fun compile_ir(ar):
    ir_base = ar + 2267136
    nir = load64(st + 80)
    ctrl = ar + 2105408
-   store64(ar + 14850048, 0)
+   store64(ar + 29884416, 0)
 
    store64(st + 0, 464)
    entry_dp = emit_jmp_ph(ar)
@@ -1328,13 +1419,16 @@ fun compile_ir(ar):
       else:
          if op == 2 and in_f == 1:
             lidx = add_local(ar, ta, tb)
-            if tc < 6:
-               emit_store_param(ar, lidx, tc)
+            if tc >= 8:
+               say("EMIT_FAIL param_cap_8")
+               syscall(60, 9)
+            emit_store_param(ar, lidx, tc)
          else:
             if op == 3 and in_f == 1:
                emit_movabs_rax(ar, 0)
                flush_defers(ar)
                emit_fn_epilogue(ar)
+               patch_frame(ar)
                in_f = 0
                store64(st + 88, 0)
             else:
@@ -1419,7 +1513,7 @@ fun compile_ir(ar):
    emit1(ar, 72)
    emit1(ar, 129)
    emit1(ar, 236)
-   emit_u32(ar, 2048)
+   top_pos = emit_u32(ar, 2048)
    emit1(ar, 73)
    emit1(ar, 137)
    emit1(ar, 228)
@@ -1512,6 +1606,9 @@ fun compile_ir(ar):
                                                 patch_rel32(ar, p1, load64(st + 0))
       i = i + 1
 
+   n_top = load64(st + 24)
+   if n_top > 256:
+      put_u32(ar + 6461440, top_pos, ((n_top * 8 + 15) / 16) * 16)
    emit_movabs_rax(ar, 0)
    emit_exit_rax(ar)
    patch_call_table(ar)
