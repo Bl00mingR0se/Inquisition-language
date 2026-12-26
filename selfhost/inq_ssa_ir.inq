@@ -1,0 +1,49 @@
+# Step 18: Decoupled thin SSA IR (64-bit values, 32-byte records)
+# Record layout at base + id * 32:
+#   +0  op   (1=CONST, 2=ADD, 3=SUB, 4=MUL, 5=UDIV, 6=LOAD, 7=STORE,
+#             8=PHI, 9=BR, 10=BR_COND, 11=CALL, 12=RET)
+#   +8  a    (src1 value id or immediate)
+#   +16 b    (src2 value id or target bb)
+#   +24 aux  (bb id or callee sym id)
+
+fun ssa_init(hdr):
+   # hdr: +0 count, +8 bb_cur, +16 max_cap
+   store64(hdr + 0, 0)
+   store64(hdr + 8, 0)
+   store64(hdr + 16, 4096)
+   return 0
+
+fun ssa_emit(hdr, buf, op, a, b):
+   n = load64(hdr + 0)
+   cap = load64(hdr + 16)
+   if n >= cap:
+      return 0 - 1
+   off = n * 32
+   store64(buf + off + 0, op)
+   store64(buf + off + 8, a)
+   store64(buf + off + 16, b)
+   store64(buf + off + 24, load64(hdr + 8))
+   store64(hdr + 0, n + 1)
+   return n
+
+fun ssa_new_bb(hdr):
+   bb = load64(hdr + 8) + 1
+   store64(hdr + 8, bb)
+   return bb
+
+fun ssa_const_fold_bin(hdr, buf, op, v1, v2):
+   # Fold CONST op CONST into a single CONST node when both operands are op==1
+   if load64(buf + v1 * 32) == 1:
+      if load64(buf + v2 * 32) == 1:
+         a = load64(buf + v1 * 32 + 8)
+         b = load64(buf + v2 * 32 + 8)
+         if op == 2:
+            return ssa_emit(hdr, buf, 1, a + b, 0)
+         if op == 3:
+            return ssa_emit(hdr, buf, 1, a - b, 0)
+         if op == 4:
+            return ssa_emit(hdr, buf, 1, a * b, 0)
+         if op == 5:
+            if b != 0:
+               return ssa_emit(hdr, buf, 1, a / b, 0)
+   return ssa_emit(hdr, buf, op, v1, v2)
