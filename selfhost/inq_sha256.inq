@@ -208,7 +208,10 @@ if fd < 0:
 done = 0
 cyc done == 0:
    nr = syscall(63, fd, io_buf, 65536)
-   if nr <= 0:
+   if nr < 0:
+      say("ERR:read_in_bin")
+      syscall(93, 1)
+   if nr == 0:
       done = 1
    else:
       i = 0

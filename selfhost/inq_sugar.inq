@@ -11,6 +11,25 @@
 #   4. for v in start..end:     -> v = start / cyc v < end: ... v = v + 1
 #   5. lhs = expr or return     -> lhs = expr / if lhs != 0: return lhs
 
+# reads until end of file or until cap bytes; a single read() may return less than asked
+fun read_full(fd, buf, cap):
+   n = 0
+   cyc n < cap:
+      got = syscall(63, fd, buf + n, cap - n)
+      if got < 0:
+         return got
+      if got == 0:
+         return n
+      n = n + got
+   return n
+
+# a short write (full disk) must not leave a silently cut file behind
+fun put_out(fd, p, n):
+   if syscall(64, fd, p, n) != n:
+      say("ERR:write_output")
+      syscall(93, 5)
+   return 0
+
 fun sug_match(buf, pos, end_pos, pat):
    i = 0
    cyc load8(pat + i) != 0:
@@ -136,13 +155,16 @@ fun sug_inline_import(path_buf, fd_out, seen, count_ptr):
    if mbuf == 0 or mbuf == 0 - 1:
       syscall(57, mfd)
       return 1
-   mn = syscall(63, mfd, mbuf, 262143)
+   mn = read_full(mfd, mbuf, 262144)
    syscall(57, mfd)
+   if mn < 0 or mn >= 262144:
+      say("INQ_SUGAR FAIL: import unreadable or 256 KB or more")
+      syscall(93, 9)
    if mn > 0:
-      syscall(64, fd_out, mbuf, mn)
+      put_out(fd_out, mbuf, mn)
       if load8(mbuf + mn - 1) != 10:
          store8(mbuf, 10)
-         syscall(64, fd_out, mbuf, 1)
+         put_out(fd_out, mbuf, 1)
    syscall(215, mbuf, 262144)
    return 0
 
@@ -161,13 +183,13 @@ fun sug_emit_with_fields(fd_out, ar, s, eol, ftab, fcnt):
          fh = sug_hash_span(ar, fs, fe - fs)
          off = sug_field_find(ftab, fcnt, fh)
          if off >= 0 and sug_match(ar, fe, eol, " = ") == 1:
-            syscall(64, fd_out, "store64(", 8)
-            syscall(64, fd_out, ar + s, dot - s)
-            syscall(64, fd_out, " + ", 3)
+            put_out(fd_out, "store64(", 8)
+            put_out(fd_out, ar + s, dot - s)
+            put_out(fd_out, " + ", 3)
             sug_write_u64(fd_out, off, nbuf)
-            syscall(64, fd_out, ", ", 2)
-            syscall(64, fd_out, ar + fe + 3, eol - (fe + 3))
-            syscall(64, fd_out, ")", 1)
+            put_out(fd_out, ", ", 2)
+            put_out(fd_out, ar + fe + 3, eol - (fe + 3))
+            put_out(fd_out, ")", 1)
             return 1
    # Otherwise scan inline <obj>.<field> reads
    p = s
@@ -186,23 +208,23 @@ fun sug_emit_with_fields(fd_out, ar, s, eol, ftab, fcnt):
                fh = sug_hash_span(ar, fs, fe - fs)
                off = sug_field_find(ftab, fcnt, fh)
                if off >= 0:
-                  syscall(64, fd_out, "load64(", 7)
-                  syscall(64, fd_out, ar + os, oe - os)
-                  syscall(64, fd_out, " + ", 3)
+                  put_out(fd_out, "load64(", 7)
+                  put_out(fd_out, ar + os, oe - os)
+                  put_out(fd_out, " + ", 3)
                   sug_write_u64(fd_out, off, nbuf)
-                  syscall(64, fd_out, ")", 1)
+                  put_out(fd_out, ")", 1)
                   p = fe
                else:
-                  syscall(64, fd_out, ar + os, fe - os)
+                  put_out(fd_out, ar + os, fe - os)
                   p = fe
             else:
-               syscall(64, fd_out, ar + os, oe - os)
+               put_out(fd_out, ar + os, oe - os)
                p = oe
          else:
-            syscall(64, fd_out, ar + os, oe - os)
+            put_out(fd_out, ar + os, oe - os)
             p = oe
       else:
-         syscall(64, fd_out, ar + p, 1)
+         put_out(fd_out, ar + p, 1)
          p = p + 1
    return 0
 
@@ -214,13 +236,13 @@ fun sug_try_compound(fd_out, ar, s, eol, sbuf, ftab, fcnt):
       if load8(ar + p) == 32 and load8(ar + p + 2) == 61 and load8(ar + p + 3) == 32:
          op = load8(ar + p + 1)
          if op == 43 or op == 45 or op == 42 or op == 47 or op == 37:
-            syscall(64, fd_out, ar + s, p - s)
-            syscall(64, fd_out, " = ", 3)
-            syscall(64, fd_out, ar + s, p - s)
+            put_out(fd_out, ar + s, p - s)
+            put_out(fd_out, " = ", 3)
+            put_out(fd_out, ar + s, p - s)
             store8(sbuf + 4, 32)
             store8(sbuf + 5, op)
             store8(sbuf + 6, 32)
-            syscall(64, fd_out, sbuf + 4, 3)
+            put_out(fd_out, sbuf + 4, 3)
             sug_emit_with_fields(fd_out, ar, p + 4, eol, ftab, fcnt)
             return 1
       p = p + 1
@@ -242,8 +264,11 @@ fun sug_run():
    if fd_in < 0:
       syscall(215, ar, 524288)
       return 2
-   n = syscall(63, fd_in, ar, 262143)
+   n = read_full(fd_in, ar, 262144)
    syscall(57, fd_in)
+   if n >= 262144:
+      say("INQ_SUGAR FAIL: source is 256 KB or more")
+      syscall(93, 9)
    if n < 0:
       syscall(215, ar, 524288)
       return 3
@@ -289,11 +314,11 @@ fun sug_run():
          # Close pending for-loop increment when dedented
          if in_for == 1 and s < eol and ind <= for_ind:
             sug_write_spaces(fd_out, for_ind + 3 + extra_ind, sbuf)
-            syscall(64, fd_out, ar + for_var_off, for_var_len)
-            syscall(64, fd_out, " = ", 3)
-            syscall(64, fd_out, ar + for_var_off, for_var_len)
-            syscall(64, fd_out, " + 1", 4)
-            syscall(64, fd_out, sbuf + 1, 1)
+            put_out(fd_out, ar + for_var_off, for_var_len)
+            put_out(fd_out, " = ", 3)
+            put_out(fd_out, ar + for_var_off, for_var_len)
+            put_out(fd_out, " + 1", 4)
+            put_out(fd_out, sbuf + 1, 1)
             in_for = 0
 
          if sug_match(ar, s, eol, "struct ") == 1:
@@ -319,13 +344,13 @@ fun sug_run():
             else:
                if sug_match(ar, s, eol, "elif ") == 1:
                   sug_write_spaces(fd_out, ind + extra_ind, sbuf)
-                  syscall(64, fd_out, "else:", 5)
-                  syscall(64, fd_out, sbuf + 1, 1)
+                  put_out(fd_out, "else:", 5)
+                  put_out(fd_out, sbuf + 1, 1)
                   extra_ind = extra_ind + 3
                   sug_write_spaces(fd_out, ind + extra_ind, sbuf)
-                  syscall(64, fd_out, "if ", 3)
+                  put_out(fd_out, "if ", 3)
                   sug_emit_with_fields(fd_out, ar, s + 5, eol, ftab, load64(fcnt_ptr))
-                  syscall(64, fd_out, sbuf + 1, 1)
+                  put_out(fd_out, sbuf + 1, 1)
                else:
                   if sug_match(ar, s, eol, "for ") == 1:
                      vp = s + 4
@@ -343,17 +368,17 @@ fun sug_run():
                         cyc ep < eol and load8(ar + ep) != 58:
                            ep = ep + 1
                         sug_write_spaces(fd_out, ind + extra_ind, sbuf)
-                        syscall(64, fd_out, ar + vs, vl)
-                        syscall(64, fd_out, " = ", 3)
-                        syscall(64, fd_out, ar + rs, rp - rs)
-                        syscall(64, fd_out, sbuf + 1, 1)
+                        put_out(fd_out, ar + vs, vl)
+                        put_out(fd_out, " = ", 3)
+                        put_out(fd_out, ar + rs, rp - rs)
+                        put_out(fd_out, sbuf + 1, 1)
                         sug_write_spaces(fd_out, ind + extra_ind, sbuf)
-                        syscall(64, fd_out, "cyc ", 4)
-                        syscall(64, fd_out, ar + vs, vl)
-                        syscall(64, fd_out, " < ", 3)
-                        syscall(64, fd_out, ar + es, ep - es)
-                        syscall(64, fd_out, ":", 1)
-                        syscall(64, fd_out, sbuf + 1, 1)
+                        put_out(fd_out, "cyc ", 4)
+                        put_out(fd_out, ar + vs, vl)
+                        put_out(fd_out, " < ", 3)
+                        put_out(fd_out, ar + es, ep - es)
+                        put_out(fd_out, ":", 1)
+                        put_out(fd_out, sbuf + 1, 1)
                         for_var_off = vs
                         for_var_len = vl
                         for_ind = ind
@@ -361,7 +386,7 @@ fun sug_run():
                      else:
                         sug_write_spaces(fd_out, ind + extra_ind, sbuf)
                         sug_emit_with_fields(fd_out, ar, s, eol, ftab, load64(fcnt_ptr))
-                        syscall(64, fd_out, sbuf + 1, 1)
+                        put_out(fd_out, sbuf + 1, 1)
                   else:
                      if s < eol and ind == 0:
                         extra_ind = 0
@@ -373,30 +398,30 @@ fun sug_run():
                            eq = eq + 1
                         sug_write_spaces(fd_out, ind + extra_ind, sbuf)
                         sug_emit_with_fields(fd_out, ar, s, or_pos, ftab, load64(fcnt_ptr))
-                        syscall(64, fd_out, sbuf + 1, 1)
+                        put_out(fd_out, sbuf + 1, 1)
                         if eq < or_pos:
                            le = eq
                            cyc le > s and load8(ar + le - 1) == 32:
                               le = le - 1
                            sug_write_spaces(fd_out, ind + extra_ind, sbuf)
-                           syscall(64, fd_out, "if ", 3)
-                           syscall(64, fd_out, ar + s, le - s)
-                           syscall(64, fd_out, " != 0:", 6)
-                           syscall(64, fd_out, sbuf + 1, 1)
+                           put_out(fd_out, "if ", 3)
+                           put_out(fd_out, ar + s, le - s)
+                           put_out(fd_out, " != 0:", 6)
+                           put_out(fd_out, sbuf + 1, 1)
                            sug_write_spaces(fd_out, ind + extra_ind + 3, sbuf)
-                           syscall(64, fd_out, "return ", 7)
-                           syscall(64, fd_out, ar + s, le - s)
-                           syscall(64, fd_out, sbuf + 1, 1)
+                           put_out(fd_out, "return ", 7)
+                           put_out(fd_out, ar + s, le - s)
+                           put_out(fd_out, sbuf + 1, 1)
                      else:
                         if sug_match(ar, s, eol, "while ") == 1:
                            sug_write_spaces(fd_out, ind + extra_ind, sbuf)
-                           syscall(64, fd_out, "cyc ", 4)
+                           put_out(fd_out, "cyc ", 4)
                            sug_emit_with_fields(fd_out, ar, s + 6, eol, ftab, load64(fcnt_ptr))
                         else:
                            if sug_match(ar, s, eol, "fn ") == 1:
                               sug_write_spaces(fd_out, ind + extra_ind, sbuf)
-                              syscall(64, fd_out, "fun ", 4)
-                              syscall(64, fd_out, ar + s + 3, eol - (s + 3))
+                              put_out(fd_out, "fun ", 4)
+                              put_out(fd_out, ar + s + 3, eol - (s + 3))
                            else:
                               did_cmp = 0
                               if s < eol and load8(ar + s) != 35:
@@ -406,17 +431,17 @@ fun sug_run():
                                  if load64(fcnt_ptr) > 0 and s < eol and load8(ar + s) != 35:
                                     sug_emit_with_fields(fd_out, ar, s, eol, ftab, load64(fcnt_ptr))
                                  else:
-                                    syscall(64, fd_out, ar + s, eol - s)
-                        syscall(64, fd_out, sbuf + 1, 1)
+                                    put_out(fd_out, ar + s, eol - s)
+                        put_out(fd_out, sbuf + 1, 1)
          pos = eol + 1
 
    if in_for == 1:
       sug_write_spaces(fd_out, for_ind + 3 + extra_ind, sbuf)
-      syscall(64, fd_out, ar + for_var_off, for_var_len)
-      syscall(64, fd_out, " = ", 3)
-      syscall(64, fd_out, ar + for_var_off, for_var_len)
-      syscall(64, fd_out, " + 1", 4)
-      syscall(64, fd_out, sbuf + 1, 1)
+      put_out(fd_out, ar + for_var_off, for_var_len)
+      put_out(fd_out, " = ", 3)
+      put_out(fd_out, ar + for_var_off, for_var_len)
+      put_out(fd_out, " + 1", 4)
+      put_out(fd_out, sbuf + 1, 1)
 
    syscall(57, fd_out)
    say("INQ_SUGAR v0.4 LowRAM OK")

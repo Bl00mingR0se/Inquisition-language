@@ -6,6 +6,18 @@
 # Executes each stage sequentially via clone/execve/wait4 with wall-clock budget yield
 # Pure .inq | ARM64 Linux syscalls | Zero libc
 
+# reads until end of file or until cap bytes; a single read() may return less than asked
+fun read_full(fd, buf, cap):
+   n = 0
+   cyc n < cap:
+      got = syscall(63, fd, buf + n, cap - n)
+      if got < 0:
+         return got
+      if got == 0:
+         return n
+      n = n + got
+   return n
+
 fun print_u64(nbuf, v):
    if v == 0:
       syscall(64, 1, "0", 1)
@@ -84,8 +96,12 @@ if fd < 0:
    say("ERR:open_stages_list")
    return 1
 
-nread = syscall(63, fd, list_buf, 32000)
+nread = read_full(fd, list_buf, 32000)
 syscall(57, fd)
+if nread >= 32000:
+   syscall(215, arena, 65536)
+   say("ERR:stages_list_over_31999_bytes")
+   return 1
 if nread <= 0:
    syscall(215, arena, 65536)
    say("ERR:empty_stages_list")

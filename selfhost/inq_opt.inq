@@ -7,6 +7,13 @@
 #   2. Identity elimination:   x = y + 0     -> x = y   (+0, -0, *1, *0)
 #   3. Dead-branch removal:    if 0: / if 1 == 0: skips indented body
 
+# a short write (full disk) must not leave a silently cut file behind
+fun put_out(fd, p, n):
+   if syscall(64, fd, p, n) != n:
+      say("ERR:write_output")
+      syscall(93, 5)
+   return 0
+
 fun opt_match(buf, pos, end_pos, pat):
    i = 0
    cyc load8(pat + i) != 0:
@@ -95,25 +102,25 @@ fun opt_try_fold(fd_out, ar, pos, s, eol, st):
                res = v1 * v2
             if op_c == 47:
                res = v1 / v2
-            syscall(64, fd_out, ar + pos, (eq + 3) - pos)
+            put_out(fd_out, ar + pos, (eq + 3) - pos)
             opt_write_u64(fd_out, res, nbuf)
             store64(st + 0, load64(st + 0) + 1)
             return 1
          # Identity elimination: x + 0, x - 0, x * 1, x * 0
          if load64(ok2) == 1:
             if (op_c == 43 or op_c == 45) and v2 == 0:
-               syscall(64, fd_out, ar + pos, (eq + 3) - pos)
-               syscall(64, fd_out, ar + rs, le - rs)
+               put_out(fd_out, ar + pos, (eq + 3) - pos)
+               put_out(fd_out, ar + rs, le - rs)
                store64(st + 8, load64(st + 8) + 1)
                return 1
             if op_c == 42 and v2 == 1:
-               syscall(64, fd_out, ar + pos, (eq + 3) - pos)
-               syscall(64, fd_out, ar + rs, le - rs)
+               put_out(fd_out, ar + pos, (eq + 3) - pos)
+               put_out(fd_out, ar + rs, le - rs)
                store64(st + 8, load64(st + 8) + 1)
                return 1
             if op_c == 42 and v2 == 0:
-               syscall(64, fd_out, ar + pos, (eq + 3) - pos)
-               syscall(64, fd_out, "0", 1)
+               put_out(fd_out, ar + pos, (eq + 3) - pos)
+               put_out(fd_out, "0", 1)
                store64(st + 8, load64(st + 8) + 1)
                return 1
          return 0
@@ -203,8 +210,11 @@ fun opt_run():
    if fd_in < 0:
       syscall(215, ar, 524288)
       return 2
-   n = opt_read_stream(fd_in, ar, 262143)
+   n = opt_read_stream(fd_in, ar, 262144)
    syscall(57, fd_in)
+   if n >= 262144:
+      say("INQ_OPT FAIL: source is 256 KB or more")
+      syscall(93, 9)
    if n < 0:
       syscall(215, ar, 524288)
       return 3
@@ -242,8 +252,8 @@ fun opt_run():
             if s < eol and load8(ar + s) != 35:
                folded = opt_try_fold(fd_out, ar, pos, s, eol, st)
             if folded == 0:
-               syscall(64, fd_out, ar + pos, eol - pos)
-            syscall(64, fd_out, st + 96, 1)
+               put_out(fd_out, ar + pos, eol - pos)
+            put_out(fd_out, st + 96, 1)
          pos = eol + 1
 
    syscall(57, fd_out)

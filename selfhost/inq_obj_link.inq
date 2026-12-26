@@ -6,6 +6,18 @@
 # into 'linked.out.part' -> atomic rename to 'linked.out'
 # Pure .inq | ARM64 Linux syscalls | Zero libc | Bounded 128 KiB RAM
 
+# reads until end of file or until cap bytes; a single read() may return less than asked
+fun read_full(fd, buf, cap):
+   n = 0
+   cyc n < cap:
+      got = syscall(63, fd, buf + n, cap - n)
+      if got < 0:
+         return got
+      if got == 0:
+         return n
+      n = n + got
+   return n
+
 fun out_u64(dbuf, v):
    if v == 0:
       store8(dbuf, 48)
@@ -55,8 +67,12 @@ if fd_list < 0:
    say("ERR:open_chunks_list")
    return 1
 
-l_sz = syscall(63, fd_list, list_buf, 57000)
+l_sz = read_full(fd_list, list_buf, 57000)
 syscall(57, fd_list)
+if l_sz >= 57000:
+   syscall(215, arena, 131072)
+   say("ERR:chunks_list_over_56999_bytes")
+   return 1
 if l_sz <= 0:
    syscall(215, arena, 131072)
    say("ERR:empty_chunks_list")
