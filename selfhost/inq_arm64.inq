@@ -154,7 +154,7 @@ fun write_elf_hdr_pie(buf, code_end, ro_off, ro_len, sh_off):
    put_u32(buf, 344, 1685382481)
    put_u32(buf, 348, 6)
    put_u64(buf, 392, 16)
-   # PHDR 6: PT_NOTE (.note.gnu.property: BTI)
+   # PHDR 6: PT_NOTE (.note.gnu.property: BTI | PAC)
    put_u32(buf, 400, 4)
    put_u32(buf, 404, 4)
    put_u64(buf, 408, note_off)
@@ -164,6 +164,76 @@ fun write_elf_hdr_pie(buf, code_end, ro_off, ro_len, sh_off):
    put_u64(buf, 440, note_len)
    put_u64(buf, 448, 8)
    return 464
+
+fun write_bionic_interp_str(buf, off):
+   # "/system/bin/linker64\0" (21 bytes)
+   store8(buf + off + 0, 47)
+   store8(buf + off + 1, 115)
+   store8(buf + off + 2, 121)
+   store8(buf + off + 3, 115)
+   store8(buf + off + 4, 116)
+   store8(buf + off + 5, 101)
+   store8(buf + off + 6, 109)
+   store8(buf + off + 7, 47)
+   store8(buf + off + 8, 98)
+   store8(buf + off + 9, 105)
+   store8(buf + off + 10, 110)
+   store8(buf + off + 11, 47)
+   store8(buf + off + 12, 108)
+   store8(buf + off + 13, 105)
+   store8(buf + off + 14, 110)
+   store8(buf + off + 15, 107)
+   store8(buf + off + 16, 101)
+   store8(buf + off + 17, 114)
+   store8(buf + off + 18, 54)
+   store8(buf + off + 19, 52)
+   store8(buf + off + 20, 0)
+   return 21
+
+fun write_bionic_dynstr(buf, off):
+   # "\0libc.so\0" (9 bytes; offset 1 = "libc.so")
+   store8(buf + off + 0, 0)
+   store8(buf + off + 1, 108)
+   store8(buf + off + 2, 105)
+   store8(buf + off + 3, 98)
+   store8(buf + off + 4, 99)
+   store8(buf + off + 5, 46)
+   store8(buf + off + 6, 115)
+   store8(buf + off + 7, 111)
+   store8(buf + off + 8, 0)
+   return 9
+
+fun write_bionic_dynsym(buf, off):
+   # 24-byte null Elf64_Sym entry (STN_UNDEF)
+   i = 0
+   cyc i < 24:
+      store8(buf + off + i, 0)
+      i = i + 1
+   return 24
+
+fun write_bionic_dynamic_full(buf, dyn_off, dynstr_va, dynsym_va):
+   # 144-byte .dynamic for opt-in Bionic PT_INTERP mode:
+   # DT_NEEDED(libc.so), DT_STRTAB, DT_STRSZ, DT_SYMTAB, DT_SYMENT,
+   # DT_BIND_NOW, DT_FLAGS(BIND_NOW), DT_FLAGS_1(NOW|PIE), DT_NULL
+   put_u64(buf, dyn_off + 0, 1)
+   put_u64(buf, dyn_off + 8, 1)
+   put_u64(buf, dyn_off + 16, 5)
+   put_u64(buf, dyn_off + 24, dynstr_va)
+   put_u64(buf, dyn_off + 32, 10)
+   put_u64(buf, dyn_off + 40, 9)
+   put_u64(buf, dyn_off + 48, 6)
+   put_u64(buf, dyn_off + 56, dynsym_va)
+   put_u64(buf, dyn_off + 64, 11)
+   put_u64(buf, dyn_off + 72, 24)
+   put_u64(buf, dyn_off + 80, 24)
+   put_u64(buf, dyn_off + 88, 0)
+   put_u64(buf, dyn_off + 96, 30)
+   put_u64(buf, dyn_off + 104, 8)
+   put_u64(buf, dyn_off + 112, 1879048187)
+   put_u64(buf, dyn_off + 120, 134217729)
+   put_u64(buf, dyn_off + 128, 0)
+   put_u64(buf, dyn_off + 136, 0)
+   return 144
 
 fun emit_mrs_tpidr_el0(ar, rt):
    # MRS Xt, TPIDR_EL0 (Bionic TLS slots 0..7 reserved; user slots start at +64)
@@ -483,19 +553,40 @@ fun emit_ro_addr(ar, rd, ro_off):
    emit_movk16(ar, rd, 0)
    return 0
 
+fun emit_arm64_canary_load_x16(ar):
+   # x16 = 0x5A3C96E1F0B4D287 ^ x19 (ASLR-mixed stack guard)
+   emit_movz(ar, 16, 53895)
+   emit_movk16(ar, 16, 61620)
+   emit_movk32(ar, 16, 38625)
+   emit_movk48(ar, 16, 23100)
+   emit32(ar, 3390243344)
+   return 0
+
 fun emit_fn_prologue(ar):
-   # bti c (hint #34) for AArch64 Branch Target Identification
+   # bti c (hint #34) + paciasp (hint #25) for AArch64 BTI + PAC
    emit32(ar, 3573752927)
+   emit32(ar, 3573752639)
    emit32(ar, 2847898621)
    emit32(ar, 2847888371)
-   emit32(ar, 3508536319)
+   emit32(ar, 3508552703)
    emit32(ar, 2432697331)
+   # stack-protector canary: str x16, [x19, #2048]
+   emit_arm64_canary_load_x16(ar)
+   emit32(ar, 4177789552)
    return 0
 
 fun emit_fn_epilogue(ar):
-   emit32(ar, 2434794495)
+   # stack-protector canary verify: ldr x17, [x19, #2048]; cmp x16, x17; b.eq +8; brk #0x55aa
+   emit_arm64_canary_load_x16(ar)
+   emit32(ar, 4181983857)
+   emit32(ar, 3943760415)
+   emit32(ar, 1409286208)
+   emit32(ar, 3559568704)
+   emit32(ar, 2434810879)
    emit32(ar, 2831242227)
    emit32(ar, 2831252477)
+   # autiasp (hint #29) authenticates x30 before ret
+   emit32(ar, 3573752767)
    emit32(ar, 3596551104)
    return 0
 
@@ -1535,7 +1626,7 @@ fun main_arm64():
    cyc zp < relro_off:
       store8(elf + zp, 0)
       zp = zp + 1
-   # .note.gnu.property (NT_GNU_PROPERTY_TYPE_0: AArch64 BTI)
+   # .note.gnu.property (NT_GNU_PROPERTY_TYPE_0: AArch64 BTI | PAC)
    put_u32(elf, note_off + 0, 4)
    put_u32(elf, note_off + 4, 16)
    put_u32(elf, note_off + 8, 5)
@@ -1545,7 +1636,7 @@ fun main_arm64():
    store8(elf + note_off + 15, 0)
    put_u32(elf, note_off + 16, 3221225472)
    put_u32(elf, note_off + 20, 4)
-   put_u32(elf, note_off + 24, 1)
+   put_u32(elf, note_off + 24, 3)
    put_u32(elf, note_off + 28, 0)
    write_dyn_bind_now(elf, relro_off)
    str_off = relro_off + dyn_len
