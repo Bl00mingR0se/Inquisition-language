@@ -923,7 +923,7 @@ fun loop_top(ar):
    k = load64(ar + 65664 + 32)
    cyc k > 0:
       k = k - 1
-      if load64(ar + 69888 + k * 24) == 4:
+      if load64(ar + 2293760 + k * 24) == 4:
          return k
    return 0 - 1
 fun is_top_var(ar, no, nl):
@@ -1573,7 +1573,7 @@ fun loop_jump(ar, op, at):
    flush_defers_from(ar, lp + 1)
    dp = emit_jmp_ph(ar)
    if op == 19:
-      patch_rel32(ar, dp, load64(ar + 69888 + lp * 24 + 16))
+      patch_rel32(ar, dp, load64(ar + 2293760 + lp * 24 + 16))
       return 0
    n = load64(ar + 2240584)
    if n >= 256:
@@ -1588,7 +1588,7 @@ fun compile_ir(ar):
    ir_base = ar + 131072
    nir = load64(st + 80)
    check_program(ar)
-   ctrl = ar + 69888
+   ctrl = ar + 2293760
    store64(ar + 1572864, 0)
 
    store64(st + 0, 512)
@@ -1668,6 +1668,9 @@ fun compile_ir(ar):
                               emit_expr(ar, ta, tb)
                               dp = emit_jz_ph(ar)
                               ct = load64(st + 32)
+                              if ct >= 65536:
+                                 say("EMIT_FAIL block_depth_cap_65536")
+                                 syscall(93, 9)
                               store64(ctrl + ct * 24, 3)
                               store64(ctrl + ct * 24 + 8, dp)
                               store64(ctrl + ct * 24 + 16, 0)
@@ -1675,6 +1678,9 @@ fun compile_ir(ar):
                            else:
                               if op == 14:
                                  ct = load64(st + 32)
+                                 if ct >= 65536:
+                                    say("EMIT_FAIL block_depth_cap_65536")
+                                    syscall(93, 9)
                                  store64(ctrl + ct * 24, 7)
                                  store64(ctrl + ct * 24 + 8, skip_else_dp)
                                  store64(ctrl + ct * 24 + 16, 0)
@@ -1685,6 +1691,9 @@ fun compile_ir(ar):
                                     emit_expr(ar, ta, tb)
                                     dp = emit_jz_ph(ar)
                                     ct = load64(st + 32)
+                                    if ct >= 65536:
+                                       say("EMIT_FAIL block_depth_cap_65536")
+                                       syscall(93, 9)
                                     store64(ctrl + ct * 24, 4)
                                     store64(ctrl + ct * 24 + 8, dp)
                                     store64(ctrl + ct * 24 + 16, ltop)
@@ -1770,6 +1779,9 @@ fun compile_ir(ar):
                            emit_expr(ar, ta, tb)
                            dp = emit_jz_ph(ar)
                            ct = load64(st + 32)
+                           if ct >= 65536:
+                              say("EMIT_FAIL block_depth_cap_65536")
+                              syscall(93, 9)
                            store64(ctrl + ct * 24, 3)
                            store64(ctrl + ct * 24 + 8, dp)
                            store64(ctrl + ct * 24 + 16, 0)
@@ -1777,6 +1789,9 @@ fun compile_ir(ar):
                         else:
                            if op == 14:
                               ct = load64(st + 32)
+                              if ct >= 65536:
+                                 say("EMIT_FAIL block_depth_cap_65536")
+                                 syscall(93, 9)
                               store64(ctrl + ct * 24, 7)
                               store64(ctrl + ct * 24 + 8, skip_else_dp)
                               store64(ctrl + ct * 24 + 16, 0)
@@ -1787,6 +1802,9 @@ fun compile_ir(ar):
                                  emit_expr(ar, ta, tb)
                                  dp = emit_jz_ph(ar)
                                  ct = load64(st + 32)
+                                 if ct >= 65536:
+                                    say("EMIT_FAIL block_depth_cap_65536")
+                                    syscall(93, 9)
                                  store64(ctrl + ct * 24, 4)
                                  store64(ctrl + ct * 24 + 8, dp)
                                  store64(ctrl + ct * 24 + 16, ltop)
@@ -1825,7 +1843,7 @@ fun compile_ir(ar):
    return 0
 
 fun main_win64():
-   ar = syscall(222, 0, 2293760, 3, 34, 0 - 1, 0)
+   ar = syscall(222, 0, 3866624, 3, 34, 0 - 1, 0)
    if ar == 0 or ar == 0 - 1:
       return 1
    st = ar + 65664
@@ -1836,7 +1854,7 @@ fun main_win64():
 
    fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_src < 0:
-      syscall(215, ar, 2293760)
+      syscall(215, ar, 3866624)
       return 2
    sread = syscall(63, fd_src, ar, 65535)
    if sread >= 65535:
@@ -1844,14 +1862,14 @@ fun main_win64():
       syscall(93, 9)
    syscall(57, fd_src)
    if sread < 0:
-      syscall(215, ar, 2293760)
+      syscall(215, ar, 3866624)
       return 3
    store8(ar + sread, 0)
    store64(st + 64, sread)
 
    fd_ir = syscall(56, 0 - 100, "ir.tmp", 0, 0)
    if fd_ir < 0:
-      syscall(215, ar, 2293760)
+      syscall(215, ar, 3866624)
       return 4
    ir_read = syscall(63, fd_ir, ar + 131072, 131072)
    if ir_read >= 131072:
@@ -1859,13 +1877,13 @@ fun main_win64():
       syscall(93, 9)
    syscall(57, fd_ir)
    if ir_read <= 0:
-      syscall(215, ar, 2293760)
+      syscall(215, ar, 3866624)
       return 5
    store64(st + 80, ir_read / 32)
 
    fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
-      syscall(215, ar, 2293760)
+      syscall(215, ar, 3866624)
       return 6
    tread = syscall(63, fd_tok, ar + 262144, 524280)
    if tread >= 524280:
@@ -1873,7 +1891,7 @@ fun main_win64():
       syscall(93, 9)
    syscall(57, fd_tok)
    if tread <= 0:
-      syscall(215, ar, 2293760)
+      syscall(215, ar, 3866624)
       return 7
    store64(st + 72, tread / 24)
 
@@ -1907,13 +1925,13 @@ fun main_win64():
 
    fd_out = syscall(56, 0 - 100, "out.exe.part", 577, 493)
    if fd_out < 0:
-      syscall(215, ar, 2293760)
+      syscall(215, ar, 3866624)
       return 8
    syscall(64, fd_out, pe, 74240)
    syscall(57, fd_out)
    rc = syscall(38, 0 - 100, "out.exe.part", 0 - 100, "out.exe")
    if rc < 0:
-      syscall(215, ar, 2293760)
+      syscall(215, ar, 3866624)
       return 9
 
    nbuf = ar + 65536
@@ -1925,7 +1943,7 @@ fun main_win64():
    syscall(64, 1, " fn=", 4)
    print_u64(nbuf, load64(st + 16))
    say("")
-   syscall(215, ar, 2293760)
+   syscall(215, ar, 3866624)
    return 0
 
 return main_win64()

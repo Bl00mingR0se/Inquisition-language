@@ -240,7 +240,7 @@ fun parse_file(arena):
 
    rec = arena + 2097408
    nbuf = arena + 2097472
-   blk_stk = arena + 2097664
+   blk_stk = arena + 14745600
    btop = 0
    chain = 0 - 1
    ir_cnt = 0
@@ -248,6 +248,9 @@ fun parse_file(arena):
    pos = 0
 
    cyc pos < ntok:
+      if btop >= 65535:
+         say("PARSE_FAIL block_depth_cap_65536")
+         return 9
       k = tok_kind(tbase, pos)
       if k == 9:
          pos = ntok
@@ -268,7 +271,7 @@ fun parse_file(arena):
                         emit_ir(fd_out, rec, 16, bk, 0)
                   ir_cnt = ir_cnt + 1
                   if bk == 3 or bk == 7:
-                     nsyn = load64(arena + 2129920 + btop * 8)
+                     nsyn = load64(arena + 15269888 + btop * 8)
                      more = 0
                      if bk == 3:
                         if tok_word(arena, tbase, pos + 1, "elif") == 1 or tok_word(arena, tbase, pos + 1, "else") == 1:
@@ -374,7 +377,7 @@ fun parse_file(arena):
                                                 emit_ir(fd_out, rec, 14, 0, 0)
                                                 ir_cnt = ir_cnt + 1
                                                 nsyn = chain + 1
-                                             store64(arena + 2129920 + btop * 8, nsyn)
+                                             store64(arena + 15269888 + btop * 8, nsyn)
                                              chain = 0 - 1
                                              emit_ir(fd_out, rec, 13, pos + 1, lend)
                                              ir_cnt = ir_cnt + 1
@@ -389,7 +392,7 @@ fun parse_file(arena):
                                                    perr(arena, o, "else without a matching if")
                                                 if pos + 2 < lend:
                                                    perr(arena, o, "else takes no condition; use elif")
-                                                store64(arena + 2129920 + btop * 8, chain)
+                                                store64(arena + 15269888 + btop * 8, chain)
                                                 chain = 0 - 1
                                                 emit_ir(fd_out, rec, 14, 0, 0)
                                                 ir_cnt = ir_cnt + 1
@@ -450,7 +453,7 @@ fun parse_file(arena):
             emit_ir(fd_out, rec, 16, bk, 0)
       ir_cnt = ir_cnt + 1
       if bk == 3 or bk == 7:
-         ir_cnt = ir_cnt + close_chain(fd_out, rec, load64(arena + 2129920 + btop * 8))
+         ir_cnt = ir_cnt + close_chain(fd_out, rec, load64(arena + 15269888 + btop * 8))
    syscall(57, fd_out)
 
    rc = syscall(38, 0 - 100, "ir.tmp.part", 0 - 100, "ir.tmp")

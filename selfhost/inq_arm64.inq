@@ -1577,7 +1577,7 @@ fun loop_top(ar):
    k = load64(ar + 2101248 + 32)
    cyc k > 0:
       k = k - 1
-      if load64(ar + 2105408 + k * 24) == 4:
+      if load64(ar + 31981568 + k * 24) == 4:
          return k
    return 0 - 1
 fun is_top_var(ar, no, nl):
@@ -2599,7 +2599,7 @@ fun loop_jump(ar, op, at):
    flush_defers_from(ar, lp + 1)
    dp = emit32(ar, 335544320)
    if op == 19:
-      emit_b(ar, dp, load64(ar + 2105408 + lp * 24 + 16))
+      emit_b(ar, dp, load64(ar + 31981568 + lp * 24 + 16))
       return 0
    n = load64(ar + 2101416)
    if n >= 1024:
@@ -2614,7 +2614,7 @@ fun compile_ir(ar):
    ir_base = ar + 2267136
    nir = load64(st + 80)
    check_program(ar)
-   ctrl = ar + 2105408
+   ctrl = ar + 31981568
 
    imp_n = load_externs_from_tokens(ar)
    so_fd = syscall(56, 0 - 100, "so.flag", 0, 0)
@@ -2723,6 +2723,9 @@ fun compile_ir(ar):
                               emit_expr(ar, ta, tb)
                               bp = emit32(ar, 3019898880)
                               ct = load64(st + 32)
+                              if ct >= 65536:
+                                 say("EMIT_FAIL block_depth_cap_65536")
+                                 syscall(93, 9)
                               store64(ctrl + ct * 24, 3)
                               store64(ctrl + ct * 24 + 8, bp)
                               store64(ctrl + ct * 24 + 16, 0)
@@ -2732,6 +2735,9 @@ fun compile_ir(ar):
                                  # JMP over else was emitted on preceding BLOCK_END(3)
                                  jp = skip_else_patch
                                  ct = load64(st + 32)
+                                 if ct >= 65536:
+                                    say("EMIT_FAIL block_depth_cap_65536")
+                                    syscall(93, 9)
                                  store64(ctrl + ct * 24, 7)
                                  store64(ctrl + ct * 24 + 8, jp)
                                  store64(ctrl + ct * 24 + 16, 0)
@@ -2742,6 +2748,9 @@ fun compile_ir(ar):
                                     emit_expr(ar, ta, tb)
                                     bp = emit32(ar, 3019898880)
                                     ct = load64(st + 32)
+                                    if ct >= 65536:
+                                       say("EMIT_FAIL block_depth_cap_65536")
+                                       syscall(93, 9)
                                     store64(ctrl + ct * 24, 4)
                                     store64(ctrl + ct * 24 + 8, bp)
                                     store64(ctrl + ct * 24 + 16, ltop)
@@ -2835,6 +2844,9 @@ fun compile_ir(ar):
                            emit_expr(ar, ta, tb)
                            bp = emit32(ar, 3019898880)
                            ct = load64(st + 32)
+                           if ct >= 65536:
+                              say("EMIT_FAIL block_depth_cap_65536")
+                              syscall(93, 9)
                            store64(ctrl + ct * 24, 3)
                            store64(ctrl + ct * 24 + 8, bp)
                            store64(ctrl + ct * 24 + 16, 0)
@@ -2843,6 +2855,9 @@ fun compile_ir(ar):
                            if op == 14:
                               jp = skip_else_patch
                               ct = load64(st + 32)
+                              if ct >= 65536:
+                                 say("EMIT_FAIL block_depth_cap_65536")
+                                 syscall(93, 9)
                               store64(ctrl + ct * 24, 7)
                               store64(ctrl + ct * 24 + 8, jp)
                               store64(ctrl + ct * 24 + 16, 0)
@@ -2853,6 +2868,9 @@ fun compile_ir(ar):
                                  emit_expr(ar, ta, tb)
                                  bp = emit32(ar, 3019898880)
                                  ct = load64(st + 32)
+                                 if ct >= 65536:
+                                    say("EMIT_FAIL block_depth_cap_65536")
+                                    syscall(93, 9)
                                  store64(ctrl + ct * 24, 4)
                                  store64(ctrl + ct * 24 + 8, bp)
                                  store64(ctrl + ct * 24 + 16, ltop)

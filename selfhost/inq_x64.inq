@@ -979,7 +979,7 @@ fun loop_top(ar):
    k = load64(ar + 2101248 + 32)
    cyc k > 0:
       k = k - 1
-      if load64(ar + 2105408 + k * 24) == 4:
+      if load64(ar + 31457280 + k * 24) == 4:
          return k
    return 0 - 1
 fun is_top_var(ar, no, nl):
@@ -1743,7 +1743,7 @@ fun loop_jump(ar, op, at):
    flush_defers_from(ar, lp + 1)
    dp = emit_jmp_ph(ar)
    if op == 19:
-      patch_rel32(ar, dp, load64(ar + 2105408 + lp * 24 + 16))
+      patch_rel32(ar, dp, load64(ar + 31457280 + lp * 24 + 16))
       return 0
    n = load64(ar + 2101416)
    if n >= 1024:
@@ -1758,7 +1758,7 @@ fun compile_ir(ar):
    ir_base = ar + 2267136
    nir = load64(st + 80)
    check_program(ar)
-   ctrl = ar + 2105408
+   ctrl = ar + 31457280
    store64(ar + 29884416, 0)
 
    store64(st + 0, 464)
@@ -1834,6 +1834,9 @@ fun compile_ir(ar):
                               emit_expr(ar, ta, tb)
                               dp = emit_jz_ph(ar)
                               ct = load64(st + 32)
+                              if ct >= 65536:
+                                 say("EMIT_FAIL block_depth_cap_65536")
+                                 syscall(60, 9)
                               store64(ctrl + ct * 24, 3)
                               store64(ctrl + ct * 24 + 8, dp)
                               store64(ctrl + ct * 24 + 16, 0)
@@ -1841,6 +1844,9 @@ fun compile_ir(ar):
                            else:
                               if op == 14:
                                  ct = load64(st + 32)
+                                 if ct >= 65536:
+                                    say("EMIT_FAIL block_depth_cap_65536")
+                                    syscall(60, 9)
                                  store64(ctrl + ct * 24, 7)
                                  store64(ctrl + ct * 24 + 8, skip_else_dp)
                                  store64(ctrl + ct * 24 + 16, 0)
@@ -1851,6 +1857,9 @@ fun compile_ir(ar):
                                     emit_expr(ar, ta, tb)
                                     dp = emit_jz_ph(ar)
                                     ct = load64(st + 32)
+                                    if ct >= 65536:
+                                       say("EMIT_FAIL block_depth_cap_65536")
+                                       syscall(60, 9)
                                     store64(ctrl + ct * 24, 4)
                                     store64(ctrl + ct * 24 + 8, dp)
                                     store64(ctrl + ct * 24 + 16, ltop)
@@ -1942,6 +1951,9 @@ fun compile_ir(ar):
                            emit_expr(ar, ta, tb)
                            dp = emit_jz_ph(ar)
                            ct = load64(st + 32)
+                           if ct >= 65536:
+                              say("EMIT_FAIL block_depth_cap_65536")
+                              syscall(60, 9)
                            store64(ctrl + ct * 24, 3)
                            store64(ctrl + ct * 24 + 8, dp)
                            store64(ctrl + ct * 24 + 16, 0)
@@ -1949,6 +1961,9 @@ fun compile_ir(ar):
                         else:
                            if op == 14:
                               ct = load64(st + 32)
+                              if ct >= 65536:
+                                 say("EMIT_FAIL block_depth_cap_65536")
+                                 syscall(60, 9)
                               store64(ctrl + ct * 24, 7)
                               store64(ctrl + ct * 24 + 8, skip_else_dp)
                               store64(ctrl + ct * 24 + 16, 0)
@@ -1959,6 +1974,9 @@ fun compile_ir(ar):
                                  emit_expr(ar, ta, tb)
                                  dp = emit_jz_ph(ar)
                                  ct = load64(st + 32)
+                                 if ct >= 65536:
+                                    say("EMIT_FAIL block_depth_cap_65536")
+                                    syscall(60, 9)
                                  store64(ctrl + ct * 24, 4)
                                  store64(ctrl + ct * 24 + 8, dp)
                                  store64(ctrl + ct * 24 + 16, ltop)
