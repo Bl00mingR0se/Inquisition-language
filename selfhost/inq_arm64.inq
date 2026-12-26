@@ -933,6 +933,169 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit32(ar, 4165011424)
       emit32(ar, 4177526785)
       return 0
+   if match_kw(ar + name_off, name_len, "load16") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 2034237440)
+      return 0
+   if match_kw(ar + name_off, name_len, "load32") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 3107979264)
+      return 0
+   if match_kw(ar + name_off, name_len, "loads8") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 964689920)
+      return 0
+   if match_kw(ar + name_off, name_len, "loads16") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 2038431744)
+      return 0
+   if match_kw(ar + name_off, name_len, "loads32") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 3112173568)
+      return 0
+   if match_kw(ar + name_off, name_len, "store16") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 2030043137)
+      return 0
+   if match_kw(ar + name_off, name_len, "store32") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 3103784961)
+      return 0
+   if match_kw(ar + name_off, name_len, "fload32") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 3107979264)
+      return 0
+   if match_kw(ar + name_off, name_len, "fload64") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 4181721088)
+      return 0
+   if match_kw(ar + name_off, name_len, "fstore32") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 3103784961)
+      return 0
+   if match_kw(ar + name_off, name_len, "fstore64") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 4177526785)
+      return 0
+   if match_kw(ar + name_off, name_len, "fadd") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 2657550336)
+      emit32(ar, 2657550369)
+      emit32(ar, 509683712)
+      emit32(ar, 2657484800)
+      return 0
+   if match_kw(ar + name_off, name_len, "fsub") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 2657550336)
+      emit32(ar, 2657550369)
+      emit32(ar, 509687808)
+      emit32(ar, 2657484800)
+      return 0
+   if match_kw(ar + name_off, name_len, "fmul") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 2657550336)
+      emit32(ar, 2657550369)
+      emit32(ar, 509675520)
+      emit32(ar, 2657484800)
+      return 0
+   if match_kw(ar + name_off, name_len, "fdiv") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 2657550336)
+      emit32(ar, 2657550369)
+      emit32(ar, 509679616)
+      emit32(ar, 2657484800)
+      return 0
+   if match_kw(ar + name_off, name_len, "fneg") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 2657550336)
+      emit32(ar, 509689856)
+      emit32(ar, 2657484800)
+      return 0
+   if match_kw(ar + name_off, name_len, "i2f64") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 2657222656)
+      emit32(ar, 2657484800)
+      return 0
+   if match_kw(ar + name_off, name_len, "f642i") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 2657550336)
+      emit32(ar, 2658664448)
+      return 0
+   if match_kw(ar + name_off, name_len, "f32_to_f64") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 505872384)
+      emit32(ar, 505593856)
+      emit32(ar, 2657484800)
+      return 0
+   if match_kw(ar + name_off, name_len, "f64_to_f32") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 2657550336)
+      emit32(ar, 509755392)
+      emit32(ar, 505806848)
+      return 0
+   if match_kw(ar + name_off, name_len, "atomic_load") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 3370122240)
+      return 0
+   if match_kw(ar + name_off, name_len, "atomic_store") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 3365927937)
+      return 0
+   if match_kw(ar + name_off, name_len, "atomic_add") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 3361733634)
+      emit32(ar, 2332098627)
+      emit32(ar, 3355769859)
+      emit32(ar, 905969572)
+      emit32(ar, 2852258784)
+      return 0
+   if match_kw(ar + name_off, name_len, "atomic_xchg") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 3361733634)
+      emit32(ar, 3355769857)
+      emit32(ar, 905969604)
+      emit32(ar, 2852258784)
+      return 0
+   if match_kw(ar + name_off, name_len, "atomic_cas") == 1:
+      emit32(ar, 4165011426)
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 3361733635)
+      emit32(ar, 3942711423)
+      emit32(ar, 1409286241)
+      emit32(ar, 3355769858)
+      emit32(ar, 905969540)
+      emit32(ar, 2852324320)
+      return 0
+   if match_kw(ar + name_off, name_len, "fence") == 1:
+      emit32(ar, 3573758911)
+      return 0
+   if match_kw(ar + name_off, name_len, "tls_get") == 1:
+      emit32(ar, 3577466944)
+      return 0
+   if match_kw(ar + name_off, name_len, "tls_set") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 3575369792)
+      return 0
+   if match_kw(ar + name_off, name_len, "callp") == 1:
+      k = nargs - 1
+      cyc k >= 1:
+         emit32(ar, 4165011424 + (k - 1))
+         k = k - 1
+      emit32(ar, 4165011424 + 16)
+      emit32(ar, 3594453504)
+      return 0
    if match_kw(ar + name_off, name_len, "syscall") == 1:
       k = nargs - 1
       cyc k >= 1:
