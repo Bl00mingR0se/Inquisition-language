@@ -1262,10 +1262,39 @@ fun main_arm64():
    ro_off = ((code_end + 16383) / 16384) * 16384
    str_off_chk = ro_off + ro_len
    sh_off_chk = ((str_off_chk + 25 + 7) / 8) * 8
-   if sh_off_chk + 256 > 2818048:
+   need_sz = sh_off_chk + 256
+   # Determine ARM64 ELF guard from live sysinfo (syscall 179), capped at 20 GiB
+   max_elf = 2818048
+   si_buf = ar + 524288
+   if syscall(179, si_buf) == 0:
+      mu = load64(si_buf + 104) % 4294967296
+      if mu == 0:
+         mu = 1
+      fr = load64(si_buf + 40)
+      if fr > 0:
+         dyn_cap = fr * mu
+         if dyn_cap > 21474836480:
+            dyn_cap = 21474836480
+         if dyn_cap > max_elf:
+            max_elf = dyn_cap
+   if need_sz > max_elf:
       say("OVF:elf_sz")
       syscall(215, ar, 8388608)
       return 10
+   big_elf = 0
+   big_map_sz = 0
+   if need_sz > 2818048:
+      big_map_sz = ((need_sz + 16383) / 16384) * 16384
+      big_elf = syscall(222, 0, big_map_sz, 3, 34, 0 - 1, 0)
+      if big_elf <= 0:
+         say("OVF:elf_mmap")
+         syscall(215, ar, 8388608)
+         return 10
+      ci = 0
+      cyc ci < code_end:
+         store8(big_elf + ci, load8(elf + ci))
+         ci = ci + 1
+      elf = big_elf
    zp = code_end
    cyc zp < ro_off:
       store8(elf + zp, 0)
@@ -1337,11 +1366,15 @@ fun main_arm64():
 
    fd_out = syscall(56, 0 - 100, "out.elf.part", 577, 493)
    if fd_out < 0:
+      if big_elf > 0:
+         syscall(215, big_elf, big_map_sz)
       return 8
    syscall(64, fd_out, elf, total_sz)
    syscall(57, fd_out)
    rc = syscall(38, 0 - 100, "out.elf.part", 0 - 100, "out.elf")
    if rc < 0:
+      if big_elf > 0:
+         syscall(215, big_elf, big_map_sz)
       return 9
    syscall(53, 0 - 100, "out.elf", 493, 0)
 
@@ -1356,6 +1389,8 @@ fun main_arm64():
    syscall(64, 1, " fn=", 4)
    print_u64(nbuf, load64(st + 16))
    say("")
+   if big_elf > 0:
+      syscall(215, big_elf, big_map_sz)
    syscall(215, ar, 8388608)
    return 0
 
