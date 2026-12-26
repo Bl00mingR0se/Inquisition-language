@@ -34,9 +34,32 @@ fun put_u64(buf, off, v):
       i = i + 1
    return off + 8
 
+fun load32_u(buf, off):
+   b0 = load8(buf + off + 0)
+   b1 = load8(buf + off + 1)
+   b2 = load8(buf + off + 2)
+   b3 = load8(buf + off + 3)
+   return b0 + (b1 * 256) + (b2 * 65536) + (b3 * 16777216)
+
 fun emit32(ar, insn):
    st = ar + 524416
    pos = load64(st + 0)
+   if pos >= 468:
+      if insn == 4165011424:
+         prev = load32_u(ar + 1900544, pos - 4)
+         if prev == 4162785248:
+            store64(st + 0, pos - 4)
+            return pos - 4
+      if insn == 4165011425:
+         prev = load32_u(ar + 1900544, pos - 4)
+         if prev == 4162785248:
+            put_u32(ar + 1900544, pos - 4, 2852127713)
+            return pos - 4
+      if insn == 4165011426:
+         prev = load32_u(ar + 1900544, pos - 4)
+         if prev == 4162785248:
+            put_u32(ar + 1900544, pos - 4, 2852127714)
+            return pos - 4
    put_u32(ar + 1900544, pos, insn)
    store64(st + 0, pos + 4)
    return pos
