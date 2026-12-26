@@ -262,7 +262,7 @@ fun sha256_file(ctx, buf, path, out_hex):
    cyc 1 == 1:
       n = syscall(63, fd, buf, 65536)
       if n <= 0:
-         break
+         stop
       sha256_update(ctx, buf, n)
    syscall(57, fd)
    sha256_finalize_hex(ctx, out_hex)

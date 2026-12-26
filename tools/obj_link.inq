@@ -23,7 +23,7 @@ fun lnk_append_file(fd_out, chunk_path, io_buf, cleanup):
    cyc 1 == 1:
       n = syscall(63, fd_in, io_buf, 65536)
       if n <= 0:
-         break
+         stop
       syscall(64, fd_out, io_buf, n)
       bytes = bytes + n
    syscall(57, fd_in)

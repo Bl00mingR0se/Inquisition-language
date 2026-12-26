@@ -35,7 +35,7 @@ fun img_stream_copy(fd_in, fd_out, buf):
    cyc 1 == 1:
       n = syscall(63, fd_in, buf, 65536)
       if n <= 0:
-         break
+         stop
       syscall(64, fd_out, buf, n)
       total = total + n
    return total
