@@ -1218,38 +1218,47 @@ fun main_arm64():
 
    fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_src < 0:
+      syscall(215, ar, 8388608)
       return 2
    sread = syscall(63, fd_src, ar, 524287)
    syscall(57, fd_src)
    if sread >= 524287:
       say("EMIT_FAIL src_cap_512KB")
+      syscall(215, ar, 8388608)
       return 9
    if sread < 0:
+      syscall(215, ar, 8388608)
       return 3
    store8(ar + sread, 0)
    store64(st + 64, sread)
 
    fd_ir = syscall(56, 0 - 100, "ir.tmp", 0, 0)
    if fd_ir < 0:
+      syscall(215, ar, 8388608)
       return 4
    ir_read = syscall(63, fd_ir, ar + 589824, 1048576)
    syscall(57, fd_ir)
    if ir_read >= 1048576:
       say("EMIT_FAIL ir_cap_1MB")
+      syscall(215, ar, 8388608)
       return 9
    if ir_read <= 0:
+      syscall(215, ar, 8388608)
       return 5
    store64(st + 80, ir_read / 32)
 
    fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
+      syscall(215, ar, 8388608)
       return 6
    tread = syscall(63, fd_tok, ar + 4718592, 3145728)
    syscall(57, fd_tok)
    if tread >= 3145728:
       say("EMIT_FAIL tok_cap_3MB")
+      syscall(215, ar, 8388608)
       return 9
    if tread <= 0:
+      syscall(215, ar, 8388608)
       return 7
    store64(st + 72, tread / 24)
 
@@ -1368,6 +1377,7 @@ fun main_arm64():
    if fd_out < 0:
       if big_elf > 0:
          syscall(215, big_elf, big_map_sz)
+      syscall(215, ar, 8388608)
       return 8
    syscall(64, fd_out, elf, total_sz)
    syscall(57, fd_out)
@@ -1375,6 +1385,7 @@ fun main_arm64():
    if rc < 0:
       if big_elf > 0:
          syscall(215, big_elf, big_map_sz)
+      syscall(215, ar, 8388608)
       return 9
    syscall(53, 0 - 100, "out.elf", 493, 0)
 
