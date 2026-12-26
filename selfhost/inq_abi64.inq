@@ -1,0 +1,96 @@
+# Step 18: True 64-bit LP64 ABI struct/union layout + bit-field packing (pure .inq)
+# Enforces 64-bit-only ABI: char=1, short=2, int=4, long/ptr=8 (no 32-bit support)
+# State struct at ctx:
+#   +0  kind (0=struct, 1=union)
+#   +8  cur_off (current byte offset)
+#   +16 max_align (1, 2, 4, or 8)
+#   +24 max_sz (union max member size)
+#   +32 bf_active (1 if packing bit-field storage unit)
+#   +40 bf_unit_off (byte offset of current storage unit)
+#   +48 bf_unit_sz (1, 2, 4, or 8 bytes)
+#   +56 bf_bit_pos (bits used in current unit)
+
+fun abi64_align_up(val, al):
+   if al <= 1:
+      return val
+   rem = val % al
+   if rem == 0:
+      return val
+   return val + (al - rem)
+
+fun abi64_init(ctx, is_union):
+   store64(ctx + 0, is_union)
+   store64(ctx + 8, 0)
+   store64(ctx + 16, 1)
+   store64(ctx + 24, 0)
+   store64(ctx + 32, 0)
+   store64(ctx + 40, 0)
+   store64(ctx + 48, 0)
+   store64(ctx + 56, 0)
+   return 0
+
+fun abi64_flush_bf(ctx):
+   if load64(ctx + 32) == 1:
+      end_off = load64(ctx + 40) + load64(ctx + 48)
+      if end_off > load64(ctx + 8):
+         store64(ctx + 8, end_off)
+      store64(ctx + 32, 0)
+      store64(ctx + 56, 0)
+   return 0
+
+fun abi64_add_field(ctx, sz, al):
+   if al > 8:
+      al = 8
+   if al > load64(ctx + 16):
+      store64(ctx + 16, al)
+   if load64(ctx + 0) == 1:
+      if sz > load64(ctx + 24):
+         store64(ctx + 24, sz)
+      return 0
+   abi64_flush_bf(ctx)
+   off = abi64_align_up(load64(ctx + 8), al)
+   store64(ctx + 8, off + sz)
+   return off
+
+fun abi64_add_bitfield(ctx, unit_sz, unit_al, bit_w, out_bit_off):
+   if unit_al > load64(ctx + 16):
+      store64(ctx + 16, unit_al)
+   if load64(ctx + 0) == 1:
+      if unit_sz > load64(ctx + 24):
+         store64(ctx + 24, unit_sz)
+      store64(out_bit_off, 0)
+      return 0
+   if bit_w == 0:
+      abi64_flush_bf(ctx)
+      off = abi64_align_up(load64(ctx + 8), unit_al)
+      store64(ctx + 8, off)
+      store64(out_bit_off, 0)
+      return off
+   unit_bits = unit_sz * 8
+   active = load64(ctx + 32)
+   if active == 1:
+      if load64(ctx + 48) != unit_sz:
+         abi64_flush_bf(ctx)
+         active = 0
+      else:
+         if load64(ctx + 56) + bit_w > unit_bits:
+            abi64_flush_bf(ctx)
+            active = 0
+   if active == 0:
+      uoff = abi64_align_up(load64(ctx + 8), unit_al)
+      store64(ctx + 32, 1)
+      store64(ctx + 40, uoff)
+      store64(ctx + 48, unit_sz)
+      store64(ctx + 56, 0)
+      store64(ctx + 8, uoff + unit_sz)
+   boff = load64(ctx + 56)
+   store64(ctx + 56, boff + bit_w)
+   store64(out_bit_off, boff)
+   return load64(ctx + 40)
+
+fun abi64_finish(ctx):
+   abi64_flush_bf(ctx)
+   ma = load64(ctx + 16)
+   if load64(ctx + 0) == 1:
+      return abi64_align_up(load64(ctx + 24), ma)
+   return abi64_align_up(load64(ctx + 8), ma)
