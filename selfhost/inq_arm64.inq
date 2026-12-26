@@ -1081,6 +1081,16 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
    if match_kw(ar + name_off, name_len, "fence") == 1:
       emit32(ar, 3573758911)
       return 0
+   if match_kw(ar + name_off, name_len, "fcmp") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 2657550336)
+      emit32(ar, 2657550369)
+      emit32(ar, 509681664)
+      emit32(ar, 2594166752)
+      emit32(ar, 2594154465)
+      emit32(ar, 3405840384)
+      return 0
    if match_kw(ar + name_off, name_len, "tls_get") == 1:
       emit32(ar, 3577466944)
       return 0
@@ -1613,6 +1623,106 @@ fun try_fold_cyc_sum(ar, ir_base, i, nir):
    emit32(ar, 4177527392 + (l_acc * 1024))
    return 1
 
+fun dce_find(ar, no, nl):
+   cnt = load64(ar + 7999992)
+   tab = ar + 8000000
+   k = 0
+   cyc k < cnt:
+      if streq_src(ar, load64(tab + k * 32), load64(tab + k * 32 + 8), no, nl) == 1:
+         return k
+      k = k + 1
+   return 0 - 1
+
+fun dce_is_root(ar, no, nl):
+   if match_kw(ar + no, nl, "main") == 1:
+      return 1
+   if match_kw(ar + no, nl, "JNI_OnLoad") == 1:
+      return 1
+   if nl >= 5 and load8(ar + no) == 74 and load8(ar + no + 1) == 97 and load8(ar + no + 2) == 118 and load8(ar + no + 3) == 97 and load8(ar + no + 4) == 95:
+      return 1
+   return 0
+
+fun dce_mark_tokens(ar, ta, tb):
+   chg = 0
+   p = ta
+   cyc p < tb:
+      if tok_k(ar, p) == 1:
+         idx = dce_find(ar, tok_o(ar, p), tok_l(ar, p))
+         if idx >= 0:
+            if load64(ar + 8000000 + idx * 32 + 16) == 0:
+               store64(ar + 8000000 + idx * 32 + 16, 1)
+               chg = 1
+      p = p + 1
+   return chg
+
+fun dce_build(ar, ir_base, nir):
+   store64(ar + 7999992, 0)
+   tab = ar + 8000000
+   i = 0
+   cyc i < nir:
+      op = load64(ir_base + i * 32)
+      if op == 1:
+         cnt = load64(ar + 7999992)
+         if cnt < 512:
+            ta = load64(ir_base + i * 32 + 8)
+            tb = load64(ir_base + i * 32 + 16)
+            store64(tab + cnt * 32, ta)
+            store64(tab + cnt * 32 + 8, tb)
+            store64(tab + cnt * 32 + 16, dce_is_root(ar, ta, tb))
+            store64(tab + cnt * 32 + 24, i)
+            store64(ar + 7999992, cnt + 1)
+      i = i + 1
+   # Mark any function referenced from top-level code (outside fun)
+   in_f = 0
+   i = 0
+   cyc i < nir:
+      op = load64(ir_base + i * 32)
+      if op == 1:
+         in_f = 1
+      else:
+         if op == 3:
+            in_f = 0
+         else:
+            if in_f == 0:
+               ta = load64(ir_base + i * 32 + 8)
+               tb = load64(ir_base + i * 32 + 16)
+               tc = load64(ir_base + i * 32 + 24)
+               if op == 10:
+                  dce_mark_tokens(ar, tc, find_eol(ar, tc))
+               if op == 9 or op == 11 or op == 12 or op == 13 or op == 14 or op == 15:
+                  dce_mark_tokens(ar, ta, tb)
+      i = i + 1
+   # Transitive fixed-point propagation across live functions
+   chg = 1
+   cyc chg == 1:
+      chg = 0
+      cur_live = 0
+      i = 0
+      cyc i < nir:
+         op = load64(ir_base + i * 32)
+         if op == 1:
+            idx = dce_find(ar, load64(ir_base + i * 32 + 8), load64(ir_base + i * 32 + 16))
+            if idx >= 0 and load64(tab + idx * 32 + 16) == 1:
+               cur_live = 1
+            else:
+               cur_live = 0
+         else:
+            if op == 3:
+               cur_live = 0
+            else:
+               if cur_live == 1:
+                  ta = load64(ir_base + i * 32 + 8)
+                  tb = load64(ir_base + i * 32 + 16)
+                  tc = load64(ir_base + i * 32 + 24)
+                  if op == 10:
+                     if dce_mark_tokens(ar, tc, find_eol(ar, tc)) == 1:
+                        chg = 1
+                  if op == 9 or op == 11 or op == 12 or op == 13 or op == 14 or op == 15:
+                     if dce_mark_tokens(ar, ta, tb) == 1:
+                        chg = 1
+         i = i + 1
+   return 0
+
 fun compile_ir(ar):
    st = ar + 524416
    ir_base = ar + 589824
@@ -1633,9 +1743,12 @@ fun compile_ir(ar):
    store64(st + 104, 0)
    store64(ar + 6422528, 0)
 
-   # Emit all function definitions first (pass 1 = FUN bodies)
+   # Item 2: Mark reachable functions (dead-code elimination)
+   dce_build(ar, ir_base, nir)
+   # Emit only live function definitions (pass 1 = FUN bodies)
    i = 0
    in_f = 0
+   skip_fn = 0
    skip_else_patch = 0
    cyc i < nir:
       op = load64(ir_base + i * 32)
@@ -1643,13 +1756,19 @@ fun compile_ir(ar):
       tb = load64(ir_base + i * 32 + 16)
       tc = load64(ir_base + i * 32 + 24)
       if op == 1:
-         in_f = 1
-         store64(st + 88, 1)
-         store64(st + 24, 0)
-         store64(st + 112, 0)
-         fn_off = load64(st + 0)
-         add_fn(ar, ta, tb, fn_off)
-         emit_fn_prologue(ar)
+         didx = dce_find(ar, ta, tb)
+         if didx >= 0 and load64(ar + 8000000 + didx * 32 + 16) == 0:
+            skip_fn = 1
+            in_f = 0
+         else:
+            skip_fn = 0
+            in_f = 1
+            store64(st + 88, 1)
+            store64(st + 24, 0)
+            store64(st + 112, 0)
+            fn_off = load64(st + 0)
+            add_fn(ar, ta, tb, fn_off)
+            emit_fn_prologue(ar)
       else:
          if op == 2 and in_f == 1:
             lidx = add_local(ar, ta, tb)
@@ -2273,6 +2392,36 @@ fun main_arm64():
       return 9
    syscall(53, 0 - 100, "out.elf", 493, 0)
 
+   map_fd = syscall(56, 0 - 100, "map.flag", 0, 0)
+   if map_fd >= 0:
+      syscall(57, map_fd)
+      om_fd = syscall(56, 0 - 100, "out.map", 577, 420)
+      if om_fd >= 0:
+         fcnt = load64(st + 16)
+         ftab = ar + 7864320
+         mbuf = ar + 524288
+         fi = 0
+         cyc fi < fcnt:
+            fno = load64(ftab + fi * 24)
+            fnl = load64(ftab + fi * 24 + 8)
+            fad = load64(ftab + fi * 24 + 16)
+            # Write decimal offset + space + name + newline
+            tmp = fad
+            mp = 20
+            if tmp == 0:
+               mp = mp - 1
+               store8(mbuf + mp, 48)
+            else:
+               cyc tmp > 0:
+                  mp = mp - 1
+                  store8(mbuf + mp, 48 + (tmp % 10))
+                  tmp = tmp / 10
+            syscall(64, om_fd, mbuf + mp, 20 - mp)
+            syscall(64, om_fd, " ", 1)
+            syscall(64, om_fd, ar + fno, fnl)
+            syscall(64, om_fd, "\n", 1)
+            fi = fi + 1
+         syscall(57, om_fd)
    nbuf = ar + 524288
    say("INQ_SELFHOST_ARM64 v0.2 OK")
    syscall(64, 1, "elf=", 4)
