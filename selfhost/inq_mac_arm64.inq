@@ -863,6 +863,16 @@ fun builtin_args(ar, no, nl):
       return 1
    if match_kw(p, nl, "store8") == 1 or match_kw(p, nl, "store64") == 1:
       return 2
+   if match_kw(p, nl, "atomic_load") == 1 or match_kw(p, nl, "thread_join") == 1:
+      return 1
+   if match_kw(p, nl, "atomic_store") == 1 or match_kw(p, nl, "atomic_add") == 1:
+      return 2
+   if match_kw(p, nl, "atomic_xchg") == 1 or match_kw(p, nl, "thread_start") == 1:
+      return 2
+   if match_kw(p, nl, "atomic_cas") == 1:
+      return 3
+   if match_kw(p, nl, "fence") == 1:
+      return 0
    if match_kw(p, nl, "syscall") == 1 or match_kw(p, nl, "say") == 1 or match_kw(p, nl, "callp") == 1:
       return 0 - 2
    return 0 - 1
@@ -1066,6 +1076,52 @@ fun emit_user_call(ar, name_off, name_len, nargs):
       emit_drop_stack(ar, area + 16 * nargs)
    return 0
 
+fun emit_sync_builtin(ar, no, nl):
+   p = ar + no
+   if match_kw(p, nl, "thread_start") == 1 or match_kw(p, nl, "thread_join") == 1:
+      emit_err(ar, no, "is only available on Linux so far", no, nl)
+   if match_kw(p, nl, "atomic_load") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 3370122240)
+      return 1
+   if match_kw(p, nl, "atomic_store") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 3365927937)
+      return 1
+   if match_kw(p, nl, "atomic_add") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 3361733634)
+      emit32(ar, 2332098627)
+      emit32(ar, 3355769859)
+      emit32(ar, 905969572)
+      emit32(ar, 2852258784)
+      return 1
+   if match_kw(p, nl, "atomic_xchg") == 1:
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 3361733634)
+      emit32(ar, 3355769857)
+      emit32(ar, 905969604)
+      emit32(ar, 2852258784)
+      return 1
+   if match_kw(p, nl, "atomic_cas") == 1:
+      emit32(ar, 4165011426)
+      emit32(ar, 4165011425)
+      emit32(ar, 4165011424)
+      emit32(ar, 3361733635)
+      emit32(ar, 3942711423)
+      emit32(ar, 1409286241)
+      emit32(ar, 3355769858)
+      emit32(ar, 905969540)
+      emit32(ar, 2852324320)
+      return 1
+   if match_kw(p, nl, "fence") == 1:
+      emit32(ar, 3573758911)
+      return 1
+   return 0
+
 fun emit_call_finish(ar, name_off, name_len, nargs):
    check_call(ar, name_off, name_len, nargs)
    if fun_params(ar, name_off, name_len) >= 0:
@@ -1090,6 +1146,8 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit32(ar, 3594453504)           # blr x16
       return 0
    # Args were pushed left-to-right on runtime stack
+   if emit_sync_builtin(ar, name_off, name_len) == 1:
+      return 0
    if match_kw(ar + name_off, name_len, "load8") == 1:
       emit32(ar, 4165011424)
       emit32(ar, 960495616)
@@ -1985,6 +2043,8 @@ fun emit_expr(ar, start, end_pos):
                else:
                   if k == 1:
                      # Function/builtin call: ident '('
+                     if match_kw(ar + o, ln, "fnaddr") == 1 and fun_params(ar, o, ln) < 0 and i + 1 < end_pos and tok_k(ar, i + 1) == 5 and load8(ar + tok_o(ar, i + 1)) == 40:
+                        emit_err(ar, o, "is only available on Linux so far", o, ln)
                      if i + 1 < end_pos and tok_k(ar, i + 1) == 5 and tok_l(ar, i + 1) == 1 and load8(ar + tok_o(ar, i + 1)) == 40:
                         cc = load64(st + 48)
                         store64(ctab + cc * 24, o)

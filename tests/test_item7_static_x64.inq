@@ -1,0 +1,111 @@
+# Item 7: thread_start and thread_join in a plain static Linux x86-64 program.
+# Four threads: atomic_add must count exactly 4 x 1,000,000, a futex mutex must
+# protect a plain counter for 4 x 100,000, and join gives each thread's result.
+# The program ends with one thread still spinning, which must not keep it
+# alive. Prints ITEM7_STATIC_OK.
+
+# the mutex word: 0 free, 1 locked, 2 locked with someone waiting
+fun lock(m):
+   c = atomic_cas(m, 0, 1)
+   if c != 0:
+      if c != 2:
+         c = atomic_xchg(m, 2)
+      cyc c != 0:
+         syscall(202, m, 128, 2, 0)      # futex wait (private)
+         c = atomic_xchg(m, 2)
+   return 0
+
+fun unlock(m):
+   if atomic_add(m, 0 - 1) != 1:
+      atomic_store(m, 0)
+      syscall(202, m, 129, 1, 0)         # futex wake one (private)
+   return 0
+
+# wait until all four threads have arrived, so they really run at once
+fun meet(at):
+   atomic_add(at, 1)
+   cyc atomic_load(at) != 4:
+      syscall(24)                        # sched_yield
+   return 0
+
+# shared block: [0] atomic counter, [8] mutex, [16] plain counter,
+# [24] [32] meeting points, [40] thread numbers, [48] spinner flag
+fun worker(p):
+   number = atomic_add(p + 40, 1)
+   meet(p + 24)
+   i = 0
+   cyc i < 1000000:
+      atomic_add(p, 1)
+      i = i + 1
+   meet(p + 32)
+   i = 0
+   cyc i < 100000:
+      lock(p + 8)
+      v = load64(p + 16)
+      k = 0
+      cyc k < 8:                        # a wide window: a broken lock loses counts
+         k = k + 1
+      store64(p + 16, v + 1)
+      unlock(p + 8)
+      i = i + 1
+   return 1000 + number
+
+fun echo(x):
+   return x
+
+fun nested(x):
+   h = thread_start(fnaddr(echo), x + 1)
+   return thread_join(h)
+
+fun spin(p):
+   atomic_store(p + 48, 1)
+   cyc atomic_load(p) >= 0:
+      syscall(24)
+   return 0
+
+fun main():
+   p = arena_new(16384)
+   h = p + 64
+   i = 0
+   cyc i < 4:
+      store64(h + i * 8, thread_start(fnaddr(worker), p))
+      if load64(h + i * 8) == 0 - 1:
+         return 1
+      i = i + 1
+   sum = 0
+   i = 0
+   cyc i < 4:
+      sum = sum + thread_join(load64(h + i * 8))
+      i = i + 1
+   if sum != 4006:
+      return 2
+   if atomic_load(p) != 4000000:
+      return 3
+   if atomic_load(p + 8) != 0:
+      return 4
+   if load64(p + 16) != 400000:
+      return 5
+   big = 1000000
+   big = 0 - big * 123456
+   if thread_join(thread_start(fnaddr(echo), big)) != big:
+      return 6
+   if thread_join(thread_start(fnaddr(nested), 41)) != 42:
+      return 7
+   if thread_join(0 - 1) != 0 - 1 or thread_join(0) != 0 - 1:
+      return 8
+   i = 0
+   cyc i < 1000:                        # finished threads give their memory back
+      t = thread_start(fnaddr(echo), i)
+      if t == 0 - 1:
+         return 9
+      if thread_join(t) != i:
+         return 10
+      i = i + 1
+   if thread_start(fnaddr(spin), p) == 0 - 1:
+      return 11
+   cyc atomic_load(p + 48) != 1:
+      syscall(24)
+   say("ITEM7_STATIC_OK")
+   return 0
+
+return main()

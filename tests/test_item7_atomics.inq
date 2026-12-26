@@ -1,0 +1,45 @@
+# Item 7: what the atomic built-ins return and store, the same on x86-64,
+# ARM64, Windows and macOS. Prints ITEM7_ATOMICS_OK.
+fun main():
+   p = arena_new(4096)
+   store64(p, 10)
+   if atomic_load(p) != 10:
+      return 1
+   if atomic_add(p, 5) != 10:            # returns the old value
+      return 2
+   if atomic_load(p) != 15:
+      return 3
+   if atomic_add(p, 0 - 16) != 15:
+      return 4
+   if atomic_load(p) != 0 - 1:
+      return 5
+   if atomic_xchg(p, 42) != 0 - 1:       # returns the old value
+      return 6
+   if atomic_load(p) != 42:
+      return 7
+   if atomic_cas(p, 41, 7) != 42:        # no match: returns the value, stores nothing
+      return 8
+   if atomic_load(p) != 42:
+      return 9
+   if atomic_cas(p, 42, 7) != 42:        # match: returns the old value, stores the new one
+      return 10
+   if atomic_load(p) != 7:
+      return 11
+   big = 1000000
+   big = big * 123456                    # needs more than 32 bits
+   atomic_store(p, big)
+   if atomic_load(p) != big or load64(p) != big:
+      return 12
+   if atomic_cas(p, big, 0 - big) != big:
+      return 13
+   if atomic_add(p, big) != 0 - big:
+      return 14
+   fence()
+   store64(p + 8, 99)
+   atomic_store(p + 16, 5)
+   if load64(p + 8) != 99 or load64(p + 16) != 5 or load64(p + 24) != 0:
+      return 15                          # neighbours stay untouched
+   say("ITEM7_ATOMICS_OK")
+   return 0
+
+return main()

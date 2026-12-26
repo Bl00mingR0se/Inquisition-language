@@ -40,6 +40,15 @@
 - Exported functions with float, `i32` or `u32` parameters can have at most 8 parameters.
 - `fnaddr()` of a function with float parameters or result is not supported yet.
 
+## Atomics and threads
+- `atomic_load(p)`, `atomic_store(p, v)`, `atomic_add(p, v)`, `atomic_xchg(p, v)`, `atomic_cas(p, expected, new)` and `fence()` work on every target. They act on 8 bytes at an address that is a multiple of 8, and are sequentially consistent.
+- `atomic_add`, `atomic_xchg` and `atomic_cas` give the old value. `atomic_cas` stores `new` only if the old value equals `expected`. `atomic_store` and `fence` give no useful value.
+- Threads (Linux x86-64 and ARM64, in programs without `extern`, `--bionic` or `--emit-so`): `h = thread_start(fnaddr(f), x)` runs `f(x)` on a new thread, and `thread_join(h)` waits for it and gives what `f` returned. `f` takes one integer.
+- `thread_start` gives -1 if the thread cannot be made. `thread_join` gives -1 for -1 or 0. Join each handle once, because joining frees the thread's memory.
+- Each thread has 1 MB of stack. Running past it stops the program. On ARM64, `tls_get()` starts as 0 in a new thread.
+- Programs that use C libraries start threads with `pthread_create` and `pthread_join` instead.
+- Windows and macOS have the atomics but no threads yet, and no `fnaddr`.
+
 ## Program end
 - A `return` at the top level, or reaching the end of the file, ends the whole program, running threads included. The value is the exit code.
 - A program that imports from libc ends through libc's `exit()`, so buffered `printf` output is written and `atexit` handlers run.

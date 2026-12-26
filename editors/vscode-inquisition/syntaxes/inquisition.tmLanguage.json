@@ -16,6 +16,9 @@
       "include": "#funcdef"
     },
     {
+      "include": "#types"
+    },
+    {
       "include": "#keywords"
     },
     {
@@ -59,6 +62,10 @@
           "match": "\\b0[xX][0-9a-fA-F]+\\b"
         },
         {
+          "name": "constant.numeric.float.inquisition",
+          "match": "\\b[0-9]+(\\.[0-9]*([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)"
+        },
+        {
           "name": "constant.numeric.integer.inquisition",
           "match": "\\b[0-9]+\\b"
         }
@@ -68,7 +75,7 @@
       "patterns": [
         {
           "name": "keyword.control.inquisition",
-          "match": "\\b(fun|return|if|elif|else|cyc|defer|stop|skip|break|continue|struct|iface|mod|and|or|not)\\b"
+          "match": "\\b(extern|export|fun|return|if|elif|else|cyc|defer|stop|skip|break|continue|struct|iface|mod|and|or|not)\\b"
         }
       ]
     },
@@ -80,11 +87,22 @@
         }
       ]
     },
+    "types": {
+      "patterns": [
+        {
+          "match": "(:|->)\\s*(f64|f32|int|i32|u32)\\b",
+          "captures": {
+            "1": { "name": "punctuation.separator.type.inquisition" },
+            "2": { "name": "storage.type.inquisition" }
+          }
+        }
+      ]
+    },
     "builtins": {
       "patterns": [
         {
           "name": "support.function.builtin.inquisition",
-          "match": "\\b(say|syscall|load8|load64|store8|store64)\\b"
+          "match": "\\b(say|syscall|callp|fnaddr|load8|load16|load32|load64|loads8|loads16|loads32|store8|store16|store32|store64|arena_new|arena_free|arena_guard|arena_seal|arena_unseal|arena_exec|f64|f32|int|bits|as_f64|as_f32|fload32|fload64|fstore32|fstore64|fadd|fsub|fmul|fdiv|fcmp|fneg|i2f64|f642i|f32_to_f64|f64_to_f32|atomic_load|atomic_store|atomic_add|atomic_xchg|atomic_cas|fence|thread_start|thread_join|tls_get|tls_set|win_virtual_alloc|win_virtual_free|win_open_r|win_open_w|win_read_file|win_write_file|win_close_handle|win_exit)\\b"
         }
       ]
     },

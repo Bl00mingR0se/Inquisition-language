@@ -4,8 +4,8 @@ Official VS Code syntax highlighting, snippets, and language configuration for *
 
 ## Features
 - `.inq` file association and `#` comment / 3-space indent configuration
-- TextMate syntax highlighting for keywords, builtins (`say`, `syscall`, `load8`/`load64`, `store8`/`store64`), functions, strings, and numbers
-- Snippets: `fun`, `cyc`, `defer`, `say`
+- TextMate syntax highlighting for keywords, types (`f64`, `f32`, `int`, `i32`, `u32`), builtins (memory, arenas, floats, atomics, threads), functions, strings, and integer, hex and float numbers
+- Snippets: `fun`, `funf` (float function), `cyc`, `defer`, `say`, `thread`
 
 ## Local Install
 Copy this folder into your VS Code extensions directory and reload VS Code:

@@ -1061,6 +1061,93 @@ fun helper_protect(ar):
    emit_hex(ar, "c3")                  # ret
    return 0
 
+# thread_start(fnaddr(f), x) and thread_join(h): plain clone and futex.
+# A thread runs on its own 1 MB stack with a 64 KB guard below it, wider than
+# any function frame, so a stack overflow can't jump past it.
+fun helper_thread_start(ar):
+   emit_hex(ar, "53")                   # push rbx
+   emit_hex(ar, "4155")                 # push r13
+   emit_hex(ar, "4889fb")               # mov rbx,rdi
+   emit_hex(ar, "4989f5")               # mov r13,rsi
+   emit_hex(ar, "31ff")                 # xor edi,edi
+   emit_hex(ar, "be00001100")           # mov esi,0x110000
+   emit_hex(ar, "ba03000000")           # mov edx,0x3
+   emit_hex(ar, "41ba22000000")         # mov r10d,0x22
+   emit_hex(ar, "49c7c0ffffffff")       # mov r8,0xffffffffffffffff
+   emit_hex(ar, "4531c9")               # xor r9d,r9d
+   emit_hex(ar, "b809000000")           # mov eax,0x9
+   emit_hex(ar, "0f05")                 # syscall
+   emit_hex(ar, "483d01f0ffff")         # cmp rax,0xfffffffffffff001
+   emit_hex(ar, "0f8383000000")         # jae bb <fail>
+   emit_hex(ar, "50")                   # push rax
+   emit_hex(ar, "4889c7")               # mov rdi,rax
+   emit_hex(ar, "be00000100")           # mov esi,0x10000
+   emit_hex(ar, "31d2")                 # xor edx,edx
+   emit_hex(ar, "b80a000000")           # mov eax,0xa
+   emit_hex(ar, "0f05")                 # syscall
+   emit_hex(ar, "4159")                 # pop r9
+   emit_hex(ar, "4885c0")               # test rax,rax
+   emit_hex(ar, "755b")                 # jne ac <unmap_fail>
+   emit_hex(ar, "498db1c0ff1000")       # lea rsi,[r9+0x10ffc0]
+   emit_hex(ar, "48895e08")             # mov QWORD PTR [rsi+0x8],rbx
+   emit_hex(ar, "4c896e10")             # mov QWORD PTR [rsi+0x10],r13
+   emit_hex(ar, "4c894e20")             # mov QWORD PTR [rsi+0x20],r9
+   emit_hex(ar, "48c7462800001100")     # mov QWORD PTR [rsi+0x28],0x110000
+   emit_hex(ar, "bf000f3d00")           # mov edi,0x3d0f00
+   emit_hex(ar, "4889f2")               # mov rdx,rsi
+   emit_hex(ar, "4989f2")               # mov r10,rsi
+   emit_hex(ar, "4531c0")               # xor r8d,r8d
+   emit_hex(ar, "b838000000")           # mov eax,0x38
+   emit_hex(ar, "0f05")                 # syscall
+   emit_hex(ar, "4885c0")               # test rax,rax
+   emit_hex(ar, "7519")                 # jne 9f <parent>
+   emit_hex(ar, "31ed")                 # xor ebp,ebp
+   emit_hex(ar, "488b7c2410")           # mov rdi,QWORD PTR [rsp+0x10]
+   emit_hex(ar, "ff542408")             # call QWORD PTR [rsp+0x8]
+   emit_hex(ar, "4889442418")           # mov QWORD PTR [rsp+0x18],rax
+   emit_hex(ar, "31ff")                 # xor edi,edi
+   emit_hex(ar, "b83c000000")           # mov eax,0x3c
+   emit_hex(ar, "0f05")                 # syscall
+   emit_hex(ar, "483d01f0ffff")         # cmp rax,0xfffffffffffff001
+   emit_hex(ar, "7305")                 # jae ac <unmap_fail>
+   emit_hex(ar, "4889f0")               # mov rax,rsi
+   emit_hex(ar, "eb16")                 # jmp c2 <done>
+   emit_hex(ar, "4c89cf")               # mov rdi,r9
+   emit_hex(ar, "be00001100")           # mov esi,0x110000
+   emit_hex(ar, "b80b000000")           # mov eax,0xb
+   emit_hex(ar, "0f05")                 # syscall
+   emit_hex(ar, "48c7c0ffffffff")       # mov rax,0xffffffffffffffff
+   emit_hex(ar, "415d")                 # pop r13
+   emit_hex(ar, "5b")                   # pop rbx
+   emit_hex(ar, "c3")                   # ret
+   return 0
+
+fun helper_thread_join(ar):
+   emit_hex(ar, "4883ffff")             # cmp rdi,0xffffffffffffffff
+   emit_hex(ar, "7437")                 # je 3d <bad>
+   emit_hex(ar, "4885ff")               # test rdi,rdi
+   emit_hex(ar, "7432")                 # je 3d <bad>
+   emit_hex(ar, "4989f9")               # mov r9,rdi
+   emit_hex(ar, "418b11")               # mov edx,DWORD PTR [r9]
+   emit_hex(ar, "85d2")                 # test edx,edx
+   emit_hex(ar, "7411")                 # je 26 <gone>
+   emit_hex(ar, "4c89cf")               # mov rdi,r9
+   emit_hex(ar, "31f6")                 # xor esi,esi
+   emit_hex(ar, "4531d2")               # xor r10d,r10d
+   emit_hex(ar, "b8ca000000")           # mov eax,0xca
+   emit_hex(ar, "0f05")                 # syscall
+   emit_hex(ar, "ebe8")                 # jmp e <wait>
+   emit_hex(ar, "4d8b4118")             # mov r8,QWORD PTR [r9+0x18]
+   emit_hex(ar, "498b7920")             # mov rdi,QWORD PTR [r9+0x20]
+   emit_hex(ar, "498b7128")             # mov rsi,QWORD PTR [r9+0x28]
+   emit_hex(ar, "b80b000000")           # mov eax,0xb
+   emit_hex(ar, "0f05")                 # syscall
+   emit_hex(ar, "4c89c0")               # mov rax,r8
+   emit_hex(ar, "c3")                   # ret
+   emit_hex(ar, "48c7c0ffffffff")       # mov rax,0xffffffffffffffff
+   emit_hex(ar, "c3")                   # ret
+   return 0
+
 fun emit_arena_helpers(ar):
    # place each helper that was called, once
    st = ar + 2134016
@@ -1070,14 +1157,18 @@ fun emit_arena_helpers(ar):
       cp = ar + 30162952 + i * 24
       if load64(cp + 16) == 0:
          id = load64(cp + 8)
-         if load64(st + 160 + id * 8) == 0:
-            store64(st + 160 + id * 8, load64(st + 0))
+         if load64(st + 512 + id * 8) == 0:
+            store64(st + 512 + id * 8, load64(st + 0))
             if id == 1:
                helper_new(ar)
             if id == 2:
                helper_free(ar)
             if id == 3:
                helper_protect(ar)
+            if id == 4:
+               helper_thread_start(ar)
+            if id == 5:
+               helper_thread_join(ar)
       i = i + 1
    return 0
 
@@ -1136,7 +1227,19 @@ fun builtin_args(ar, no, nl):
       return 1
    if match_kw(p, nl, "store8") == 1 or match_kw(p, nl, "store64") == 1:
       return 2
+   if match_kw(p, nl, "atomic_load") == 1 or match_kw(p, nl, "thread_join") == 1:
+      return 1
+   if match_kw(p, nl, "atomic_store") == 1 or match_kw(p, nl, "atomic_add") == 1:
+      return 2
+   if match_kw(p, nl, "atomic_xchg") == 1 or match_kw(p, nl, "thread_start") == 1:
+      return 2
+   if match_kw(p, nl, "atomic_cas") == 1:
+      return 3
+   if match_kw(p, nl, "fence") == 1:
+      return 0
    if match_kw(p, nl, "syscall") == 1 or match_kw(p, nl, "say") == 1 or match_kw(p, nl, "callp") == 1:
+      return 0 - 2
+   if match_kw(p, nl, "fnaddr") == 1:
       return 0 - 2
    return 0 - 1
 fun fun_params(ar, no, nl):
@@ -1365,6 +1468,37 @@ fun emit_user_call(ar, name_off, name_len, nargs):
       emit_drop_stack(ar, area + 8 * nargs)
    return 0
 
+fun emit_sync_builtin(ar, no, nl):
+   p = ar + no
+   if match_kw(p, nl, "atomic_load") == 1:
+      emit_hex(ar, "58488b00")            # pop rax; mov rax, [rax]
+      return 1
+   if match_kw(p, nl, "atomic_store") == 1:
+      emit_hex(ar, "5958488708")          # pop rcx; pop rax; xchg [rax], rcx (rax = address, as on ARM64)
+      return 1
+   if match_kw(p, nl, "atomic_xchg") == 1:
+      emit_hex(ar, "5859488701")          # pop rax; pop rcx; xchg [rcx], rax (rax = old value)
+      return 1
+   if match_kw(p, nl, "atomic_add") == 1:
+      emit_hex(ar, "5859f0480fc101")      # pop rax; pop rcx; lock xadd [rcx], rax
+      return 1
+   if match_kw(p, nl, "atomic_cas") == 1:
+      emit_hex(ar, "5a5859f0480fb111")    # pop rdx; pop rax; pop rcx; lock cmpxchg [rcx], rdx
+      return 1
+   if match_kw(p, nl, "fence") == 1:
+      emit_hex(ar, "0faef0")              # mfence
+      return 1
+   if match_kw(p, nl, "thread_start") == 1:
+      emit_pop_sysv(ar, 1)                # rsi = the argument
+      emit_pop_sysv(ar, 0)                # rdi = the function
+      arena_call(ar, 4)
+      return 1
+   if match_kw(p, nl, "thread_join") == 1:
+      emit_pop_sysv(ar, 0)                # rdi = the handle
+      arena_call(ar, 5)
+      return 1
+   return 0
+
 fun emit_call_finish(ar, name_off, name_len, nargs):
    check_call(ar, name_off, name_len, nargs)
    if fun_params(ar, name_off, name_len) >= 0:
@@ -1387,6 +1521,8 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
          k = k - 1
       emit1(ar, 88)                    # pop rax : the address
       emit_hex(ar, "ffd0")             # call rax
+      return 0
+   if emit_sync_builtin(ar, name_off, name_len) == 1:
       return 0
    if match_kw(ar + name_off, name_len, "load8") == 1:
       emit1(ar, 88)
@@ -2360,29 +2496,39 @@ fun emit_expr(ar, start, end_pos):
                   i = i + 1
                else:
                   if k == 1:
-                     if i + 1 < end_pos and tok_k(ar, i + 1) == 5 and tok_l(ar, i + 1) == 1 and load8(ar + tok_o(ar, i + 1)) == 40:
-                        cc = load64(st + 48)
-                        store64(ctab + cc * 24, o)
-                        store64(ctab + cc * 24 + 8, ln)
-                        store64(ctab + cc * 24 + 16, 0)
-                        store64(st + 48, cc + 1)
-                        ty_call_open(ar, cc)
-                        ot = load64(st + 40)
-                        store64(ostk + ot * 16, 3)
-                        store64(ostk + ot * 16 + 8, cc)
-                        store64(st + 40, ot + 1)
-                        expect_val = 1
-                        i = i + 2
-                        prev_open = 1
-                     else:
-                        lidx = find_local(ar, o, ln)
-                        if lidx < 0:
-                           lidx = add_local(ar, o, ln)
-                        check_read(ar, lidx)
-                        ty_read(ar, lidx)
-                        emit_load_local(ar, lidx)
+                     if match_kw(ar + o, ln, "fnaddr") == 1 and i + 3 < end_pos and tok_k(ar, i + 1) == 5 and tok_l(ar, i + 1) == 1 and load8(ar + tok_o(ar, i + 1)) == 40 and tok_k(ar, i + 2) == 1 and tok_k(ar, i + 3) == 5 and tok_l(ar, i + 3) == 1 and load8(ar + tok_o(ar, i + 3)) == 41:
+                        fo = tok_o(ar, i + 2)
+                        fl = tok_l(ar, i + 2)
+                        emit_hex(ar, "488d05")       # lea rax, [rip + the function]
+                        dp = emit_u32(ar, 0)
+                        record_call_patch(ar, dp, fo, fl)
+                        ty_fnaddr(ar, fo, fl)
                         expect_val = 0
-                        i = i + 1
+                        i = i + 4
+                     else:
+                        if i + 1 < end_pos and tok_k(ar, i + 1) == 5 and tok_l(ar, i + 1) == 1 and load8(ar + tok_o(ar, i + 1)) == 40:
+                           cc = load64(st + 48)
+                           store64(ctab + cc * 24, o)
+                           store64(ctab + cc * 24 + 8, ln)
+                           store64(ctab + cc * 24 + 16, 0)
+                           store64(st + 48, cc + 1)
+                           ty_call_open(ar, cc)
+                           ot = load64(st + 40)
+                           store64(ostk + ot * 16, 3)
+                           store64(ostk + ot * 16 + 8, cc)
+                           store64(st + 40, ot + 1)
+                           expect_val = 1
+                           i = i + 2
+                           prev_open = 1
+                        else:
+                           lidx = find_local(ar, o, ln)
+                           if lidx < 0:
+                              lidx = add_local(ar, o, ln)
+                           check_read(ar, lidx)
+                           ty_read(ar, lidx)
+                           emit_load_local(ar, lidx)
+                           expect_val = 0
+                           i = i + 1
                   else:
                      if k == 5 and ln == 1 and load8(ar + o) == 40:
                         ot = load64(st + 40)
@@ -2446,7 +2592,7 @@ fun patch_call_table(ar):
       no = load64(cp + 8)
       nl = load64(cp + 16)
       if nl == 0:
-         target = load64(ar + 2134016 + 160 + no * 8)
+         target = load64(ar + 2134016 + 512 + no * 8)
       else:
          target = find_fn(ar, no, nl)
       if target >= 0:
