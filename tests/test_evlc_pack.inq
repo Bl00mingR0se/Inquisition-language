@@ -1,0 +1,92 @@
+fun main():
+   buf = syscall(222, 0, 4096, 3, 34, 0 - 1, 0)
+   if buf <= 0:
+      return 99
+
+   # 1. Sub-word and signed memory access at ODD offsets with top bit set
+   store8(buf + 1, 254)
+   if load8(buf + 1) != 254:
+      return 1
+   if loads8(buf + 1) != 0 - 2:
+      return 2
+
+   store16(buf + 3, 4660)
+   if load16(buf + 3) != 4660:
+      return 3
+   store16(buf + 5, 65534)
+   if load16(buf + 5) != 65534:
+      return 4
+   if loads16(buf + 5) != 0 - 2:
+      return 5
+
+   store32(buf + 7, 305419896)
+   if load32(buf + 7) != 305419896:
+      return 6
+   store32(buf + 11, 4294967294)
+   if load32(buf + 11) != 4294967294:
+      return 7
+   if loads32(buf + 11) != 0 - 2:
+      return 8
+
+   # 2. Scalar IEEE-754 f64 / f32 arithmetic & conversions (zero SIMD)
+   a = i2f64(10)
+   b = i2f64(4)
+   if f642i(fadd(a, b)) != 14:
+      return 10
+   if f642i(fsub(a, b)) != 6:
+      return 11
+   if f642i(fmul(a, b)) != 40:
+      return 12
+   if f642i(fdiv(i2f64(20), b)) != 5:
+      return 13
+   if f642i(fneg(a)) != 0 - 10:
+      return 14
+   f32b = f64_to_f32(i2f64(42))
+   if f642i(f32_to_f64(f32b)) != 42:
+      return 15
+   fstore64(buf + 64, a)
+   if f642i(fload64(buf + 64)) != 10:
+      return 16
+   fstore32(buf + 72, f32b)
+   if f642i(f32_to_f64(fload32(buf + 72))) != 42:
+      return 17
+
+   # 3. Atomics (LDAXR/STLXR), barrier, TLS (tpidr_el0)
+   ctr = buf + 128
+   atomic_store(ctr, 100)
+   if atomic_load(ctr) != 100:
+      return 20
+   old1 = atomic_add(ctr, 23)
+   if old1 != 100:
+      return 21
+   if atomic_load(ctr) != 123:
+      return 22
+   old2 = atomic_xchg(ctr, 77)
+   if old2 != 123:
+      return 23
+   if atomic_load(ctr) != 77:
+      return 24
+   # CAS mismatch leaves value untouched
+   c1 = atomic_cas(ctr, 99, 555)
+   if c1 != 77:
+      return 25
+   if atomic_load(ctr) != 77:
+      return 26
+   # CAS match swaps value
+   c2 = atomic_cas(ctr, 77, 555)
+   if c2 != 77:
+      return 27
+   if atomic_load(ctr) != 555:
+      return 28
+   fence()
+   orig_tls = tls_get()
+   tls_set(305419896)
+   if tls_get() != 305419896:
+      return 29
+   tls_set(orig_tls)
+
+   syscall(215, buf, 4096)
+   say("STEP21_EVLC_PACK_ALL_PASS")
+   return 0
+
+return main()
