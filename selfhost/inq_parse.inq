@@ -162,6 +162,52 @@ fun find_line_end(tbase, ntok, pos):
       j = j + 1
    return j
 
+fun text_len(p):
+   n = 0
+   cyc load8(p + n) != 0:
+      n = n + 1
+   return n
+fun perr(src, at, msg):
+   line = 1
+   i = 0
+   cyc i < at:
+      if load8(src + i) == 10:
+         line = line + 1
+      i = i + 1
+   syscall(64, 1, "PARSE_FAIL line ", 16)
+   print_u64(src + 2097472, line)
+   syscall(64, 1, ": ", 2)
+   syscall(64, 1, msg, text_len(msg))
+   say("")
+   syscall(93, 9)
+   return 0
+fun tok_word(src, tbase, i, kw):
+   if tok_kind(tbase, i) != 4:
+      return 0
+   return match_kw(src + tok_off(tbase, i), tok_len(tbase, i), kw)
+# from the ':' after a parameter name: index of the last token of its type
+fun skip_type(src, tbase, p, lend):
+   depth = 0
+   cyc p + 1 < lend:
+      if depth == 0:
+         if is_op_ch(src, tbase, p + 1, 44) == 1 or is_op_ch(src, tbase, p + 1, 41) == 1:
+            return p
+      q = tok_off(tbase, p + 1)
+      if is_op_ch(src, tbase, p + 1, 60) == 1:
+         depth = depth + 1
+      if is_op_ch(src, tbase, p + 1, 62) == 1:
+         depth = depth - 1
+      if tok_len(tbase, p + 1) == 2 and load8(src + q) == 62 and load8(src + q + 1) == 62:
+         depth = depth - 2
+      p = p + 1
+   return p
+# close the hidden else blocks that an elif chain opened
+fun close_chain(fd, rec, n):
+   i = 0
+   cyc i < n:
+      emit_ir(fd, rec, 16, 7, 0)
+      i = i + 1
+   return n
 fun parse_file(arena):
    fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_src < 0:
@@ -196,6 +242,7 @@ fun parse_file(arena):
    nbuf = arena + 2097472
    blk_stk = arena + 2097664
    btop = 0
+   chain = 0 - 1
    ir_cnt = 0
    fun_cnt = 0
    pos = 0
@@ -220,6 +267,16 @@ fun parse_file(arena):
                      else:
                         emit_ir(fd_out, rec, 16, bk, 0)
                   ir_cnt = ir_cnt + 1
+                  if bk == 3 or bk == 7:
+                     nsyn = load64(arena + 2129920 + btop * 8)
+                     more = 0
+                     if bk == 3:
+                        if tok_word(arena, tbase, pos + 1, "elif") == 1 or tok_word(arena, tbase, pos + 1, "else") == 1:
+                           more = 1
+                     if more == 1:
+                        chain = nsyn
+                     else:
+                        ir_cnt = ir_cnt + close_chain(fd_out, rec, nsyn)
                pos = pos + 1
             else:
                lend = find_line_end(tbase, ntok, pos)
@@ -245,6 +302,10 @@ fun parse_file(arena):
                            p = pos + 1
                            n_off = tok_off(tbase, p)
                            n_len = tok_len(tbase, p)
+                           if tok_kind(tbase, p) != 1:
+                              perr(arena, o, "expected a function name after fun")
+                           if p + 1 < lend and is_op_ch(arena, tbase, p + 1, 46) == 1:
+                              perr(arena, o, "methods (fun Type.name) are not supported by this compiler yet")
                            p = p + 1
                            # Support Type.method
                            if p + 1 < lend and is_op_ch(arena, tbase, p, 46) == 1:
@@ -267,6 +328,8 @@ fun parse_file(arena):
                                     emit_ir4(fd_out, rec, 2, tok_off(tbase, p), tok_len(tbase, p), pidx)
                                     ir_cnt = ir_cnt + 1
                                     pidx = pidx + 1
+                                    if p + 1 < lend and is_op_ch(arena, tbase, p + 1, 58) == 1:
+                                       p = skip_type(arena, tbase, p + 1, lend)
                                  p = p + 1
                            store64(blk_stk + btop * 8, 1)
                            btop = btop + 1
@@ -304,6 +367,15 @@ fun parse_file(arena):
                                           pos = lend
                                        else:
                                           if match_kw(arena + o, ln, "if") == 1 or match_kw(arena + o, ln, "elif") == 1:
+                                             nsyn = 0
+                                             if match_kw(arena + o, ln, "elif") == 1:
+                                                if chain < 0:
+                                                   perr(arena, o, "elif without a matching if")
+                                                emit_ir(fd_out, rec, 14, 0, 0)
+                                                ir_cnt = ir_cnt + 1
+                                                nsyn = chain + 1
+                                             store64(arena + 2129920 + btop * 8, nsyn)
+                                             chain = 0 - 1
                                              emit_ir(fd_out, rec, 13, pos + 1, lend)
                                              ir_cnt = ir_cnt + 1
                                              store64(blk_stk + btop * 8, 3)
@@ -311,6 +383,14 @@ fun parse_file(arena):
                                              pos = lend
                                           else:
                                              if match_kw(arena + o, ln, "else") == 1:
+                                                if pos + 1 < lend and tok_word(arena, tbase, pos + 1, "if") == 1:
+                                                   perr(arena, o, "use 'elif', not 'else if'")
+                                                if chain < 0:
+                                                   perr(arena, o, "else without a matching if")
+                                                if pos + 2 < lend:
+                                                   perr(arena, o, "else takes no condition; use elif")
+                                                store64(arena + 2129920 + btop * 8, chain)
+                                                chain = 0 - 1
                                                 emit_ir(fd_out, rec, 14, 0, 0)
                                                 ir_cnt = ir_cnt + 1
                                                 store64(blk_stk + btop * 8, 7)
@@ -325,12 +405,16 @@ fun parse_file(arena):
                                                    pos = lend
                                                 else:
                                                    if match_kw(arena + o, ln, "stop") == 1:
-                                                      emit_ir(fd_out, rec, 18, 0, 0)
+                                                      if pos + 1 < lend:
+                                                         perr(arena, o, "stop takes nothing after it")
+                                                      emit_ir(fd_out, rec, 18, o, 0)
                                                       ir_cnt = ir_cnt + 1
                                                       pos = lend
                                                    else:
                                                       if match_kw(arena + o, ln, "skip") == 1:
-                                                         emit_ir(fd_out, rec, 19, 0, 0)
+                                                         if pos + 1 < lend:
+                                                            perr(arena, o, "skip takes nothing after it")
+                                                         emit_ir(fd_out, rec, 19, o, 0)
                                                          ir_cnt = ir_cnt + 1
                                                          pos = lend
                                                       else:
@@ -365,6 +449,8 @@ fun parse_file(arena):
          else:
             emit_ir(fd_out, rec, 16, bk, 0)
       ir_cnt = ir_cnt + 1
+      if bk == 3 or bk == 7:
+         ir_cnt = ir_cnt + close_chain(fd_out, rec, load64(arena + 2129920 + btop * 8))
    syscall(57, fd_out)
 
    rc = syscall(38, 0 - 100, "ir.tmp.part", 0 - 100, "ir.tmp")

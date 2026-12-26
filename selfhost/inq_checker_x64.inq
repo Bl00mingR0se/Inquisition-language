@@ -77,6 +77,56 @@ fun closer_of(op):
       return 125
    return op
 
+# end of a line's code: where a # comment starts, outside strings
+fun code_end(src, p, le):
+   q = 0
+   i = p
+   cyc i < le:
+      c = load8(src + i)
+      if q == 0:
+         if c == 35:
+            return i
+         if c == 34 or c == 39:
+            q = c
+      else:
+         if c == 92:
+            i = i + 1
+         else:
+            if c == q:
+               q = 0
+      i = i + 1
+   return le
+# words and symbols from other languages: returns the advice, or 0
+fun foreign_word(src, ws, wn, header, alone):
+   if header == 1:
+      if eq_s(src + ws, wn, "def", 3) == 1:
+         return "use 'fun' to define a function"
+      if eq_s(src + ws, wn, "while", 5) == 1 or eq_s(src + ws, wn, "for", 3) == 1:
+         return "use 'cyc' for loops"
+   if alone == 1:
+      if eq_s(src + ws, wn, "break", 5) == 1:
+         return "use 'stop' to leave a loop"
+      if eq_s(src + ws, wn, "continue", 8) == 1:
+         return "use 'skip' to start the next pass"
+   return 0
+fun foreign_symbol(src, i, p, le):
+   c = load8(src + i)
+   if c == 33:
+      if i + 1 >= le:
+         return "use 'not', not '!'"
+      if load8(src + i + 1) != 61:
+         return "use 'not', not '!'"
+   if i > p:
+      if c == 38 and load8(src + i - 1) == 38:
+         return "use 'and', not '&&'"
+      if c == 124 and load8(src + i - 1) == 124:
+         return "use 'or', not '||'"
+   return 0
+fun text_len(p):
+   n = 0
+   cyc load8(p + n) != 0:
+      n = n + 1
+   return n
 fun report_err(dbuf, errs, line, msg, mlen):
    if errs < 50:
       syscall(1, 1, "CHECK_ERR L", 11)
@@ -120,7 +170,9 @@ errs = 0
 line_no = 0
 pos = 0
 expect_indent = 0
-expect_min_sp = 0
+istk = arena + 16384
+itop = 0
+store64(istk, 0)
 expect_line = 0
 
 cyc pos < in_sz:
@@ -145,9 +197,26 @@ cyc pos < in_sz:
       p = p + 1
 
    if p < le and load8(in_ptr + p) != 35:
-      if expect_indent == 1:
-         if sp < expect_min_sp:
-            errs = report_err(dbuf, errs, line_no, "expected 3-space indented block after ':'", 41)
+      # indentation: one level (3 spaces) deeper after ':', otherwise back to a level that is open
+      if dtop == 0 and tab_hit == 0:
+         top = load64(istk + itop * 8)
+         if expect_indent == 1:
+            if sp > top:
+               if sp != top + 3:
+                  errs = report_err(dbuf, errs, line_no, "indented more than one level (3 spaces)", 39)
+               if itop < 1000:
+                  itop = itop + 1
+                  store64(istk + itop * 8, sp)
+            else:
+               errs = report_err(dbuf, errs, line_no, "expected 3-space indented block after ':'", 41)
+         else:
+            if sp > top:
+               errs = report_err(dbuf, errs, line_no, "unexpected indent", 17)
+            else:
+               cyc itop > 0 and load64(istk + itop * 8) > sp:
+                  itop = itop - 1
+               if load64(istk + itop * 8) != sp:
+                  errs = report_err(dbuf, errs, line_no, "indent matches no outer block", 29)
          expect_indent = 0
 
       if tab_hit == 1:
@@ -160,20 +229,34 @@ cyc pos < in_sz:
       kw_e = p
       cyc kw_e < le and is_ident_ch(load8(in_ptr + kw_e)) == 1:
          kw_e = kw_e + 1
+      last = code_end(in_ptr, p, le) - 1
+      cyc last > p and (load8(in_ptr + last) == 32 or load8(in_ptr + last) == 9):
+         last = last - 1
+      header = 0
+      if kw_e > kw_s:
+         if load8(in_ptr + last) == 58:
+            header = 1
+         alone = 0
+         if last + 1 == kw_e:
+            alone = 1
+         tip = foreign_word(in_ptr, kw_s, kw_e - kw_s, header, alone)
+         if tip != 0:
+            errs = report_err(dbuf, errs, line_no, tip, text_len(tip))
+            if header == 1 and dtop == 0:
+               expect_indent = 1
+      if header == 1 and dtop == 0:
+         expect_indent = 1
+         expect_line = line_no
       in_cond = 0
       is_blk = 0
       if kw_e > kw_s:
          if is_block_kw(in_ptr + kw_s, kw_e - kw_s) == 1:
             is_blk = 1
-            end_c = le - 1
-            cyc end_c > p and (load8(in_ptr + end_c) == 32 or load8(in_ptr + end_c) == 9):
-               end_c = end_c - 1
-            if load8(in_ptr + end_c) != 58:
+            if load8(in_ptr + last) != 58:
                errs = report_err(dbuf, errs, line_no, "block header missing ':'", 24)
             else:
                if dtop == 0:
                   expect_indent = 1
-                  expect_min_sp = sp + 3
                   expect_line = line_no
          if is_cond_kw(in_ptr + kw_s, kw_e - kw_s) == 1:
             in_cond = 1
@@ -200,6 +283,9 @@ cyc pos < in_sz:
                   qch = c
                   prev_ch = c
                else:
+                  tip = foreign_symbol(in_ptr, i, p, le)
+                  if tip != 0:
+                     errs = report_err(dbuf, errs, line_no, tip, text_len(tip))
                   if c == 59:
                      errs = report_err(dbuf, errs, line_no, "unexpected ';'", 14)
                   if c == 58 and prev_ch == 58:
