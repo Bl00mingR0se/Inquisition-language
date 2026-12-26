@@ -1,0 +1,81 @@
+# Step 18: C++ class layout (bases -> vptr -> own -> vbases) + Itanium ABI mangling
+# Layout state at cls:
+#   +0  cur_off
+#   +8  max_align
+#   +16 has_vptr (1 if polymorphic)
+#   +24 vptr_off
+
+fun cxx_align_up(v, al):
+   if al <= 1:
+      return v
+   rem = v % al
+   if rem == 0:
+      return v
+   return v + (al - rem)
+
+fun cxx_class_init(cls, has_vptr):
+   store64(cls + 0, 0)
+   store64(cls + 8, 1)
+   store64(cls + 16, has_vptr)
+   store64(cls + 24, 0)
+   if has_vptr == 1:
+      store64(cls + 0, 8)
+      store64(cls + 8, 8)
+      store64(cls + 24, 0)
+   return 0
+
+fun cxx_add_base(cls, base_sz, base_al):
+   if base_al > load64(cls + 8):
+      store64(cls + 8, base_al)
+   off = cxx_align_up(load64(cls + 0), base_al)
+   store64(cls + 0, off + base_sz)
+   return off
+
+fun cxx_add_field(cls, f_sz, f_al):
+   if f_al > load64(cls + 8):
+      store64(cls + 8, f_al)
+   off = cxx_align_up(load64(cls + 0), f_al)
+   store64(cls + 0, off + f_sz)
+   return off
+
+fun cxx_add_vbase(cls, vb_sz, vb_al):
+   if vb_al > load64(cls + 8):
+      store64(cls + 8, vb_al)
+   off = cxx_align_up(load64(cls + 0), vb_al)
+   store64(cls + 0, off + vb_sz)
+   return off
+
+fun cxx_class_finish(cls):
+   return cxx_align_up(load64(cls + 0), load64(cls + 8))
+
+fun cxx_append_dec(out, pos, n):
+   if n >= 100:
+      store8(out + pos, 48 + ((n / 100) % 10))
+      pos = pos + 1
+   if n >= 10:
+      store8(out + pos, 48 + ((n / 10) % 10))
+      pos = pos + 1
+   store8(out + pos, 48 + (n % 10))
+   return pos + 1
+
+fun cxx_append_len_name(out, pos, src, n):
+   pos = cxx_append_dec(out, pos, n)
+   i = 0
+   cyc i < n:
+      store8(out + pos, load8(src + i))
+      pos = pos + 1
+      i = i + 1
+   return pos
+
+fun cxx_mangle_method(out, cls_s, cls_n, fn_s, fn_n):
+   # Emits "_ZN<cls_n><cls_s><fn_n><fn_s>E" (caller appends param type codes)
+   store8(out + 0, 95)
+   store8(out + 1, 90)
+   store8(out + 2, 78)
+   pos = 3
+   pos = cxx_append_len_name(out, pos, cls_s, cls_n)
+   pos = cxx_append_len_name(out, pos, fn_s, fn_n)
+   store8(out + pos, 69)
+   pos = pos + 1
+   store8(out + pos, 0)
+   return pos
