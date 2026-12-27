@@ -45,6 +45,8 @@ jobs:
           cd seeds-old
           diff <(grep "  inq-${{ matrix.arch }}-lex$" SHA256SUMS.txt) <(sha256sum inq-${{ matrix.arch }}-lex)
           chmod +x inq-${{ matrix.arch }}-lex
+      - name: The x86-64 cross emitters are the ARM64 ones with only the system call numbers changed
+        run: python3 tools/make_x64_cross.py --check
       - name: Rebuild the compiler to a fixed point
         run: python3 tests/ci_pre_v2.py boot ${{ matrix.arch }} seeds boot
       - name: Behaviour, size-limit, arena and unchanged-program tests
@@ -58,12 +60,10 @@ jobs:
           sha256sum bench.c run.sh toolchain/* tests/* > SHA256SUMS
           sh run.sh 7
       - name: Build the Windows and macOS test programs
-        if: matrix.arch == 'arm64'
         run: python3 tests/ci_pre_v2.py cross boot/tools cross
       - uses: actions/upload-artifact@v4
-        if: matrix.arch == 'arm64'
         with:
-          name: cross-programs
+          name: cross-programs-${{ matrix.arch }}
           path: cross
           if-no-files-found: error
 
@@ -104,8 +104,21 @@ jobs:
           test "$(grep -c ': OK' checked.txt)" -eq "$(ls inq-* | wc -l | tr -d ' ')"
       - uses: actions/download-artifact@v4
         with:
-          name: cross-programs
-          path: cross
-      - name: Run the programs on this machine
+          name: cross-programs-arm64
+          path: cross-arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-programs-x64
+          path: cross-x64
+      # before running: signing on macOS changes the files
+      - name: Both Linux processors wrote the same programs, byte for byte
         shell: bash
-        run: ${{ matrix.python }} tests/ci_pre_v2.py run ${{ matrix.system }} cross/${{ matrix.system }}
+        run: |
+          diff -r "cross-arm64/${{ matrix.system }}" "cross-x64/${{ matrix.system }}"
+          echo "identical: $(ls "cross-arm64/${{ matrix.system }}" | wc -l) files"
+      - name: Run the programs emitted on ARM64 Linux
+        shell: bash
+        run: ${{ matrix.python }} tests/ci_pre_v2.py run ${{ matrix.system }} cross-arm64/${{ matrix.system }}
+      - name: Run the programs emitted on x86-64 Linux
+        shell: bash
+        run: ${{ matrix.python }} tests/ci_pre_v2.py run ${{ matrix.system }} cross-x64/${{ matrix.system }}

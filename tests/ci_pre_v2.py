@@ -3,7 +3,7 @@
 
   ci_pre_v2.py boot  x64|arm64 SEEDS OUT   rebuild the toolchain to a fixed point
   ci_pre_v2.py test  x64|arm64 TOOLS SEEDS suite, arena tests, unchanged programs
-  ci_pre_v2.py cross TOOLS OUT             (ARM64 Linux) emit Windows and macOS test programs
+  ci_pre_v2.py cross TOOLS OUT             (Linux, either processor) emit Windows and macOS test programs
   ci_pre_v2.py run   win|mac DIR           run them on that system
 
 SEEDS holds the v2.0.0-preview release files (inq-ARCH-*), already checked against
@@ -322,8 +322,10 @@ def cross(tools, out):
     both = tempfile.mkdtemp(prefix="cross-")
     for name in os.listdir(tools):
         shutil.copy(os.path.join(tools, name), both)
+    # each emitter runs on this host, so it is built from the source with this host's system calls
+    sfx = "_x64" if "inq_x64" in os.listdir(tools) else ""
     for name in ("inq_win64", "inq_mac_arm64"):
-        with open(os.path.join(ROOT, "selfhost", name + ".inq"), encoding="utf-8") as f:
+        with open(os.path.join(ROOT, "selfhost", name + sfx + ".inq"), encoding="utf-8") as f:
             ok, log = compile_one(tools, f.read(), os.path.join(both, name))
         if not ok:
             fail("build " + name, log[-600:])
