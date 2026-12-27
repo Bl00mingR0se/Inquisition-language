@@ -5,7 +5,8 @@ CPU=$(($(nproc) - 1))
 ROUNDS=31
 chmod +x *.new
 cp orig.new copy.new
-list="orig copy xplusx sqonly sqx hoist all"
+for p in sqx two neon; do gcc -O2 -ffp-contract=off -o gcc_$p.new $p.c || exit 1; done
+list="orig copy sqx all two gcc_sqx gcc_two gcc_neon"
 for f in $list; do
   got=0; ./$f.new || got=$?
   [ $got = 105 ] || { echo "WRONG $f: exit $got, expected 105"; exit 1; }
@@ -24,7 +25,7 @@ mid() { sort -n $1.t | sed -n "$(((ROUNDS + 1) / 2))p"; }
 base=$(mid orig)
 for f in $list; do
   case $f in
-    orig) what="original";; copy) what="same file again";; xplusx) what="x+x only";;
+    orig) what="original";; two) what="two pixels at once";; gcc_sqx) what="C -O2 one pixel";; gcc_two) what="C -O2 two pixels";; gcc_neon) what="C -O2 NEON pair";; copy) what="same file again";; xplusx) what="x+x only";;
     sqonly) what="cached squares only";; sqx) what="squares + x+x";; hoist) what="hoisted ci only";; *) what="all three";;
   esac
   awk -v w="$what" -v t=$(mid $f) -v b=$base 'BEGIN { printf "%-20s %7.1f ms %+6.1f%%\n", w, t / 1000, (t - b) * 100 / b }'
