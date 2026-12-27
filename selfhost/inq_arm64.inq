@@ -1708,13 +1708,174 @@ fun op_id_from_tok(ar, ti):
          return 18
    return 0
 
+# ---- peephole: an operand that is one load or constant needs no stack trip ----
+# On by default; --no-opt writes the same bytes as before. st+344 off switch,
+# st+352 end of the last condition's cset, st+360 its "and" skip branch (0 if none),
+# st+368 eight words of scratch.
+fun opt_word(ar, pos):
+   return load32_u(ar + 6602752, pos)
+
+# 1 if w is one "ldr x0,[x19,#n]" or "movz x0,#n"
+fun opt_leaf(w):
+   if (w & 4290774015) == 4181721696:
+      return 1
+   if (w & 4292870175) == 3531603968:
+      return 1
+   return 0
+
+fun opt_log2(k):
+   n = 0
+   v = 1
+   cyc v < k:
+      v = v * 2
+      n = n + 1
+   if v == k:
+      return n
+   return 0 - 1
+
+fun opt_mark(ar):
+   st = ar + 2134016
+   store64(st + 352, load64(st + 0))
+   store64(st + 360, 0)
+   return 0
+
+# cmp has set the flags: x0 = the comparison's result
+fun emit_cset(ar, oid):
+   if oid == 6:
+      emit32(ar, 2594117600)
+   if oid == 7:
+      emit32(ar, 2594113504)
+   if oid == 8:
+      emit32(ar, 2594154464)
+   if oid == 9:
+      emit32(ar, 2594162656)
+   if oid == 10:
+      emit32(ar, 2594166752)
+   if oid == 11:
+      emit32(ar, 2594158560)
+   return opt_mark(ar)
+
+# "push x0 ; load" ends the code: the push was the left operand, the load is the
+# whole right one. Then the operator needs no stack. Returns 1 when written.
+fun opt_binop(ar, oid):
+   st = ar + 2134016
+   pos = load64(st + 0)
+   if load64(st + 344) == 1 or pos < load64(st + 328) + 8:
+      return 0
+   if oid == 4 or oid == 5 or oid == 12 or oid == 13:
+      return 0
+   if opt_word(ar, pos - 8) != 4162785248:
+      return 0
+   w = opt_word(ar, pos - 4)
+   if opt_leaf(w) == 0:
+      return 0
+   store64(st + 0, pos - 8)
+   # a small constant goes into the instruction itself, with x0 still the left operand
+   if (w & 4292870175) == 3531603968:
+      k = (w >> 5) & 65535
+      if k < 4096:
+         if oid == 1:
+            emit32(ar, 2432696320 + k * 1024)
+            return 1
+         if oid == 2:
+            emit32(ar, 3506438144 + k * 1024)
+            return 1
+         if oid >= 6 and oid <= 11:
+            emit32(ar, 4043309087 + k * 1024)
+            emit_cset(ar, oid)
+            return 1
+      if oid == 17 and k < 64:
+         emit32(ar, 3544186880 + ((64 - k) % 64) * 65536 + (63 - k) * 1024)
+         return 1
+      if oid == 18 and k < 64:
+         emit32(ar, 3544186880 + k * 65536 + 63 * 1024)
+         return 1
+      if oid == 3:
+         n = opt_log2(k)
+         if n > 0:
+            emit32(ar, 3544186880 + ((64 - n) % 64) * 65536 + (63 - n) * 1024)
+         if n >= 0:
+            return 1
+   # otherwise load the right operand straight into x1 and take them the other way round
+   emit32(ar, w + 1)
+   if oid == 1:
+      emit32(ar, 2332033056)
+   if oid == 2:
+      emit32(ar, 3405840384)
+   if oid == 3:
+      emit32(ar, 2600500256)
+   if oid >= 6 and oid <= 11:
+      emit32(ar, 3942711327)
+      emit_cset(ar, oid)
+   if oid == 14:
+      emit32(ar, 2315255840)
+   if oid == 15:
+      emit32(ar, 2852126752)
+   if oid == 16:
+      emit32(ar, 3388997664)
+   if oid == 17:
+      emit32(ar, 2596347904)
+   if oid == 18:
+      emit32(ar, 2596348928)
+   return 1
+
+# pop n pushed arguments into x0..x(n-1). Trailing arguments that are one load
+# or constant are loaded straight into their registers instead.
+fun emit_pop_args(ar, n):
+   st = ar + 2134016
+   pos = load64(st + 0)
+   m = 0
+   done = 0
+   cyc done == 0:
+      done = 1
+      q = pos - 8 * m
+      if load64(st + 344) == 0 and m < n - 1 and m < 7 and q >= load64(st + 328) + 12:
+         if opt_word(ar, q - 4) == 4162785248 and opt_word(ar, q - 12) == 4162785248:
+            if opt_leaf(opt_word(ar, q - 8)) == 1:
+               m = m + 1
+               done = 0
+   j = 0
+   cyc j < m:
+      store64(st + 368 + j * 8, opt_word(ar, pos - 8 * m + 8 * j))
+      j = j + 1
+   store64(st + 0, pos - 8 * m)
+   k = n - 1 - m
+   cyc k >= 0:
+      emit32(ar, 4165011424 + k)
+      k = k - 1
+   j = 0
+   cyc j < m:
+      emit32(ar, load64(st + 368 + j * 8) + n - m + j)
+      j = j + 1
+   return 0
+
+# jump when the condition is false; a comparison just made is branched on directly
+fun emit_cond_jz(ar):
+   st = ar + 2134016
+   pos = load64(st + 0)
+   if load64(st + 344) == 0 and pos == load64(st + 352) and pos >= load64(st + 328) + 4:
+      w = opt_word(ar, pos - 4)
+      if (w & 4294905855) == 2594113504:
+         cc = ((w >> 12) & 15) ^ 1
+         put_u32(ar + 6602752, pos - 4, 1409286208 + cc)     # b.cc over the far jump
+         b = emit32(ar, 335544320)
+         other = load64(st + 360)
+         if other != 0:
+            emit_b(ar, other, b)                       # "and" false: take that jump
+         return b
+   return emit_jz_far(ar)
+
 fun emit_binop(ar, oid):
    if ty_binop(ar, oid) == 1:
+      if oid >= 6 and oid <= 11:
+         opt_mark(ar)
       return 0
    if oid == 19:
       # Unary not: cmp x0, #0; cset x0, eq (no stack pop)
       emit32(ar, 4043309087)
-      emit32(ar, 2594117600)
+      emit_cset(ar, 6)
+      return 0
+   if opt_binop(ar, oid) == 1:
       return 0
    # Right operand is in x0, left operand was pushed to stack
    emit32(ar, 4165011425)
@@ -1746,29 +1907,9 @@ fun emit_binop(ar, oid):
       emit32(ar, 2596277282)
       emit32(ar, 2600502336)
       return 0
-   if oid == 6:
+   if oid >= 6 and oid <= 11:
       emit32(ar, 3942645823)
-      emit32(ar, 2594117600)
-      return 0
-   if oid == 7:
-      emit32(ar, 3942645823)
-      emit32(ar, 2594113504)
-      return 0
-   if oid == 8:
-      emit32(ar, 3942645823)
-      emit32(ar, 2594154464)
-      return 0
-   if oid == 9:
-      emit32(ar, 3942645823)
-      emit32(ar, 2594162656)
-      return 0
-   if oid == 10:
-      emit32(ar, 3942645823)
-      emit32(ar, 2594166752)
-      return 0
-   if oid == 11:
-      emit32(ar, 3942645823)
-      emit32(ar, 2594158560)
+      emit_cset(ar, oid)
       return 0
    if oid == 12:
       # Normalize both x1, x0 to 0/1 then AND
@@ -2464,10 +2605,7 @@ fun emit_user_call(ar, name_off, name_len, nargs):
    if nargs > 8:
       area = emit_stack_args(ar, nargs)
    else:
-      k = nargs - 1
-      cyc k >= 0:
-         emit32(ar, 4165011424 + k)
-         k = k - 1
+      emit_pop_args(ar, nargs)
    target = find_fn(ar, name_off, name_len)
    if target >= 0:
       emit_bl(ar, target)
@@ -2515,13 +2653,11 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit32(ar, 4181721088)
       return 0
    if match_kw(ar + name_off, name_len, "store8") == 1:
-      emit32(ar, 4165011425)
-      emit32(ar, 4165011424)
+      emit_pop_args(ar, 2)
       emit32(ar, 956301313)
       return 0
    if match_kw(ar + name_off, name_len, "store64") == 1:
-      emit32(ar, 4165011425)
-      emit32(ar, 4165011424)
+      emit_pop_args(ar, 2)
       emit32(ar, 4177526785)
       return 0
    if match_kw(ar + name_off, name_len, "load16") == 1:
@@ -2545,13 +2681,11 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit32(ar, 3112173568)
       return 0
    if match_kw(ar + name_off, name_len, "store16") == 1:
-      emit32(ar, 4165011425)
-      emit32(ar, 4165011424)
+      emit_pop_args(ar, 2)
       emit32(ar, 2030043137)
       return 0
    if match_kw(ar + name_off, name_len, "store32") == 1:
-      emit32(ar, 4165011425)
-      emit32(ar, 4165011424)
+      emit_pop_args(ar, 2)
       emit32(ar, 3103784961)
       return 0
    if match_kw(ar + name_off, name_len, "fload32") == 1:
@@ -3666,8 +3800,10 @@ fun emit_sc_end(ar, kind, pos):
       emit_b(ar, pos, load64(ar + 2134016))
    emit32(ar, 4043309087)
    emit32(ar, 2594113504)
+   opt_mark(ar)
    if kind == 4:
       emit_b(ar, pos, load64(ar + 2134016))
+      store64(ar + 2134016 + 360, pos)
    return 0
 fun pend_prec(kind, val):
    if kind == 1:
@@ -4622,7 +4758,7 @@ fun compile_ir(ar):
                            if op == 13:
                               emit_expr(ar, ta, tb)
                               ty_cond(ar, tok_o(ar, ta))
-                              bp = emit_jz_far(ar)
+                              bp = emit_cond_jz(ar)
                               ct = load64(st + 32)
                               if ct >= 65536:
                                  say("EMIT_FAIL block_depth_cap_65536")
@@ -4648,7 +4784,7 @@ fun compile_ir(ar):
                                     ltop = load64(st + 0)
                                     emit_expr(ar, ta, tb)
                                     ty_cond(ar, tok_o(ar, ta))
-                                    bp = emit_jz_far(ar)
+                                    bp = emit_cond_jz(ar)
                                     ct = load64(st + 32)
                                     if ct >= 65536:
                                        say("EMIT_FAIL block_depth_cap_65536")
@@ -4750,7 +4886,7 @@ fun compile_ir(ar):
                         if op == 13:
                            emit_expr(ar, ta, tb)
                            ty_cond(ar, tok_o(ar, ta))
-                           bp = emit_jz_far(ar)
+                           bp = emit_cond_jz(ar)
                            ct = load64(st + 32)
                            if ct >= 65536:
                               say("EMIT_FAIL block_depth_cap_65536")
@@ -4775,7 +4911,7 @@ fun compile_ir(ar):
                                  ltop = load64(st + 0)
                                  emit_expr(ar, ta, tb)
                                  ty_cond(ar, tok_o(ar, ta))
-                                 bp = emit_jz_far(ar)
+                                 bp = emit_cond_jz(ar)
                                  ct = load64(st + 32)
                                  if ct >= 65536:
                                     say("EMIT_FAIL block_depth_cap_65536")
@@ -4827,7 +4963,8 @@ fun compile_ir(ar):
 # ---- options: --emit-so --soname <name> --symtab --map --bionic ----
 # inq_driver passes them as arguments; they are read from /proc/self/cmdline.
 # Compiler state: st+192 shared library, st+200 its name, st+208 symbol table,
-# st+216 map file, st+224 Android (bionic) executable, st+320 no unwind tables.
+# st+216 map file, st+224 Android (bionic) executable, st+320 no unwind tables,
+# st+344 no peephole optimizer.
 fun cstr_eq(a, b):
    i = 0
    cyc load8(a + i) != 0 and load8(a + i) == load8(b + i):
@@ -4847,6 +4984,8 @@ fun option_slot(a):
       return 224
    if cstr_eq(a, "--no-unwind") == 1:
       return 320
+   if cstr_eq(a, "--no-opt") == 1:
+      return 344
    return 0 - 1
 
 # a file name: not empty, no '/', at most 200 bytes
