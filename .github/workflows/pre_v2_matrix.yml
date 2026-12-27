@@ -1,7 +1,7 @@
 name: Pre-v2 four-machine check
 on:
   push:
-    branches: [ci/pre-v2-verify, ci/arm64-perf, ci/arm64-dregs]
+    branches: [ci/pre-v2-verify, ci/arm64-perf, ci/arm64-dregs, ci/float-suffix]
   workflow_dispatch:
 
 permissions:
