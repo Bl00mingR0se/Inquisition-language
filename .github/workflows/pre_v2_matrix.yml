@@ -1,0 +1,93 @@
+name: Pre-v2 four-machine check
+on:
+  push:
+    branches: [ci/pre-v2-verify]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Download the v1.3.7 seeds and check them against SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p seeds
+          gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-${{ matrix.arch }}-*" -p SHA256SUMS.txt -D seeds
+          cd seeds
+          diff <(grep "  inq-${{ matrix.arch }}-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-${{ matrix.arch }}-* | sort -k2)
+          sha256sum inq-${{ matrix.arch }}-*
+      - name: Rebuild the compiler to a fixed point
+        run: python3 tests/ci_pre_v2.py boot ${{ matrix.arch }} seeds boot
+      - name: Behaviour, size-limit, arena and unchanged-program tests
+        run: python3 tests/ci_pre_v2.py test ${{ matrix.arch }} boot/tools boot
+      - name: Build the Windows and macOS test programs
+        if: matrix.arch == 'arm64'
+        run: python3 tests/ci_pre_v2.py cross boot/tools cross
+      - uses: actions/upload-artifact@v4
+        if: matrix.arch == 'arm64'
+        with:
+          name: cross-programs
+          path: cross
+          if-no-files-found: error
+
+  native:
+    name: ${{ matrix.runner }}
+    needs: linux
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: win
+            runner: windows-latest
+            python: python
+          - system: mac
+            runner: macos-latest
+            python: python3
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Check every v1.3.7 seed against SHA256SUMS.txt
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p seeds
+          gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-x64-*" -p "inq-arm64-*" -p SHA256SUMS.txt -D seeds
+          cd seeds
+          if command -v sha256sum >/dev/null; then SUM="sha256sum"; else SUM="shasum -a 256"; fi
+          $SUM -c --ignore-missing SHA256SUMS.txt | tee checked.txt
+          test "$(grep -c ': OK' checked.txt)" -eq "$(ls inq-* | wc -l | tr -d ' ')"
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-programs
+          path: cross
+      - name: Run the programs on this machine
+        shell: bash
+        run: ${{ matrix.python }} tests/ci_pre_v2.py run ${{ matrix.system }} cross/${{ matrix.system }}
