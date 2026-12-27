@@ -6,7 +6,7 @@ CPU=${CPU:-$(($(nproc) - 1))}
 ROUNDS=${ROUNDS:-21}
 taskset -c "$CPU" true || { echo "cannot use cpu$CPU"; exit 1; }
 rm -rf v && mkdir v
-progs="col fib fsum fsum32 lcg mandel mandel2 mem qs sieve"
+progs="col fib fsum fsum32 lcg mandel mandel2 noflag squares mem qs sieve"
 : > v/list
 bad=0
 for p in $progs; do
@@ -44,8 +44,11 @@ for p in $progs; do
   done
 done
 for v in v200 new gccO0 gccO2; do
-  awk -v v=$v -v a=$(mid mandel.$v) -v b=$(mid mandel2.$v) 'BEGIN {
-    printf "new loop vs old loop, %-6s %7.1f -> %7.1f ms  %+.1f%%\n", v, a / 1000, b / 1000, (b - a) * 100 / a }'
+  for q in noflag squares mandel2; do
+    case $q in noflag) what="flag removed only";; squares) what="cached squares only";; *) what="both";; esac
+    awk -v v=$v -v what="$what" -v a=$(mid mandel.$v) -v b=$(mid $q.$v) 'BEGIN {
+      printf "%-20s %-6s %7.1f -> %7.1f ms  %+.1f%%\n", what, v, a / 1000, b / 1000, (b - a) * 100 / a }'
+  done
 done
 echo "ran on cpu$CPU"
 exit $bad

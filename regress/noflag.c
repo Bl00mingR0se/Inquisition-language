@@ -1,0 +1,1 @@
+int main(void){long total=0;for(long py=0;py<300;py++)for(long px=0;px<400;px++){double cr=(double)px/200.0-1.5,ci=(double)py/150.0-1.0,x=0.0,y=0.0;long n=0;while(n<200&&x*x+y*y<=4.0){double t=x*x-y*y+cr;y=2.0*x*y+ci;x=t;n++;}total+=n;}return (int)(total%251);}
