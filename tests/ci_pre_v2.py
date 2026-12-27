@@ -206,7 +206,11 @@ def next_seed(arch, tools, work):
             outputs.append(f.read())
     if outputs[0] != outputs[1]:
         return fail("next seed", "the grown compiler writes different programs")
-    print("   built, and it writes the same program", flush=True)
+    # equal bytes could be equally broken: the program has to start and end cleanly too
+    code, text = start(os.path.join(work, "by_grown"))
+    if (code, text) != (7, "go\nok\n"):
+        return fail("next seed", f"the program it wrote gives the wrong result: {code} {text[-200:]!r}")
+    print("   built, writes the same program, and that program runs", flush=True)
 
 
 def test(arch, tools, seeds_boot):
