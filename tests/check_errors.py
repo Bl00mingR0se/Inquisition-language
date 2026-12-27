@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+# the exit codes of a deliberate halt: checker 1, parser and emitters 9, numbers 13
+HALTS = (1, 9, 13)
+
 PAIR = "struct Pair:\n   x: i32\n   y: i64\n\np: Pair = 0\n"
 
 # (label, source, line, column, part of the reason, part of the hint or None)
@@ -77,6 +80,49 @@ CASES = [
 ]
 
 
+# Lines made of bytes that are not text: the message must still come out and the
+# build must halt, never crash. Found by fuzzing: the search for where a character
+# starts ran off the front of the source.
+BROKEN = [
+    ("broken bytes before a stray", b"\xb4" * 200 + b"$\n"),
+    ("broken bytes, long line", b"\xb4" * 40 + b"=====" + b"\\" * 50 + b"cyc load64(1.5e308\n"),
+    ("only broken bytes, then a stray", b"\x80" * 3000 + b"\n$\n"),
+    ("broken bytes after the error", b"x = 1;" + b"\xbf" * 200 + b"\n"),
+    ("broken bytes around the error", b"\x80" * 90 + b"x = 1;" + b"\x80" * 90),
+    ("a cut character at the end", b"x = 1 $ \xc3"),
+]
+
+
+def broken(tools, target):
+    bad = 0
+    for label, src in BROKEN:
+        work = tempfile.mkdtemp(prefix="errors-")
+        try:
+            for name in os.listdir(tools):
+                if name.startswith("inq_"):
+                    shutil.copy(os.path.join(tools, name), work)
+            with open(os.path.join(work, "case.inq"), "wb") as f:
+                f.write(src)
+            r = subprocess.run(["./inq_driver", "case.inq", "out"] + target, cwd=work, capture_output=True,
+                               timeout=300)
+            said = (r.stdout + r.stderr).decode("utf-8", "replace")
+            why = []
+            if r.returncode not in HALTS:
+                why.append("expected a clean halt, got rc=%d" % r.returncode)
+            if os.path.exists(os.path.join(work, "out")):
+                why.append("an output file was written")
+            if "Build halted at the " not in said or "Inquisition halt!" not in said:
+                why.append("no halt message")
+            if why:
+                bad += 1
+                print("BAD  %-32s %s\n%s" % (label, "; ".join(why), said[-600:]))
+            else:
+                print("ok   %-32s halts cleanly" % label)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    return bad
+
+
 def main():
     args = sys.argv[1:]
     target = []
@@ -99,8 +145,10 @@ def main():
             said = (r.stdout + r.stderr).decode("utf-8", "replace")
             lines = said.splitlines()
             why = []
-            if r.returncode == 0:
-                why.append("the build did not fail")
+            # a stage that crashed gets the same "Build halted" line from the
+            # driver, so the exit code has to be one a stage halts with
+            if r.returncode not in HALTS:
+                why.append("expected a clean halt, got rc=%d" % r.returncode)
             if os.path.exists(os.path.join(work, "out")):
                 why.append("an output file was written")
             if not any(t.startswith("Build halted at the ") and t.endswith("no program was written.") for t in lines):
@@ -128,6 +176,7 @@ def main():
                 print("ok   %-28s %s" % (label, lines[halts[0]]))
         finally:
             shutil.rmtree(work, ignore_errors=True)
+    bad += broken(tools, target)
     print("ERRORS %s bad=%d" % ("OK" if bad == 0 else "FAIL", bad))
     return 1 if bad else 0
 

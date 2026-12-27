@@ -258,14 +258,14 @@ fun diag_show(buf, src, at):
    from = s
    if at - s > 60:
       from = at - 40
-      cyc (load8(src + from) & 192) == 128:
+      cyc from > s and (load8(src + from) & 192) == 128:
          from = from - 1
    to = from
    c = load8(src + to)
    cyc c != 0 and c != 10 and c != 13 and to - from < 80:
       to = to + 1
       c = load8(src + to)
-   cyc (load8(src + to) & 192) == 128:
+   cyc to > from and (load8(src + to) & 192) == 128:
       to = to - 1
    diag_put("\n ")
    width = diag_num(buf, diag_line(src, at))
