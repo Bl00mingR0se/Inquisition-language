@@ -1871,7 +1871,7 @@ fun emit_cset(ar, oid):
 # Off with --no-opt. ob(ar): +0 registers in use here, +8 their names, +80 name lengths,
 # +160 candidates, +168 1 = keep every local in memory, +184 last constant read,
 # +512 register of each local (0 = memory), +1536 where this expression starts,
-# +192 1 = this function uses f64, +200 this statement drops its value,
+# +192 1 = this function uses f64, +1816 1 = it may call, +1808 locals in d20..d31, +200 this statement drops its value,
 # +208 the call being closed is that whole statement, +2048 the open loops' condition tokens.
 # In a function with floats, an f64 local whose register is x2k uses d(8+k) instead.
 fun ob(ar):
@@ -1885,11 +1885,17 @@ fun opt_on(ar):
 fun reg_of(ar, li):
    if li >= 1024:
       return 0
-   return load8(ob(ar) + 512 + li)
+   r = load8(ob(ar) + 512 + li)
+   if r >= 32:
+      if ty_local(ar, li) != 1:
+         return 0
+   return r
 
 # the d register of an f64 local, or 0
 fun freg_of(ar, li):
    r = reg_of(ar, li)
+   if r >= 32:
+      return r - 12
    if r == 0 or r > 27 or load64(ob(ar) + 192) == 0:
       return 0
    if ty_local(ar, li) != 1:
@@ -1932,6 +1938,22 @@ fun ra_note(ar, off, ln, w):
       store64(ob(ar) + 160, n + 1)
    return 0
 
+# names before "(" that compile to inline code; any other one may be a call
+fun ra_inline(p, n):
+   if match_kw(p, n, "if") == 1 or match_kw(p, n, "cyc") == 1 or match_kw(p, n, "return") == 1:
+      return 1
+   if match_kw(p, n, "and") == 1 or match_kw(p, n, "or") == 1 or match_kw(p, n, "not") == 1:
+      return 1
+   if match_kw(p, n, "f64") == 1 or match_kw(p, n, "as_f64") == 1 or match_kw(p, n, "int") == 1:
+      return 1
+   if match_kw(p, n, "f32") == 1 or match_kw(p, n, "as_f32") == 1:
+      return 1
+   if match_kw(p, n, "load8") == 1 or match_kw(p, n, "load64") == 1:
+      return 1
+   if match_kw(p, n, "store8") == 1 or match_kw(p, n, "store64") == 1:
+      return 1
+   return 0
+
 # a raw clone shares no registers with its parent: such a function keeps its locals in memory
 fun ra_syscall(ar, j, ntok):
    ok = 0
@@ -1954,6 +1976,8 @@ fun ra_tokens(ar, a, b, w):
          if j + 1 < ntok:
             if tok_is(ar, j + 1, 40) == 1:
                other = 1
+               if ra_inline(ar + tok_o(ar, j), tok_l(ar, j)) == 0:
+                  store64(ob(ar) + 1816, 1)
                if match_kw(ar + tok_o(ar, j), tok_l(ar, j), "syscall") == 1:
                   ra_syscall(ar, j, ntok)
          if match_kw(ar + tok_o(ar, j), tok_l(ar, j), "f64") == 1 or match_kw(ar + tok_o(ar, j), tok_l(ar, j), "as_f64") == 1:
@@ -1984,6 +2008,8 @@ fun ra_scan(ar, i, nir):
    store64(o + 160, 0)
    store64(o + 168, 0)
    store64(o + 192, 0)
+   store64(o + 1808, 0)
+   store64(o + 1816, 0)
    if opt_on(ar) == 0:
       return 0
    irb = ar + 2392064
@@ -2053,6 +2079,27 @@ fun ra_scan(ar, i, nir):
          got = got + 1
          more = 1
    store64(o + 0, got)
+   got = 0
+   more = load64(o + 192)
+   if load64(o + 1816) == 1:
+      more = 0
+   cyc more == 1:
+      more = 0
+      best = 0 - 1
+      top = 2
+      k = 0
+      cyc k < n:
+         if load64(cand + k * 24 + 16) > top:
+            top = load64(cand + k * 24 + 16)
+            best = k
+         k = k + 1
+      if best >= 0 and got < 12:
+         store64(o + 1600 + got * 8, load64(cand + best * 24))
+         store64(o + 1704 + got * 8, load64(cand + best * 24 + 8))
+         store64(cand + best * 24 + 16, 0)
+         got = got + 1
+         more = 1
+   store64(o + 1808, got)
    return 0
 
 fun ra_reg_for(ar, off, ln):
@@ -2062,6 +2109,11 @@ fun ra_reg_for(ar, off, ln):
    cyc i < n:
       if streq_src(ar, load64(o + 8 + i * 8), load64(o + 80 + i * 8), off, ln) == 1:
          return 20 + i
+      i = i + 1
+   i = 0
+   cyc i < load64(o + 1808):
+      if streq_src(ar, load64(o + 1600 + i * 8), load64(o + 1704 + i * 8), off, ln) == 1:
+         return 32 + i
       i = i + 1
    return 0
 
@@ -2084,6 +2136,10 @@ fun ra_prologue(ar):
    j = 0
    cyc j < nd:
       emit32(ar, 2657551328 + 8 + j)              # fmov d, xzr
+      j = j + 1
+   j = 0
+   cyc j < load64(ob(ar) + 1808):
+      emit32(ar, 2657551328 + 20 + j)
       j = j + 1
    return 0
 
@@ -2128,12 +2184,16 @@ fun ob_movreg(w):
 fun ob_fmovreg(w):
    if (w & 4294966303) == 2657484800:
       r = (w >> 5) & 31
-      if r >= 8 and r <= 15:
+      if (r >= 8 and r <= 15) or r >= 20:
          return r
    return 0
 
-# the next free d16..d31 for a value held across the code from a to b
+# the next free d16..d31 for a value held across the code from a to b; 32 = none.
+# While locals live in d20..d31, only d16..d19 are scratch.
 fun ob_next_dtemp(ar, a, b):
+   top = 32
+   if load64(ob(ar) + 1808) > 0:
+      top = 20
    t = 16
    q = a
    cyc q < b:
@@ -2141,9 +2201,11 @@ fun ob_next_dtemp(ar, a, b):
       m = w & 4294966272
       if m == 509624320 or m == 2657550336:
          r = w & 31
-         if r >= t:
+         if r >= t and r < top:
             t = r + 1
       q = q + 4
+   if t >= top:
+      return 32
    return t
 
 # cset x0 after fcmp: eq ne mi(less, false when unordered) ls gt ge

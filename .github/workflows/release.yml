@@ -38,7 +38,7 @@ jobs:
         run: |
           mkdir -p sh_work out
           # Stop if a seed differs from the release checksum list, or is not on it.
-          gh release download v1.3.7 -R "${{ github.repository }}" -p "${{ matrix.prefix }}-*" -p SHA256SUMS.txt -D sh_work
+          gh release download v2.0.0-preview -R "${{ github.repository }}" -p "${{ matrix.prefix }}-*" -p SHA256SUMS.txt -D sh_work
           (cd sh_work && diff <(grep "  ${{ matrix.prefix }}-" SHA256SUMS.txt | sort -k2) <(sha256sum ${{ matrix.prefix }}-* | sort -k2))
       - name: Build every stage from source to a fixed point
         run: python3 tests/ci_pre_v2.py boot ${{ matrix.arch }} sh_work boot

@@ -6,7 +6,7 @@
   ci_pre_v2.py cross TOOLS OUT             (ARM64 Linux) emit Windows and macOS test programs
   ci_pre_v2.py run   win|mac DIR           run them on that system
 
-SEEDS holds the v1.3.7 release files (inq-ARCH-*), already checked against
+SEEDS holds the v2.0.0-preview release files (inq-ARCH-*), already checked against
 SHA256SUMS.txt by the workflow. Every program that is run must really start:
 a missing loader or a crash never counts as a pass unless a crash is the point.
 """
@@ -113,9 +113,9 @@ def check_case(name, path, want, out):
 
 
 # ---- fixed point -------------------------------------------------------------
-# The v1.3.7 emitter's own tables overlap its token list past this many tokens:
-# it then writes wrong programs without a word. So stop before it ever reads more.
-SEED_TOKENS = 65536
+# The most tokens the v2.0.0-preview seeds accept. (v1.3.7 wrote wrong programs
+# without a word past 65,536, which is why it no longer builds this compiler.)
+SEED_TOKENS = 262144
 
 
 def seed_fits(seed, source, name):
@@ -128,7 +128,7 @@ def seed_fits(seed, source, name):
         fail("seed token check " + name, f"the seed lexer did not count: {r.returncode} {r.stdout[-200:]!r}")
         return False
     if int(found.group(1)) > SEED_TOKENS:
-        fail("seed token check " + name, f"{found.group(1)} tokens; the v1.3.7 seeds miscompile past {SEED_TOKENS}")
+        fail("seed token check " + name, f"{found.group(1)} tokens; the seeds stop at {SEED_TOKENS}")
         return False
     print(f"{name}: {found.group(1)} of {SEED_TOKENS} seed tokens", flush=True)
     return True
@@ -183,7 +183,7 @@ PLAIN = {
 
 
 def next_seed(arch, tools, work):
-    """Seeds made from this compiler must take a compiler source past the v1.3.7 limit."""
+    """Seeds made from this compiler must take a compiler source past the old 65,536 limit."""
     print("== the next seed: a compiler source of over 100,000 tokens", flush=True)
     name = emitter(arch)
     with open(os.path.join(ROOT, "selfhost", name + ".inq"), encoding="utf-8") as f:
@@ -242,7 +242,7 @@ def test(arch, tools, seeds_boot):
             fail("arena compile error", f"{src!r}: wanted a halt with {needle!r}: {log[-300:]}")
     print(f"arena compile errors checked: {len(arena_cases.ERRS)}")
 
-    print("== programs without arena_* behave as with the v1.3.7 seed", flush=True)
+    print("== programs without arena_* behave as with the v2.0.0-preview seed", flush=True)
     seed = os.path.join(os.path.abspath(seeds_boot), "seed")
     good = 0
     for name, src in PLAIN.items():
@@ -263,7 +263,12 @@ def test(arch, tools, seeds_boot):
     print("== a v1.3.7 lexer with this parser must stop with a message", flush=True)
     mixed = os.path.join(work, "mixed")
     shutil.copytree(tools, mixed)
-    shutil.copy(os.path.join(seeds_boot, "seed", "inq_lex"), os.path.join(mixed, "inq_lex"))
+    old_lex = os.environ.get("OLD_LEX", "")
+    if not os.path.isfile(old_lex):
+        fail("mixed toolchain", "OLD_LEX must name the verified v1.3.7 lexer")
+    else:
+        shutil.copy(old_lex, os.path.join(mixed, "inq_lex"))
+        executable(os.path.join(mixed, "inq_lex"))
     ok, log = compile_one(mixed, PLAIN["loops"], os.path.join(work, "mixed.out"))
     if ok or "no tok2.tmp" not in log:
         fail("mixed toolchain", f"built={ok}: {log[-300:]!r}")

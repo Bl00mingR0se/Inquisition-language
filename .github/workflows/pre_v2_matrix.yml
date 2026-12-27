@@ -1,7 +1,7 @@
 name: Pre-v2 four-machine check
 on:
   push:
-    branches: [ci/pre-v2-verify, ci/arm64-perf]
+    branches: [ci/pre-v2-verify, ci/arm64-perf, ci/arm64-dregs]
   workflow_dispatch:
 
 permissions:
@@ -27,19 +27,28 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Download the v1.3.7 seeds and check them against SHA256SUMS.txt
+      - name: Download the v2.0.0-preview seeds and check them against SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p seeds
-          gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-${{ matrix.arch }}-*" -p SHA256SUMS.txt -D seeds
+          gh release download v2.0.0-preview -R "${{ github.repository }}" -p "inq-${{ matrix.arch }}-*" -p SHA256SUMS.txt -D seeds
           cd seeds
           diff <(grep "  inq-${{ matrix.arch }}-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-${{ matrix.arch }}-* | sort -k2)
           sha256sum inq-${{ matrix.arch }}-*
+      - name: Download the v1.3.7 lexer for the mixed-toolchain check, verified the same way
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p seeds-old
+          gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-${{ matrix.arch }}-lex" -p SHA256SUMS.txt -D seeds-old
+          cd seeds-old
+          diff <(grep "  inq-${{ matrix.arch }}-lex$" SHA256SUMS.txt) <(sha256sum inq-${{ matrix.arch }}-lex)
+          chmod +x inq-${{ matrix.arch }}-lex
       - name: Rebuild the compiler to a fixed point
         run: python3 tests/ci_pre_v2.py boot ${{ matrix.arch }} seeds boot
       - name: Behaviour, size-limit, arena and unchanged-program tests
-        run: python3 tests/ci_pre_v2.py test ${{ matrix.arch }} boot/tools boot
+        run: OLD_LEX=seeds-old/inq-${{ matrix.arch }}-lex python3 tests/ci_pre_v2.py test ${{ matrix.arch }} boot/tools boot
       - name: Time the nine benchmarks on real ARM64 hardware
         if: matrix.arch == 'arm64'
         run: |
@@ -82,13 +91,13 @@ jobs:
           ref: ${{ github.sha }}
           # Only this commit: tags V0.2.2 and v0.2.2 cannot both be stored on Windows or macOS.
           fetch-depth: 1
-      - name: Check every v1.3.7 seed against SHA256SUMS.txt
+      - name: Check every v2.0.0-preview seed against SHA256SUMS.txt
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p seeds
-          gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-x64-*" -p "inq-arm64-*" -p SHA256SUMS.txt -D seeds
+          gh release download v2.0.0-preview -R "${{ github.repository }}" -p "inq-x64-*" -p "inq-arm64-*" -p SHA256SUMS.txt -D seeds
           cd seeds
           if command -v sha256sum >/dev/null; then SUM="sha256sum"; else SUM="shasum -a 256"; fi
           $SUM -c --ignore-missing SHA256SUMS.txt | tee checked.txt

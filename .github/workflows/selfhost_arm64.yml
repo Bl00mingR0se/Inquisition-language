@@ -23,7 +23,7 @@ jobs:
         run: |
           mkdir -p sh_work out
           # Stop if a seed differs from the release checksum list, or is not on it.
-          gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-arm64-*" -p SHA256SUMS.txt -D sh_work/release
+          gh release download v2.0.0-preview -R "${{ github.repository }}" -p "inq-arm64-*" -p SHA256SUMS.txt -D sh_work/release
           (cd sh_work/release && diff <(grep "  inq-arm64-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-arm64-* | sort -k2))
       - name: Verify ARM64 fixed point (zero Rust)
         run: |
@@ -55,7 +55,7 @@ jobs:
         run: |
           mkdir -p sh_x64 out_x64
           # Stop if a seed differs from the release checksum list, or is not on it.
-          gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-x64-*" -p SHA256SUMS.txt -D sh_x64
+          gh release download v2.0.0-preview -R "${{ github.repository }}" -p "inq-x64-*" -p SHA256SUMS.txt -D sh_x64
           (cd sh_x64 && diff <(grep "  inq-x64-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-x64-* | sort -k2))
       - name: Verify x86-64 fixed point and run a program (zero Rust)
         run: |

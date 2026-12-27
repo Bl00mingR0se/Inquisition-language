@@ -1,0 +1,213 @@
+# f64 locals held in d20..d31. Returns 0 when both cases are right.
+# 1: a call while the caller holds more float locals than d8..d15 can take.
+# 2: an expression with more pending temporaries than d16..d19.
+fun leaf(k):
+   q0: f64 = f64(k + 1000)
+   q1: f64 = f64(k + 1001)
+   q2: f64 = f64(k + 1002)
+   q3: f64 = f64(k + 1003)
+   q4: f64 = f64(k + 1004)
+   q5: f64 = f64(k + 1005)
+   q6: f64 = f64(k + 1006)
+   q7: f64 = f64(k + 1007)
+   q8: f64 = f64(k + 1008)
+   q9: f64 = f64(k + 1009)
+   q10: f64 = f64(k + 1010)
+   q11: f64 = f64(k + 1011)
+   q12: f64 = f64(k + 1012)
+   q13: f64 = f64(k + 1013)
+   q14: f64 = f64(k + 1014)
+   q15: f64 = f64(k + 1015)
+   q16: f64 = f64(k + 1016)
+   q17: f64 = f64(k + 1017)
+   q18: f64 = f64(k + 1018)
+   q19: f64 = f64(k + 1019)
+   t = 0
+   cyc t < 100:
+      q0 = q0 + 1.0
+      q1 = q1 + 1.0
+      q2 = q2 + 1.0
+      q3 = q3 + 1.0
+      q4 = q4 + 1.0
+      q5 = q5 + 1.0
+      q6 = q6 + 1.0
+      q7 = q7 + 1.0
+      q8 = q8 + 1.0
+      q9 = q9 + 1.0
+      q10 = q10 + 1.0
+      q11 = q11 + 1.0
+      q12 = q12 + 1.0
+      q13 = q13 + 1.0
+      q14 = q14 + 1.0
+      q15 = q15 + 1.0
+      q16 = q16 + 1.0
+      q17 = q17 + 1.0
+      q18 = q18 + 1.0
+      q19 = q19 + 1.0
+      t = t + 1
+   s: f64 = 0.0
+   s = s + q0
+   s = s + q1
+   s = s + q2
+   s = s + q3
+   s = s + q4
+   s = s + q5
+   s = s + q6
+   s = s + q7
+   s = s + q8
+   s = s + q9
+   s = s + q10
+   s = s + q11
+   s = s + q12
+   s = s + q13
+   s = s + q14
+   s = s + q15
+   s = s + q16
+   s = s + q17
+   s = s + q18
+   s = s + q19
+   return int(s) % 251
+fun over_call(k):
+   a0: f64 = f64(k + 0)
+   a1: f64 = f64(k + 1)
+   a2: f64 = f64(k + 2)
+   a3: f64 = f64(k + 3)
+   a4: f64 = f64(k + 4)
+   a5: f64 = f64(k + 5)
+   a6: f64 = f64(k + 6)
+   a7: f64 = f64(k + 7)
+   a8: f64 = f64(k + 8)
+   a9: f64 = f64(k + 9)
+   a10: f64 = f64(k + 10)
+   a11: f64 = f64(k + 11)
+   a12: f64 = f64(k + 12)
+   a13: f64 = f64(k + 13)
+   a14: f64 = f64(k + 14)
+   a15: f64 = f64(k + 15)
+   a16: f64 = f64(k + 16)
+   a17: f64 = f64(k + 17)
+   a18: f64 = f64(k + 18)
+   a19: f64 = f64(k + 19)
+   t = 0
+   cyc t < 100:
+      a0 = a0 + 1.0
+      a1 = a1 + 1.0
+      a2 = a2 + 1.0
+      a3 = a3 + 1.0
+      a4 = a4 + 1.0
+      a5 = a5 + 1.0
+      a6 = a6 + 1.0
+      a7 = a7 + 1.0
+      a8 = a8 + 1.0
+      a9 = a9 + 1.0
+      a10 = a10 + 1.0
+      a11 = a11 + 1.0
+      a12 = a12 + 1.0
+      a13 = a13 + 1.0
+      a14 = a14 + 1.0
+      a15 = a15 + 1.0
+      a16 = a16 + 1.0
+      a17 = a17 + 1.0
+      a18 = a18 + 1.0
+      a19 = a19 + 1.0
+      t = t + 1
+   r = leaf(7)
+   s: f64 = 0.0
+   s = s + a0
+   s = s + a1
+   s = s + a2
+   s = s + a3
+   s = s + a4
+   s = s + a5
+   s = s + a6
+   s = s + a7
+   s = s + a8
+   s = s + a9
+   s = s + a10
+   s = s + a11
+   s = s + a12
+   s = s + a13
+   s = s + a14
+   s = s + a15
+   s = s + a16
+   s = s + a17
+   s = s + a18
+   s = s + a19
+   return (int(s) + r) % 251
+fun deep(k):
+   a0: f64 = f64(k + 0)
+   a1: f64 = f64(k + 1)
+   a2: f64 = f64(k + 2)
+   a3: f64 = f64(k + 3)
+   a4: f64 = f64(k + 4)
+   a5: f64 = f64(k + 5)
+   a6: f64 = f64(k + 6)
+   a7: f64 = f64(k + 7)
+   a8: f64 = f64(k + 8)
+   a9: f64 = f64(k + 9)
+   a10: f64 = f64(k + 10)
+   a11: f64 = f64(k + 11)
+   a12: f64 = f64(k + 12)
+   a13: f64 = f64(k + 13)
+   a14: f64 = f64(k + 14)
+   a15: f64 = f64(k + 15)
+   a16: f64 = f64(k + 16)
+   a17: f64 = f64(k + 17)
+   a18: f64 = f64(k + 18)
+   a19: f64 = f64(k + 19)
+   t = 0
+   cyc t < 100:
+      a0 = a0 + 1.0
+      a1 = a1 + 1.0
+      a2 = a2 + 1.0
+      a3 = a3 + 1.0
+      a4 = a4 + 1.0
+      a5 = a5 + 1.0
+      a6 = a6 + 1.0
+      a7 = a7 + 1.0
+      a8 = a8 + 1.0
+      a9 = a9 + 1.0
+      a10 = a10 + 1.0
+      a11 = a11 + 1.0
+      a12 = a12 + 1.0
+      a13 = a13 + 1.0
+      a14 = a14 + 1.0
+      a15 = a15 + 1.0
+      a16 = a16 + 1.0
+      a17 = a17 + 1.0
+      a18 = a18 + 1.0
+      a19 = a19 + 1.0
+      t = t + 1
+   e: f64 = ((a0 * a1) + ((a2 * a3) + ((a4 * a5) + ((a6 * a7) + ((a8 * a9) + ((a10 * a11) + ((a12 * a13) + ((a14 * a15) + ((a16 * a17) + (a18 * 2.0))))))))))
+   s: f64 = 0.0
+   s = s + a0
+   s = s + a1
+   s = s + a2
+   s = s + a3
+   s = s + a4
+   s = s + a5
+   s = s + a6
+   s = s + a7
+   s = s + a8
+   s = s + a9
+   s = s + a10
+   s = s + a11
+   s = s + a12
+   s = s + a13
+   s = s + a14
+   s = s + a15
+   s = s + a16
+   s = s + a17
+   s = s + a18
+   s = s + a19
+   return (int(s) + int(e)) % 251
+fun go():
+   if over_call(1) != 193:
+      say("call: wrong")
+      return 1
+   if deep(1) != 158:
+      say("deep: wrong")
+      return 2
+   say("dregs ok")
+   return 0
+return go()
