@@ -1,0 +1,8 @@
+fsum32 ci-best 760:write 764:write
+fsum32 ci-best2 760:write 764:drop
+fsum32 phone-best 636:write 760:write 812:drop 868:write
+fsum32 both 636:write 760:write 764:write 812:drop 868:write
+fsum32 all-write 636:write 640:write 760:write 764:write 812:write 816:write 864:write 868:write 956:write
+fsum32 all-drop 636:drop 640:drop 760:drop 764:drop 812:drop 816:drop 864:drop 868:drop 956:drop
+mandel all-write 908:write 912:write
+mandel all-drop 908:drop 912:drop

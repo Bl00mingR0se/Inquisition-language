@@ -1,25 +1,25 @@
 #!/bin/sh
-# Blank each spare zero write, or put a brief memory write there, one spot at a
-# time; time each against the untouched program. CPU=n picks the core.
+# The best spots stacked together, timed against the untouched program.
+# CPU=n picks the core.
 cd "$(dirname "$0")" || exit 1
 CPU=${CPU:-$(($(nproc) - 1))}
-ROUNDS=${ROUNDS:-9}
+ROUNDS=${ROUNDS:-15}
 taskset -c "$CPU" true || { echo "cannot use cpu$CPU"; exit 1; }
 rm -rf v && mkdir v
-chmod +x mandel fsum fsum32
+chmod +x mandel fsum32
 : > v/list
-for p in mandel fsum fsum32; do
-  cp $p v/$p-base; cp $p v/$p-same
-  echo "$p-base $p" >> v/list; echo "$p-same $p" >> v/list
+for p in fsum32 mandel; do
+  for n in base same same2; do cp $p v/$p-$n; echo "$p-$n $p" >> v/list; done
 done
-while read -r p off; do
-  cp $p v/$p-$off-drop
-  printf '\037\040\003\325' | dd of=v/$p-$off-drop bs=1 seek=$off conv=notrunc 2>/dev/null
-  cp $p v/$p-$off-write
-  printf '\340\003\037\370' | dd of=v/$p-$off-write bs=1 seek=$off conv=notrunc 2>/dev/null
-  echo "$p-$off-drop $p" >> v/list; echo "$p-$off-write $p" >> v/list
-done < spots.txt
-# every variant must give the answer of the untouched program
+while read -r p name changes; do
+  cp $p v/$p-$name
+  for c in $changes; do
+    off=${c%:*}
+    if [ "${c#*:}" = drop ]; then bytes='\037\040\003\325'; else bytes='\340\003\037\370'; fi
+    printf "$bytes" | dd of=v/$p-$name bs=1 seek=$off conv=notrunc 2>/dev/null
+  done
+  echo "$p-$name $p" >> v/list
+done < combos.txt
 bad=0
 while read -r v p; do
   $RUNNER ./v/$p-base < /dev/null; want=$?
@@ -42,11 +42,13 @@ while [ $r -le $ROUNDS ]; do
 done
 mid() { grep "^$1 " v/times | cut -d' ' -f2 | sort -n | sed -n "$(((ROUNDS + 1) / 2))p"; }
 {
-  echo "cpu$CPU, $ROUNDS rounds; change in tenths of a percent against the untouched program"
   while read -r v p; do
     base=$(mid $p-base); t=$(mid $v)
-    echo "$v $((t / 1000)) ms $(( (t - base) * 1000 / base ))"
+    d=$(( (t - base) * 1000 / base )); s=+
+    [ $d -lt 0 ] && { s=-; d=$((-d)); }
+    echo "$v $((t / 1000))ms $s$((d / 10)).$((d % 10))%"
   done < v/list
-  echo "rows ending -same are identical copies: their change is the noise"
+  echo "same, same2 = identical copies (noise)"
+  echo "ran on cpu$CPU"
 } | tee results.txt
 [ $bad = 0 ]
