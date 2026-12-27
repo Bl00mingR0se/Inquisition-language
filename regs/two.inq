@@ -1,0 +1,38 @@
+fun go():
+   total = 0
+   py = 0
+   cyc py < 300:
+      ci: f64 = f64(py) / 150.0 - 1.0
+      px = 0
+      cyc px < 400:
+         ar: f64 = f64(px) / 200.0 - 1.5
+         br: f64 = f64(px + 1) / 200.0 - 1.5
+         x: f64 = 0.0
+         y: f64 = 0.0
+         u: f64 = 0.0
+         v: f64 = 0.0
+         n = 0
+         cyc n < 200 and x * x + y * y <= 4.0 and u * u + v * v <= 4.0:
+            t: f64 = x * x - y * y + ar
+            y = (x + x) * y + ci
+            x = t
+            t = u * u - v * v + br
+            v = (u + u) * v + ci
+            u = t
+            n = n + 1
+         m = n
+         cyc n < 200 and x * x + y * y <= 4.0:
+            t = x * x - y * y + ar
+            y = (x + x) * y + ci
+            x = t
+            n = n + 1
+         cyc m < 200 and u * u + v * v <= 4.0:
+            t = u * u - v * v + br
+            v = (u + u) * v + ci
+            u = t
+            m = m + 1
+         total = total + n + m
+         px = px + 2
+      py = py + 1
+   return total % 251
+return go()
