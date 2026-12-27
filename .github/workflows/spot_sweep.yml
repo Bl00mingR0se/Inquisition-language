@@ -1,0 +1,14 @@
+name: spot sweep timing
+on:
+  push:
+    branches: [ci/spot-sweep]
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: lscpu | grep -E "Model name|^CPU\(s\)"
+      - name: First pass
+        run: sh sweep/run.sh
+      - name: Second pass, to see whether a change repeats
+        run: sh sweep/run.sh
