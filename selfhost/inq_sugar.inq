@@ -116,15 +116,18 @@ fun sug_seen_add(seen, count_ptr, h):
       if load64(seen + i * 8) == h:
          return 0
       i = i + 1
-   if cnt < 256:
-      store64(seen + cnt * 8, h)
-      store64(count_ptr, cnt + 1)
+   if cnt >= 256:
+      say("INQ_SUGAR FAIL: more than 256 imports")
+      syscall(93, 9)
+   store64(seen + cnt * 8, h)
+   store64(count_ptr, cnt + 1)
    return 1
 
 fun sug_field_add(ftab, fcnt_ptr, h, off):
    cnt = load64(fcnt_ptr)
    if cnt >= 256:
-      return 0
+      say("INQ_SUGAR FAIL: more than 256 struct fields")
+      syscall(93, 9)
    base = ftab + cnt * 16
    store64(base + 0, h)
    store64(base + 8, off)

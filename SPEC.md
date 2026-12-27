@@ -67,3 +67,9 @@
 - A debugger shows function names only for programs built with `--symtab` (linux-arm64); otherwise it shows addresses.
 - Windows and macOS programs do not carry these tables yet.
 - `tests/check_unwind.py` checks the tables with gdb, using the programs `tests/test_item9_crash*.inq`.
+
+## Limits
+- A program that goes past a limit does not build: the compiler prints a `FAIL` message naming it and exits with a nonzero code. It never writes a quietly broken program.
+- Functions per program: 8,192. Calls to functions defined later: 32,768. String uses: 32,768.
+- Variables per function: 1,024. Source file: 2 MB.
+- `tests/check_limits.py` checks these, and that large programs within them build correctly.
