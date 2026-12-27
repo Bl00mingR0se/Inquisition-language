@@ -103,9 +103,7 @@ fun emit32(ar, insn):
    if pos >= 8388000:
       say("EMIT_FAIL code_cap_8MB")
       syscall(93, 9)
-   min_pos = 468
-   if load64(st + 120) == 1 or load64(st + 128) == 1:
-      min_pos = 580
+   min_pos = load64(st + 328) + 4
    if pos >= min_pos:
       if insn == 4165011424:
          prev = load32_u(ar + 6602752, pos - 4)
@@ -159,10 +157,9 @@ fun write_dyn_bind_now(buf, dyn_off):
    put_u64(buf, dyn_off + 56, 0)
    return 64
 
-fun write_elf_hdr_pie(buf, code_end, ro_off, ro_len, sh_off):
+fun write_elf_hdr_pie(buf, code_end, ro_off, ro_len, sh_off, relro_off):
    note_off = ((ro_off + ro_len + 7) / 8) * 8
    note_len = 32
-   relro_off = ((note_off + note_len + 16383) / 16384) * 16384
    relro_len = 64
    dyn_off = relro_off
    dyn_len = 64
@@ -329,7 +326,7 @@ fun write_bionic_dynamic_full(buf, dyn_off, dynstr_va, dynsym_va):
    put_u64(buf, dyn_off + 152, 0)
    return 160
 
-fun write_elf_hdr_bionic(buf, code_end, ro_off, ro_len, sh_off):
+fun write_elf_hdr_bionic(buf, code_end, ro_off, ro_len, sh_off, relro_off):
    note_off = ((ro_off + ro_len + 7) / 8) * 8
    note_len = 32
    interp_off = note_off + note_len
@@ -341,7 +338,6 @@ fun write_elf_hdr_bionic(buf, code_end, ro_off, ro_len, sh_off):
    hash_off = dynsym_off + dynsym_len
    hash_len = 16
    ro_seg_end = hash_off + hash_len
-   relro_off = ((ro_seg_end + 16383) / 16384) * 16384
    dyn_len = 160
    i = 0
    cyc i < 576:
@@ -867,6 +863,366 @@ fun write_eh_frame_cie(buf, eh_off):
    store8(buf + eh_off + 19, 0)
    return 24
 
+# ---- crash backtraces: call frame tables (.eh_frame and .eh_frame_hdr) ----
+# On for every ELF output; --no-unwind writes the same bytes as before.
+# st+320 off switch, st+328 first code byte, st+336 work map:
+#   +0 region count, +8 epilogue count, +16 table length, +24 next epilogue,
+#   +64 regions (start, kind) x 24576, +393280 epilogue offsets x 131072,
+#   +1441856 the finished tables (4 MiB; the top 4 KB holds section headers)
+# region kind: 0 no frame, 1 function, 2 top-level code, 3 thread start helper
+fun uw_init(ar):
+   st = ar + 2134016
+   if load64(st + 320) == 1:
+      return 0
+   m = syscall(222, 0, 5636160, 3, 34, 0 - 1, 0)
+   if m <= 0:
+      say("EMIT_FAIL unwind_mmap")
+      syscall(93, 9)
+   store64(st + 336, m)
+   return 0
+
+# code from here up to the next region starts follows the rules of 'kind'
+fun uw_region(ar, kind):
+   st = ar + 2134016
+   m = load64(st + 336)
+   if m == 0:
+      return 0
+   pos = load64(st + 0)
+   n = load64(m)
+   if n > 0:
+      if load64(m + 64 + (n - 1) * 16) == pos:
+         n = n - 1
+   if n >= 24576:
+      say("EMIT_FAIL unwind_cap")
+      syscall(93, 9)
+   store64(m + 64 + n * 16, pos)
+   store64(m + 64 + n * 16 + 8, kind)
+   store64(m, n + 1)
+   return 0
+
+# pos: the 'ldp x19, x20' of one return path
+fun uw_epilogue(ar, pos):
+   m = load64(ar + 2134016 + 336)
+   if m == 0:
+      return 0
+   n = load64(m + 8)
+   if n >= 131072:
+      say("EMIT_FAIL unwind_cap")
+      syscall(93, 9)
+   store64(m + 393280 + n * 8, pos)
+   store64(m + 8, n + 1)
+   return 0
+
+fun cfi1(p, a):
+   store8(p, a)
+   return p + 1
+
+fun cfi2(p, a, b):
+   store8(p, a)
+   store8(p + 1, b)
+   return p + 2
+
+fun cfi3(p, a, b, c):
+   store8(p, a)
+   store8(p + 1, b)
+   store8(p + 2, c)
+   return p + 3
+
+fun cfi_uleb(p, v):
+   more = 1
+   cyc more == 1:
+      b = v % 128
+      v = v / 128
+      if v == 0:
+         more = 0
+      else:
+         b = b + 128
+      store8(p, b)
+      p = p + 1
+   return p
+
+# advance the location by this many bytes of code (code alignment 4)
+fun cfi_adv(p, bytes):
+   d = bytes / 4
+   if d == 0:
+      return p
+   if d < 64:
+      return cfi1(p, 64 + d)
+   if d < 256:
+      return cfi2(p, 2, d)
+   if d < 65536:
+      store8(p, 3)
+      put_u16(p, 1, d)
+      return p + 3
+   store8(p, 4)
+   put_u32(p, 1, d)
+   return p + 5
+
+# bti c, paciasp, stp x29 x30, mov x29 sp, stp x19 x20, then each return path
+fun uw_fn_rules(m, p, start, end):
+   p = cfi_adv(p, 8)
+   p = cfi1(p, 45)                  # return address signed from here
+   p = cfi_adv(p, 4)
+   p = cfi2(p, 14, 16)              # CFA = sp + 16
+   p = cfi2(p, 157, 2)              # x29 at CFA - 16
+   p = cfi2(p, 158, 1)              # x30 at CFA - 8
+   p = cfi_adv(p, 4)
+   p = cfi2(p, 13, 29)              # CFA = x29 + 16
+   p = cfi_adv(p, 4)
+   p = cfi2(p, 147, 4)              # x19 at CFA - 32
+   p = cfi2(p, 148, 3)              # x20 at CFA - 24
+   loc = start + 20
+   k = load64(m + 24)
+   n = load64(m + 8)
+   more = 1
+   cyc more == 1:
+      more = 0
+      if k < n:
+         if load64(m + 393280 + k * 8) < end:
+            more = 1
+      if more == 1:
+         e = load64(m + 393280 + k * 8)
+         p = cfi_adv(p, e + 4 - loc)
+         p = cfi1(p, 10)               # remember_state
+         p = cfi2(p, 211, 212)         # x19, x20 restored
+         p = cfi_adv(p, 4)
+         p = cfi3(p, 12, 31, 0)        # CFA = sp
+         p = cfi2(p, 221, 222)         # x29, x30 restored
+         p = cfi_adv(p, 4)
+         p = cfi1(p, 45)               # autiasp: no longer signed
+         p = cfi_adv(p, 4)
+         p = cfi1(p, 11)               # after the ret: the body again
+         loc = e + 16
+         k = k + 1
+   store64(m + 24, k)
+   return p
+
+# the entry point: no caller; then 'sub sp, sp, #frame'
+fun uw_top_rules(ar, p, start):
+   w = load32_u(ar + 6602752, start + 4)
+   frame = (w / 1024) % 4096
+   if (w / 4194304) % 2 == 1:
+      frame = frame * 4096
+   p = cfi2(p, 7, 30)                  # no return address
+   p = cfi_adv(p, 8)
+   p = cfi1(p, 14)
+   return cfi_uleb(p, frame)
+
+# helper_thread_start: two pushes; the new thread's half has no caller
+fun uw_thread_rules(p):
+   p = cfi_adv(p, 4)
+   p = cfi2(p, 14, 16)
+   p = cfi2(p, 157, 2)
+   p = cfi2(p, 158, 1)
+   p = cfi_adv(p, 4)
+   p = cfi2(p, 14, 32)
+   p = cfi2(p, 147, 4)
+   p = cfi2(p, 148, 3)
+   p = cfi_adv(p, 136)                 # instruction 36: the new thread starts
+   p = cfi1(p, 10)
+   p = cfi3(p, 12, 31, 0)
+   p = cfi2(p, 7, 29)
+   p = cfi2(p, 7, 30)
+   p = cfi_adv(p, 36)                  # instruction 45: the parent continues
+   p = cfi1(p, 11)
+   p = cfi_adv(p, 40)                  # after 'ldp x19, x20'
+   p = cfi2(p, 211, 212)
+   p = cfi2(p, 14, 16)
+   p = cfi_adv(p, 4)                   # after 'ldp x29, x30'
+   p = cfi2(p, 14, 0)
+   p = cfi2(p, 221, 222)
+   return p
+
+# a symbol ends where the next region starts (only known with the tables on)
+fun uw_symbol_end(ar, fad, end):
+   m = load64(ar + 2134016 + 336)
+   if m == 0:
+      return end
+   lo = 0
+   hi = load64(m)
+   cyc lo < hi:
+      mid = (lo + hi) / 2
+      if load64(m + 64 + mid * 16) > fad:
+         hi = mid
+      else:
+         lo = mid + 1
+   if lo < load64(m):
+      at = load64(m + 64 + lo * 16)
+      if at < end:
+         return at
+   return end
+
+# one FDE at table offset p for region i; returns the next offset
+fun uw_fde(ar, p, cie, i, end):
+   m = load64(ar + 2134016 + 336)
+   b = m + 1441856
+   start = load64(m + 64 + i * 16)
+   kind = load64(m + 64 + i * 16 + 8)
+   put_u32(b, p + 4, p + 4 - cie)
+   put_u32(b, p + 8, start - (p + 8))
+   put_u32(b, p + 12, end - start)
+   store8(b + p + 16, 0)
+   q = b + p + 17
+   if kind == 1:
+      q = uw_fn_rules(m, q, start, end)
+   if kind == 2:
+      q = uw_top_rules(ar, q, start)
+   if kind == 3:
+      q = uw_thread_rules(q)
+   size = q - (b + p)
+   cyc size % 8 != 0:
+      store8(b + p + size, 0)
+      size = size + 1
+   put_u32(b, p, size - 4)
+   return p + size
+
+# build the header and table as if the header sat at address 0; returns their length
+fun uw_build(ar, code_end):
+   m = load64(ar + 2134016 + 336)
+   if m == 0:
+      return 0
+   n = load64(m)
+   if n > 0:
+      if load64(m + 64 + (n - 1) * 16) >= code_end:
+         n = n - 1
+   b = m + 1441856
+   frame = ((12 + n * 8 + 7) / 8) * 8
+   if frame + 64 + n * 64 + load64(m + 8) * 24 > 4190208:
+      say("EMIT_FAIL unwind_cap")
+      syscall(93, 9)
+   # version 1; eh_frame pointer pcrel sdata4; count udata4; table datarel sdata4
+   put_u32(b, 0, 1 + 27 * 256 + 3 * 65536 + 59 * 16777216)
+   put_u32(b, 4, frame - 4)
+   put_u32(b, 8, n)
+   write_eh_frame_cie(b, frame)
+   p = frame + 24
+   i = 0
+   cyc i < n:
+      end = code_end
+      if i + 1 < n:
+         end = load64(m + 64 + (i + 1) * 16)
+      put_u32(b, 12 + i * 8, load64(m + 64 + i * 16))
+      put_u32(b, 16 + i * 8, p)
+      p = uw_fde(ar, p, frame, i, end)
+      i = i + 1
+   put_u32(b, p, 0)
+   store64(m + 16, p + 4)
+   return p + 4
+
+# copy the tables to file offset off (address == offset) and make them relative to it
+fun uw_place(ar, elf, off):
+   m = load64(ar + 2134016 + 336)
+   len = load64(m + 16)
+   b = m + 1441856
+   i = 0
+   cyc i < len:
+      store8(elf + off + i, load8(b + i))
+      i = i + 1
+   n = load32_u(b, 8)
+   i = 0
+   cyc i < n:
+      t = off + 12 + i * 8
+      put_u32(elf, t, load32_u(elf, t) - off)
+      f = off + load32_u(elf, t + 4) + 8
+      put_u32(elf, f, load32_u(elf, f) - off)
+      i = i + 1
+   return len
+
+# PT_GNU_EH_FRAME, a longer read-only segment and the start of the code in the headers
+fun uw_headers(ar, elf, off, len):
+   st = ar + 2134016
+   base = load64(st + 328)
+   count = load8(elf + 56) + load8(elf + 57) * 256
+   q = 64 + count * 56
+   if q + 56 > base:
+      say("EMIT_FAIL unwind_layout")
+      syscall(93, 9)
+   n = load32_u(elf, off + 8)
+   put_u32(elf, q, 1685382480)
+   put_u32(elf, q + 4, 4)
+   put_u64(elf, q + 8, off)
+   put_u64(elf, q + 16, off)
+   put_u64(elf, q + 24, off)
+   put_u64(elf, q + 32, 12 + n * 8)
+   put_u64(elf, q + 40, 12 + n * 8)
+   put_u64(elf, q + 48, 4)
+   put_u16(elf, 56, count + 1)
+   k = 0
+   cyc k < count:
+      h = 64 + k * 56
+      if load32_u(elf, h) == 1 and load32_u(elf, h + 4) == 4:
+         size = off + len - load64(elf + h + 8)
+         if size > load64(elf + h + 32):
+            put_u64(elf, h + 32, size)
+            put_u64(elf, h + 40, size)
+      k = k + 1
+   if load64(elf + 24) != 0:
+      put_u64(elf, 24, base)
+   return 0
+
+# .text moves with the code start; add .eh_frame_hdr and .eh_frame; returns the new file size
+fun uw_sections(ar, elf, off, len, total):
+   st = ar + 2134016
+   m = load64(st + 336)
+   keep = m + 5632064
+   shoff = load64(elf + 40)
+   shnum = load8(elf + 60) + load8(elf + 61) * 256
+   strsh = load8(elf + 62) + load8(elf + 63) * 256
+   str_off = load64(elf + shoff + strsh * 64 + 24)
+   str_sz = load64(elf + shoff + strsh * 64 + 32)
+   if str_off + str_sz > shoff or shoff + shnum * 64 != total or shnum > 60:
+      say("EMIT_FAIL unwind_layout")
+      syscall(93, 9)
+   i = 0
+   cyc i < shnum * 64:
+      store8(keep + i, load8(elf + shoff + i))
+      i = i + 1
+   sp = copy_cstr(elf, str_off + str_sz, ".eh_frame_hdr", 13)
+   sp = copy_cstr(elf, sp, ".eh_frame", 9)
+   new_shoff = ((sp + 7) / 8) * 8
+   cyc sp < new_shoff:
+      store8(elf + sp, 0)
+      sp = sp + 1
+   i = 0
+   cyc i < shnum * 64:
+      store8(elf + new_shoff + i, load8(keep + i))
+      i = i + 1
+   cyc i < (shnum + 2) * 64:
+      store8(elf + new_shoff + i, 0)
+      i = i + 1
+   put_u64(elf, new_shoff + strsh * 64 + 32, str_sz + 24)
+   base = load64(st + 328)
+   put_u64(elf, new_shoff + 64 + 16, base)
+   put_u64(elf, new_shoff + 64 + 24, base)
+   put_u64(elf, new_shoff + 64 + 32, load64(st + 0) - base)
+   frame = ((12 + load32_u(elf, off + 8) * 8 + 7) / 8) * 8
+   h = new_shoff + shnum * 64
+   put_u32(elf, h, str_sz)
+   put_u32(elf, h + 4, 1)
+   put_u64(elf, h + 8, 2)
+   put_u64(elf, h + 16, off)
+   put_u64(elf, h + 24, off)
+   put_u64(elf, h + 32, 12 + load32_u(elf, off + 8) * 8)
+   put_u64(elf, h + 48, 4)
+   put_u32(elf, h + 64, str_sz + 14)
+   put_u32(elf, h + 68, 1)
+   put_u64(elf, h + 72, 2)
+   put_u64(elf, h + 80, off + frame)
+   put_u64(elf, h + 88, off + frame)
+   put_u64(elf, h + 96, len - frame)
+   put_u64(elf, h + 112, 8)
+   put_u64(elf, 40, new_shoff)
+   put_u16(elf, 60, shnum + 2)
+   return new_shoff + (shnum + 2) * 64
+
+# after an ELF image is complete: add the tables at off; returns the file size
+fun uw_apply(ar, elf, off, total):
+   if load64(ar + 2134016 + 336) == 0:
+      return total
+   len = uw_place(ar, elf, off)
+   uw_headers(ar, elf, off, len)
+   return uw_sections(ar, elf, off, len, total)
+
 fun write_arm64_kernel_hdr(buf, off, text_offset, image_size, flags):
    # 64-byte Linux ARM64 Image boot header (magic "ARM\x64" = 0x644d5241 at +0x38)
    i = 0
@@ -1271,7 +1627,7 @@ fun emit_fn_epilogue(ar):
    emit32(ar, 1409286208)
    emit32(ar, 3559568704)
    add_pos = emit32(ar, 2434810879)
-   emit32(ar, 2831242227)
+   uw_epilogue(ar, emit32(ar, 2831242227))
    emit32(ar, 2831252477)
    # autiasp (hint #29) authenticates x30 before ret
    emit32(ar, 3573752767)
@@ -1752,6 +2108,10 @@ fun emit_arena_helpers(ar):
          id = load64(cp + 8)
          if load64(st + 512 + id * 8) == 0:
             store64(st + 512 + id * 8, load64(st + 0))
+            kind = 0
+            if id == 4:
+               kind = 3
+            uw_region(ar, kind)
             if id == 1:
                helper_new(ar)
             if id == 2:
@@ -4144,7 +4504,13 @@ fun compile_ir(ar):
    if load64(st + 208) == 1 and load64(st + 120) == 1:
       say("EMIT_FAIL --symtab does not work with --bionic or extern imports yet")
       syscall(93, 9)
+   # the unwind program header needs 64 more bytes of room (a shared library has them already)
+   uw_init(ar)
+   if load64(st + 336) != 0 and load64(st + 128) == 0:
+      store64(st + 0, load64(st + 0) + 64)
+   store64(st + 328, load64(st + 0))
    plan_program_end(ar)
+   uw_region(ar, 0)
    entry_jmp = emit32(ar, 335544320)
    store64(st + 96, entry_jmp)
    store64(st + 88, 0)
@@ -4180,12 +4546,14 @@ fun compile_ir(ar):
             listed = 0
             if load64(st + 128) == 1:
                if dce_is_root(ar, ta, tb, tc) == 1:
+                  uw_region(ar, 0)
                   listed = be_export_thunk(ar, fn_index(ar, ta, tb), ta, tb)
                   if listed == 0:
                      listed = load64(st + 0)
             fn_off = load64(st + 0)
             fi_new = add_fn(ar, ta, tb, fn_off)
             store64(ar + 29409280 + fi_new * 8, listed)
+            uw_region(ar, 1)
             emit_fn_prologue(ar)
       else:
          if op == 2 and in_f == 1:
@@ -4318,6 +4686,7 @@ fun compile_ir(ar):
    # Patch entry B _top and emit top-level statements
    top_off = load64(st + 0)
    emit_b(ar, entry_jmp, top_off)
+   uw_region(ar, 2)
    # bti c landing pad at _top
    emit32(ar, 3573752927)
    store64(st + 24, 0)
@@ -4448,6 +4817,7 @@ fun compile_ir(ar):
    emit_program_end(ar)
 
    # Patch all .rodata MOVZ/MOVK pairs
+   uw_region(ar, 0)
    emit_import_stubs(ar)
    emit_arena_helpers(ar)
    patch_call_table(ar)
@@ -4457,7 +4827,7 @@ fun compile_ir(ar):
 # ---- options: --emit-so --soname <name> --symtab --map --bionic ----
 # inq_driver passes them as arguments; they are read from /proc/self/cmdline.
 # Compiler state: st+192 shared library, st+200 its name, st+208 symbol table,
-# st+216 map file, st+224 Android (bionic) executable.
+# st+216 map file, st+224 Android (bionic) executable, st+320 no unwind tables.
 fun cstr_eq(a, b):
    i = 0
    cyc load8(a + i) != 0 and load8(a + i) == load8(b + i):
@@ -4475,6 +4845,8 @@ fun option_slot(a):
       return 216
    if cstr_eq(a, "--bionic") == 1:
       return 224
+   if cstr_eq(a, "--no-unwind") == 1:
+      return 320
    return 0 - 1
 
 # a file name: not empty, no '/', at most 200 bytes
@@ -4632,6 +5004,7 @@ fun main_arm64():
    compile_ir(ar)
 
    code_end = load64(st + 0)
+   uw_len = uw_build(ar, code_end)
    ro_len = load64(st + 8)
    ro = ar + 2211840
    elf = ar + 6602752
@@ -4640,12 +5013,12 @@ fun main_arm64():
    is_so = load64(st + 128)
    fcnt = load64(st + 16)
    ftab = ar + 29212672
-   code_start = 464
-   if is_bionic == 1 or is_so == 1:
-      code_start = 576
+   code_start = load64(st + 328)
    note_off = ((ro_off + ro_len + 7) / 8) * 8
    note_len = 32
-   relro_off = ((note_off + note_len + 16383) / 16384) * 16384
+   # the unwind tables sit after the read-only data of each layout, before RELRO
+   uw_off = ((note_off + note_len + 7) / 8) * 8
+   relro_off = ((uw_off + uw_len + 16383) / 16384) * 16384
    dyn_len = 64
    so_dynstr_len = 0
    so_nbucket = 1
@@ -4662,7 +5035,8 @@ fun main_arm64():
       dynstr_off = interp_off + 24
       dynsym_off = ((dynstr_off + 9 + 7) / 8) * 8
       hash_off = dynsym_off + 24
-      relro_off = ((hash_off + 16 + 16383) / 16384) * 16384
+      uw_off = ((hash_off + 16 + 7) / 8) * 8
+      relro_off = ((uw_off + uw_len + 16383) / 16384) * 16384
       dyn_len = 160
    if is_so == 1:
       so_name = "libinq.so"
@@ -4707,10 +5081,13 @@ fun main_arm64():
          # NEEDED per library, SONAME HASH STRTAB STRSZ SYMTAB SYMENT RELA RELASZ RELAENT BIND_NOW FLAGS FLAGS_1 NULL
          dyn_len = (so_libs + 13) * 16
          got_len = so_imps * 8
-      relro_off = ((so_ro_end + 16383) / 16384) * 16384
+      uw_off = ((so_ro_end + 7) / 8) * 8
+      relro_off = ((uw_off + uw_len + 16383) / 16384) * 16384
    str_off_chk = relro_off + dyn_len + got_len
    sh_off_chk = ((str_off_chk + 128 + 7) / 8) * 8
    need_sz = sh_off_chk + 1024
+   if uw_len > 0:
+      need_sz = need_sz + uw_len + 4096
    if load64(st + 208) == 1:
       fi = 0
       cyc fi < fcnt:
@@ -4854,6 +5231,7 @@ fun main_arm64():
                next_ad = load64(ftab + (fi + 1) * 24 + 16)
                if load64(ar + 29409280 + (fi + 1) * 8) != 0:
                   next_ad = load64(ar + 29409280 + (fi + 1) * 8)
+            next_ad = uw_symbol_end(ar, load64(ftab + fi * 24 + 16), next_ad)
             sym_name_off = ds_pos - dynstr_off
             k = 0
             cyc k < fnl:
@@ -5020,6 +5398,7 @@ fun main_arm64():
       store64(so_info + 8, dyn_len)
       store64(so_info + 16, shnum)
       write_elf_hdr_so(elf, code_end, ro_off, so_ro_end, note_off, relro_off, sh_off, so_info)
+      total_sz = uw_apply(ar, elf, uw_off, total_sz)
       fd_so = syscall(56, 0 - 100, "out.so.part", 577, 493)
       if fd_so < 0:
          if big_elf > 0:
@@ -5067,7 +5446,8 @@ fun main_arm64():
       imp_rela_off = ((imp_hash_off + imp_hash_len + 7) / 8) * 8
       imp_rela_len = imp_cnt_e * 24
       imp_ro_end = imp_rela_off + imp_rela_len
-      imp_relro_off = ((imp_ro_end + 16383) / 16384) * 16384
+      uw_off = ((imp_ro_end + 7) / 8) * 8
+      imp_relro_off = ((uw_off + uw_len + 16383) / 16384) * 16384
       # .dynamic entries: lib_cnt_e*DT_NEEDED + HASH + STRTAB + STRSZ + SYMTAB + SYMENT + RELA + RELASZ + RELAENT + BIND_NOW + FLAGS + FLAGS_1 + NULL
       imp_dyn_cnt = lib_cnt_e + 12
       imp_dyn_len = imp_dyn_cnt * 16
@@ -5304,6 +5684,7 @@ fun main_arm64():
       put_u64(elf, sh_off + 752, 1)
       total_sz = sh_off + 768
       write_elf_hdr_imp(elf, code_end, ro_off, imp_ro_end, note_off, imp_relro_off, imp_relro_len, sh_off)
+      total_sz = uw_apply(ar, elf, uw_off, total_sz)
       fd_out = syscall(56, 0 - 100, "out.elf.part", 577, 493)
       if fd_out < 0:
          if big_elf > 0:
@@ -5492,7 +5873,7 @@ fun main_arm64():
       put_u64(elf, sh_off + 544, 77)
       put_u64(elf, sh_off + 560, 1)
       total_sz = sh_off + 576
-      write_elf_hdr_bionic(elf, code_end, ro_off, ro_len, sh_off)
+      write_elf_hdr_bionic(elf, code_end, ro_off, ro_len, sh_off, relro_off)
    else:
       write_dyn_bind_now(elf, relro_off)
       str_off = relro_off + dyn_len
@@ -5643,6 +6024,7 @@ fun main_arm64():
                next_ad = load64(ftab + (fi + 1) * 24 + 16)
                if load64(ar + 29409280 + (fi + 1) * 8) != 0:
                   next_ad = load64(ar + 29409280 + (fi + 1) * 8)
+            next_ad = uw_symbol_end(ar, load64(ftab + fi * 24 + 16), next_ad)
             se_off = sym_off + (fi + 1) * 24
             put_u32(elf, se_off + 0, cur_nm)
             store8(elf + se_off + 4, 18)
@@ -5654,7 +6036,7 @@ fun main_arm64():
             fi = fi + 1
          # Place deterministic build-id note right after .symtab
          bid_off = ((sym_off + (fcnt + 1) * 24 + 3) / 4) * 4
-         write_build_id_note(elf, bid_off, 464, code_end)
+         write_build_id_note(elf, bid_off, code_start, code_end)
          # Write fresh extended .shstrtab right after build-id note (zero overlap with sh_off!)
          shstr2_off = bid_off + 36
          ci = 0
@@ -5707,12 +6089,13 @@ fun main_arm64():
          put_u64(elf, sh_off2 + 544, 36)
          put_u64(elf, sh_off2 + 560, 4)
          total_sz = sh_off2 + 576
-         write_elf_hdr_pie(elf, code_end, ro_off, ro_len, sh_off2)
+         write_elf_hdr_pie(elf, code_end, ro_off, ro_len, sh_off2, relro_off)
          put_u16(elf, 60, 9)
       else:
          total_sz = sh_off + 384
-         write_elf_hdr_pie(elf, code_end, ro_off, ro_len, sh_off)
+         write_elf_hdr_pie(elf, code_end, ro_off, ro_len, sh_off, relro_off)
 
+   total_sz = uw_apply(ar, elf, uw_off, total_sz)
    fd_out = syscall(56, 0 - 100, "out.elf.part", 577, 493)
    if fd_out < 0:
       if big_elf > 0:
