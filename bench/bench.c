@@ -19,7 +19,7 @@
 static const char *BUILD[BUILDS] = {"inquisition", "clang-O0", "clang-O2"};
 static const struct { const char *name; int want; } TEST[] = {
     {"sum", 77}, {"fib", 201}, {"lcg", 185}, {"sieve", 79}, {"mem", 219},
-    {"qs", 101}, {"col", 162}, {"fsum", 136}, {"mandel", 105}};
+    {"qs", 101}, {"col", 162}, {"fsum", 136}, {"mandel", 105}, {"fsum32", 250}};
 #define TESTS ((int)(sizeof TEST / sizeof TEST[0]))
 #define MAXRUNS 51
 
