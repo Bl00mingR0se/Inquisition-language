@@ -1,0 +1,41 @@
+fun go():
+   best = 0
+   bestn = 0
+   n = 1
+   cyc n < 300000:
+      x = n
+      u = n + 1
+      sx = 1
+      su = 1
+      cyc x != 1 and u != 1:
+         if x % 2 == 0:
+            x = x / 2
+         else:
+            x = x * 3 + 1
+         sx = sx + 1
+         if u % 2 == 0:
+            u = u / 2
+         else:
+            u = u * 3 + 1
+         su = su + 1
+      cyc x != 1:
+         if x % 2 == 0:
+            x = x / 2
+         else:
+            x = x * 3 + 1
+         sx = sx + 1
+      cyc u != 1:
+         if u % 2 == 0:
+            u = u / 2
+         else:
+            u = u * 3 + 1
+         su = su + 1
+      if sx > best:
+         best = sx
+         bestn = n
+      if su > best and n + 1 < 300000:
+         best = su
+         bestn = n + 1
+      n = n + 2
+   return (best + bestn) % 256
+return go()

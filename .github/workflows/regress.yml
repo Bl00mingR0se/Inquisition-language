@@ -16,4 +16,4 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - run: lscpu | grep -E "Model name|^CPU\(s\)"
-      - run: sh parts/run.sh
+      - run: sh pairs/run.sh

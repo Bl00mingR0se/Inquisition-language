@@ -1,0 +1,20 @@
+fun go():
+   n = 8388608
+   base = syscall(222, 0, n * 8, 3, 34, 0 - 1, 0)
+   i = 0
+   cyc i < n:
+      store64(base + i * 8, i * 3 + 1)
+      store64(base + i * 8 + 8, i * 3 + 4)
+      i = i + 2
+   s = 0
+   r = 0
+   k = 0
+   cyc k < 8:
+      i = 0
+      cyc i < n:
+         s = s + load64(base + i * 8)
+         r = r + load64(base + i * 8 + 8)
+         i = i + 2
+      k = k + 1
+   return ((s + r) / 1000003) % 256
+return go()
