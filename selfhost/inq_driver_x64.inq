@@ -12,6 +12,7 @@
 #     --symtab          keep function names in the ELF symbol table  (linux-arm64)
 #     --map             also write out.map: offset and name of each function
 #     --bionic          Android executable that uses the system linker
+#     --no-unwind       leave out the crash backtrace tables  (linux-arm64, linux-x64)
 #   inq_driver --run <src>              (compile to inq_run.tmp, execute, clean up)
 #   inq_driver --check <src>            (syntax/indent/delimiter/block checker)
 #   inq_driver --sha256 <file>          (FIPS 180-4 SHA-256 digest)
@@ -215,7 +216,7 @@ fun argc_of(cb, n):
 
 # the option record o: +0 target (0 linux-arm64, 1 win64, 2 mac-arm64, 3 linux-x64),
 # +8 run, +16 shared library, +24 its name, +32 symbol table, +40 map, +48 bionic,
-# +56 source, +64 output
+# +56 source, +64 output, +72 no unwind tables
 fun flag_option(o, a):
    if streq_c(a, "--run") == 1:
       store64(o + 8, 1)
@@ -244,6 +245,9 @@ fun flag_option(o, a):
    if streq_c(a, "--bionic") == 1:
       store64(o + 48, 1)
       return 1
+   if streq_c(a, "--no-unwind") == 1:
+      store64(o + 72, 1)
+      return 1
    return 0
 
 fun target_named(t):
@@ -260,7 +264,7 @@ fun target_named(t):
 # 0 if the words make sense, else 9 after saying what is wrong
 fun parse_args(o, cb, cn):
    z = 0
-   cyc z < 9:
+   cyc z < 10:
       store64(o + z * 8, 0)
       z = z + 1
    store64(o + 0, 3)
@@ -315,6 +319,9 @@ fun check_args(o):
    if so + load64(o + 32) + load64(o + 40) + load64(o + 48) > 0:
       if load64(o + 0) != 0:
          return fail_args("--emit-so, --symtab, --map and --bionic need the linux-arm64 target", 0)
+   if load64(o + 72) == 1:
+      if load64(o + 0) != 0 and load64(o + 0) != 3:
+         return fail_args("--no-unwind needs the linux-arm64 or linux-x64 target", 0)
    name = load64(o + 24)
    if name != 0:
       if so == 0:
@@ -367,6 +374,9 @@ fun emitter_argv(o, v, emitter):
       n = n + 1
    if load64(o + 48) == 1:
       store64(v + n * 8, "--bionic")
+      n = n + 1
+   if load64(o + 72) == 1:
+      store64(v + n * 8, "--no-unwind")
       n = n + 1
    store64(v + n * 8, 0)
    return v

@@ -60,3 +60,10 @@
 - A `return` at the top level, or reaching the end of the file, ends the whole program, running threads included. The value is the exit code.
 - A program that imports from libc ends through libc's `exit()`, so buffered `printf` output is written and `atexit` handlers run.
 - A shared library (`--emit-so`) does not run top-level statements.
+
+## Crash backtraces
+- Linux and Android programs carry unwind tables (`.eh_frame` and `.eh_frame_hdr`), so a debugger or a C unwinder can walk the stack after a crash, threads included (ARM64 and x86-64).
+- `--no-unwind` leaves the tables out. The file is then byte for byte what the compiler wrote before it had them.
+- A debugger shows function names only for programs built with `--symtab` (linux-arm64); otherwise it shows addresses.
+- Windows and macOS programs do not carry these tables yet.
+- `tests/check_unwind.py` checks the tables with gdb, using the programs `tests/test_item9_crash*.inq`.

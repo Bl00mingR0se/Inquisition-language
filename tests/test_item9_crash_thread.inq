@@ -1,0 +1,17 @@
+# Item 9: the same crash inside a worker thread.
+fun leaf(p):
+   store64(p, 1)
+   return 0
+
+fun mid(p):
+   r = leaf(p)
+   return r + 1
+
+fun worker(p):
+   r = mid(p)
+   return r + 1
+
+h = thread_start(fnaddr(worker), 0)
+v = thread_join(h)
+say("CRASH_DID_NOT_HAPPEN")
+return 1
