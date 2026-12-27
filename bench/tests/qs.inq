@@ -1,0 +1,41 @@
+fun qs(base, lo, hi):
+   cyc lo < hi:
+      p = load64(base + ((lo + hi) / 2) * 8)
+      i = lo
+      j = hi
+      cyc i <= j:
+         cyc load64(base + i * 8) < p:
+            i = i + 1
+         cyc load64(base + j * 8) > p:
+            j = j - 1
+         if i <= j:
+            t = load64(base + i * 8)
+            store64(base + i * 8, load64(base + j * 8))
+            store64(base + j * 8, t)
+            i = i + 1
+            j = j - 1
+      if j - lo < hi - i:
+         qs(base, lo, j)
+         lo = i
+      else:
+         qs(base, i, hi)
+         hi = j
+   return 0
+fun go():
+   n = 1000000
+   base = syscall(222, 0, n * 8, 3, 34, 0 - 1, 0)
+   x = 12345
+   i = 0
+   cyc i < n:
+      x = (x * 1103515245 + 12345) % 2147483648
+      store64(base + i * 8, x)
+      i = i + 1
+   qs(base, 0, n - 1)
+   ok = 1
+   i = 1
+   cyc i < n:
+      if load64(base + (i - 1) * 8) > load64(base + i * 8):
+         ok = 0
+      i = i + 1
+   return (ok * 100 + load64(base) % 7 + load64(base + (n / 2) * 8) % 11 + load64(base + (n - 1) * 8) % 13) % 256
+return go()

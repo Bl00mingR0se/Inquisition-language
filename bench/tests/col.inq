@@ -1,0 +1,19 @@
+fun go():
+   best = 0
+   bestn = 0
+   n = 1
+   cyc n < 300000:
+      x = n
+      steps = 1
+      cyc x != 1:
+         if x % 2 == 0:
+            x = x / 2
+         else:
+            x = x * 3 + 1
+         steps = steps + 1
+      if steps > best:
+         best = steps
+         bestn = n
+      n = n + 1
+   return (best + bestn) % 256
+return go()
