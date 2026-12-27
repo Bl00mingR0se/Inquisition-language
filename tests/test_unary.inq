@@ -75,7 +75,7 @@ if not (-y < 0.0):
    say("BAD float-compare")
    bad = bad + 1
 q: f32 = 2.5
-if int(-q) != -2 or -q != 0.0 - q:
+if int(-q) != -2 or -q != 0.0f - q:
    say("BAD f32")
    bad = bad + 1
 zero = 0.0
@@ -101,7 +101,7 @@ if y * -2 != -3.0 or -2 * y != -3.0:
    say("BAD literal-to-float")
    bad = bad + 1
 h: f32 = -0.5
-if int(h * 4.0) != -2 or int(-h * 4.0) != 2:
+if int(h * 4.0f) != -2 or int(-h * 4.0f) != 2:
    say("BAD f32-literal")
    bad = bad + 1
 if bad == 0:

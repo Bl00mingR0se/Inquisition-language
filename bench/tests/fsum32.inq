@@ -3,8 +3,8 @@ fun go():
    x: f32 = 1.0
    s: f32 = 0.0
    cyc i < 30000000:
-      x = x * 0.999 + 0.5
-      s = s * 0.5 + x / 3.0
+      x = x * 0.999f + 0.5f
+      s = s * 0.5f + x / 3.0f
       i = i + 1
-   return int(s * 1000.0) % 251
+   return int(s * 1000.0f) % 251
 return go()

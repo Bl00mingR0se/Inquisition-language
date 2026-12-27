@@ -88,6 +88,20 @@ fun exponent_end(buf, n, pos):
       p = p + 1
    return p
 
+# 1.5f: the f of an f32 literal belongs to a number that has a point or an exponent
+fun suffix_end(buf, n, start, pos):
+   if pos >= n or load8(buf + pos) != 102:
+      return pos
+   if pos + 1 < n and is_alnum(load8(buf + pos + 1)) == 1:
+      return pos
+   k = start
+   cyc k < pos:
+      c = load8(buf + k)
+      if c == 46 or c == 101 or c == 69:
+         return pos + 1
+      k = k + 1
+   return pos
+
 # 1 if c is a digit of this base (2, 10 or 16)
 fun num_digit(c, base):
    if base == 16:
@@ -131,6 +145,8 @@ fun num_problem(p, n):
             first = 2
    if first >= n:
       return 1
+   if base == 10 and n > 1 and load8(p + n - 1) == 102:
+      n = n - 1                      # the f of 1.5f (suffix_end took it)
    is_float = 0
    digits = 0
    k = first
@@ -587,6 +603,7 @@ fun lex_file(arena):
                                  cyc pos < nread and (is_digit(load8(arena + pos)) == 1 or load8(arena + pos) == 46 or load8(arena + pos) == 95):
                                     pos = pos + 1
                                  pos = exponent_end(arena, nread, pos)
+                                 pos = suffix_end(arena, nread, start, pos)
                               why = num_problem(arena + start, pos - start)
                               if why != 0:
                                  halt_number(ebuf, arena, start, why)

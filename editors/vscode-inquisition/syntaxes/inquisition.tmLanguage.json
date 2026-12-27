@@ -73,7 +73,7 @@
         },
         {
           "name": "constant.numeric.float.inquisition",
-          "match": "\\b[0-9](_?[0-9])*(\\.([0-9](_?[0-9])*)?([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)"
+          "match": "\\b[0-9](_?[0-9])*(\\.([0-9](_?[0-9])*)?([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)f?"
         },
         {
           "name": "constant.numeric.integer.inquisition",

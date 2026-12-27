@@ -1,0 +1,47 @@
+# f32 and plain literals follow C: a plain literal is an f64, 1.5f is an f32.
+# Every expected bit pattern below is what gcc gives. Portable: runs on every target.
+fun half(a: f32) -> f32:
+   return a * 0.5f
+
+fun tenth(a: f32) -> f32:
+   return a * 0.1
+
+fun go():
+   s: f32 = 9.0
+   wide = s * 0.1
+   if bits(wide) != 0x3feccccccccccccd:
+      return 1
+   narrow: f32 = s * 0.1
+   if bits(narrow) != 0x3f666666:
+      return 2
+   short = s * 0.1f
+   if bits(short) != 0x3f666667:
+      return 3
+   t: f32 = 0.1
+   if t == 0.1:
+      return 4
+   if t != 0.1f:
+      return 5
+   both = 0.1f * 0.3
+   if bits(both) != 0x3f9eb851f3333333:
+      return 6
+   if bits(0.1f * 3.0f) != 0x3e99999a:
+      return 7
+   if bits(2 * s + 0.5f) != 0x41940000:
+      return 8
+   if bits(-(s * 0.1) + t) != 0xbfe9999998cccccd:
+      return 9
+   if bits(f32(s * 0.1)) != 0x3f666666 or bits(tenth(s)) != 0x3f666666 or bits(half(s)) != 0x40900000:
+      return 10
+   # just above the halfway point between two f32 values: it must round up
+   if bits(1.00000005960464477539062500001f) != 0x3f800001:
+      return 11
+   if bits(1e-45f) != 1 or bits(3.4028235e38f) != 0x7f7fffff or bits(2.5E-3f) != 0x3b23d70a:
+      return 12
+   d: f64 = s * 0.1
+   if bits(d) != 0x3feccccccccccccd or int(s * 1000.5) != 9004:
+      return 13
+   say("DONE")
+   return 0
+
+return go()

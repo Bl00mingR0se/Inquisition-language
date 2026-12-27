@@ -37,13 +37,14 @@ Inquisition halt! demo.inq:4:9 — Missing ',' between values.
 ## Numbers
 - Integers are signed 64-bit. Floats are `f64` and `f32` (IEEE 754).
 - Integers can be written in decimal, hex (`0xFF`) or binary (`0b1010`). `_` may stand between any two digits (`16_384`, `0xFF_FF`), in floats too (`1_000.5`).
-- A number with a point or an exponent (`1.5`, `2e-3`) is a float, `f64` by default. There is no `f` suffix yet: for an `f32` literal, write `f32(0.1)`. Math is done in `f32` only when an `f32` value (a variable, parameter, field or `f32(x)`) takes part.
-- Math on numbers alone (`7.0 / 0.3`) is done in `f64`, as in C. The result is rounded to `f32` only where it meets an `f32`.
-- A number used directly with an `f32` value is rounded to `f32`, and the operation or comparison is done in `f32`. C does this in `f64`: for C's result, write `f32(f64(s) * 0.1)` rather than `s * 0.1`.
+- A number with a point or an exponent (`1.5`, `2e-3`) is a float. As in C, it is an `f64`; with `f` at the end (`1.5f`, `2e-3f`) it is an `f32`, rounded once from the text.
+- Math on an `f32` value and a plain number is done in `f64`, as in C: `s * 0.1` is an `f64` result and `s * 0.1f` an `f32` one. Such a result is rounded to `f32` by itself where an `f32` is wanted (a variable, field, parameter or return that is already `f32`); a new variable takes `f64`.
+- A comparison follows the same rule: for an `f32` `t = 0.1`, `t == 0.1f` is true and `t == 0.1` is false.
+- Math on numbers alone (`7.0 / 0.3`) is done in `f64`, as in C.
 - `name: f64 = value` (or `f32`, `int`) fixes a variable's type. Without it, the first assignment does.
 - Parameters and results: `fun area(r: f64) -> f64:`. A parameter without a type is an integer.
 - Integer literals convert to floats by themselves. Integer *variables* do not: write `f64(n)` or `f32(n)`.
-- `f64` and `f32` do not mix: write `f64(a)` or `f32(b)`.
+- `f64` and `f32` variables do not mix: write `f64(a)` or `f32(b)`.
 - `%`, `&`, `|`, `^`, `<<`, `>>`, `and`, `or`, `not` and conditions need integers.
 - Comparisons follow IEEE: NaN is not equal to anything (itself included), and `-0.0 == 0.0`.
 - `int(x)` truncates toward zero, saturates at the integer limits, and gives 0 for NaN, on every target.
