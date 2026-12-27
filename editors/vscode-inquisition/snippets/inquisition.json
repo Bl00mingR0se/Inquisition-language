@@ -15,6 +15,15 @@
     ],
     "description": "Inquisition if block (3-space indent)"
   },
+  "Struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name}:",
+      "   ${2:field}: ${3:int}",
+      "$0"
+    ],
+    "description": "Struct with named fields, C layout (3-space indent)"
+  },
   "Elif block": {
     "prefix": "elif",
     "body": [

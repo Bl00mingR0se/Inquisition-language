@@ -4,13 +4,14 @@ Official VS Code syntax highlighting, snippets, and language configuration for *
 
 ## Features
 - `.inq` file association and `#` comment / 3-space indent configuration
-- TextMate syntax highlighting for keywords, types (`f64`, `f32`, `int`, `i32`, `u32`), builtins (memory, arenas, floats, atomics, threads), functions, strings, and integer, hex and float numbers
-- Snippets: `fun`, `funf` (float function), `cyc`, `defer`, `say`, `thread`
+- TextMate syntax highlighting for keywords, structs and fields, types (`int`, `i8` to `u64`, `f32`, `f64`, `bool`, `ptr`), builtins (memory, arenas, floats, atomics, threads, `sizeof`), functions, strings, and decimal, hex, binary and float numbers
+- Snippets: `fun`, `funf` (float function), `struct`, `cyc`, `defer`, `say`, `thread`
+- Errors: a build task with `"problemMatcher": "$inquisition"` turns each halt into a clickable error at its line and column
 
 ## Local Install
 Copy this folder into your VS Code extensions directory and reload VS Code:
-- **Linux / macOS:** `~/.vscode/extensions/inquisition-language-1.0.0`
-- **Windows:** `%USERPROFILE%\.vscode\extensions\inquisition-language-1.0.0`
+- **Linux / macOS:** `~/.vscode/extensions/inquisition-language-1.1.0`
+- **Windows:** `%USERPROFILE%\.vscode\extensions\inquisition-language-1.1.0`
 
 ## Supported 64-bit Targets
 - **Linux ARM64 (ELF64):** `selfhost/inq_arm64.inq` / `selfhost/inq_driver.inq`

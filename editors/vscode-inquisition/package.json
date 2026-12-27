@@ -41,6 +41,25 @@
         "language": "inquisition",
         "path": "./snippets/inquisition.json"
       }
+    ],
+    "problemPatterns": [
+      {
+        "name": "inquisition",
+        "regexp": "^Inquisition (?:parse )?halt! (.*):(\\d+):(\\d+) — (.*)$",
+        "file": 1,
+        "line": 2,
+        "column": 3,
+        "message": 4
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "inquisition",
+        "owner": "inquisition",
+        "severity": "error",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": "$inquisition"
+      }
     ]
   }
 }

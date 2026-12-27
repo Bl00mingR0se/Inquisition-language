@@ -16,6 +16,12 @@
       "include": "#funcdef"
     },
     {
+      "include": "#structdef"
+    },
+    {
+      "include": "#fields"
+    },
+    {
       "include": "#types"
     },
     {
@@ -79,7 +85,7 @@
       "patterns": [
         {
           "name": "keyword.control.inquisition",
-          "match": "\\b(extern|export|fun|return|if|elif|else|cyc|defer|stop|skip|break|continue|struct|iface|mod|and|or|not)\\b"
+          "match": "\\b(extern|export|fun|return|if|elif|else|cyc|defer|stop|skip|struct|iface|mod|and|or|not)\\b"
         }
       ]
     },
@@ -94,10 +100,17 @@
     "types": {
       "patterns": [
         {
-          "match": "(:|->)\\s*(f64|f32|int|i32|u32)\\b",
+          "match": "(:|->)\\s*(f64|f32|int|i8|u8|i16|u16|i32|u32|i64|u64|bool|ptr)\\b",
           "captures": {
             "1": { "name": "punctuation.separator.type.inquisition" },
             "2": { "name": "storage.type.inquisition" }
+          }
+        },
+        {
+          "match": "(:|->)\\s*([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "punctuation.separator.type.inquisition" },
+            "2": { "name": "entity.name.type.inquisition" }
           }
         }
       ]
@@ -106,7 +119,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.inquisition",
-          "match": "\\b(say|syscall|callp|fnaddr|load8|load16|load32|load64|loads8|loads16|loads32|store8|store16|store32|store64|arena_new|arena_free|arena_guard|arena_seal|arena_unseal|arena_exec|f64|f32|int|bits|as_f64|as_f32|fload32|fload64|fstore32|fstore64|fadd|fsub|fmul|fdiv|fcmp|fneg|i2f64|f642i|f32_to_f64|f64_to_f32|atomic_load|atomic_store|atomic_add|atomic_xchg|atomic_cas|fence|thread_start|thread_join|tls_get|tls_set|win_virtual_alloc|win_virtual_free|win_open_r|win_open_w|win_read_file|win_write_file|win_close_handle|win_exit)\\b"
+          "match": "\\b(say|syscall|callp|fnaddr|load8|load16|load32|load64|loads8|loads16|loads32|store8|store16|store32|store64|arena_new|arena_free|arena_guard|arena_seal|arena_unseal|arena_exec|f64|f32|int|bits|as_f64|as_f32|fload32|fload64|fstore32|fstore64|sizeof|fadd|fsub|fmul|fdiv|fcmp|fneg|i2f64|f642i|f32_to_f64|f64_to_f32|atomic_load|atomic_store|atomic_add|atomic_xchg|atomic_cas|fence|thread_start|thread_join|tls_get|tls_set|win_virtual_alloc|win_virtual_free|win_open_r|win_open_w|win_read_file|win_write_file|win_close_handle|win_exit)\\b"
         }
       ]
     },
@@ -121,6 +134,35 @@
             "2": {
               "name": "entity.name.function.inquisition"
             }
+          }
+        }
+      ]
+    },
+    "structdef": {
+      "patterns": [
+        {
+          "match": "\\b(struct|iface|mod)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.inquisition" },
+            "2": { "name": "entity.name.type.inquisition" }
+          }
+        }
+      ]
+    },
+    "fields": {
+      "patterns": [
+        {
+          "match": "(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+          "captures": {
+            "1": { "name": "punctuation.accessor.inquisition" },
+            "2": { "name": "entity.name.function.inquisition" }
+          }
+        },
+        {
+          "match": "(\\.)([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "punctuation.accessor.inquisition" },
+            "2": { "name": "variable.other.property.inquisition" }
           }
         }
       ]
