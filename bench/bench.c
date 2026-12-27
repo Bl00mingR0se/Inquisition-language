@@ -139,22 +139,34 @@ static int inq_compile(const char *root, const char *test, double *ms, long *kb,
 static void pin_fastest(void) {
     int best = -1;
     long top = 0;
+    cpu_set_t allowed, set;
+    if (sched_getaffinity(0, sizeof allowed, &allowed) != 0) CPU_ZERO(&allowed);
+    // the last of the fastest cores (cpu7 on an eight-core phone); CPU=n picks another
     for (int c = 0; c < 64; c++) {
+        if (!CPU_ISSET(c, &allowed)) continue;
         char path[96];
         snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", c);
         FILE *f = fopen(path, "r");
         long khz = 0;
-        if (!f) continue;
-        if (fscanf(f, "%ld", &khz) == 1 && khz > top) { top = khz; best = c; }
-        fclose(f);
+        if (f) {
+            if (fscanf(f, "%ld", &khz) != 1) khz = 0;
+            fclose(f);
+        }
+        if (khz >= top) { top = khz; best = c; }
     }
-    cpu_set_t set;
+    const char *want = getenv("CPU");
+    if (want && *want) {
+        best = atoi(want);
+        top = 0;
+    }
     CPU_ZERO(&set);
-    if (best >= 0) CPU_SET(best, &set);
-    if (best >= 0 && sched_setaffinity(0, sizeof set, &set) == 0)
-        printf("pinned to cpu%d (%ld MHz)\n", best, top / 1000);
-    else
+    if (best >= 0 && best < 64) CPU_SET(best, &set);
+    if (best >= 0 && best < 64 && sched_setaffinity(0, sizeof set, &set) == 0) {
+        if (top) printf("pinned to cpu%d (%ld MHz)\n", best, top / 1000);
+        else printf("pinned to cpu%d\n", best);
+    } else {
         printf("not pinned to a core: expect more spread between runs\n");
+    }
 }
 
 int main(int argc, char **argv) {

@@ -1,5 +1,6 @@
 #!/bin/sh
 # usage: sh run.sh [RUNS]     (default 7)
+# CPU=6 sh run.sh             pin to another core (default: the last of the fastest)
 cd "$(dirname "$0")" || exit 1
 command -v clang >/dev/null || { echo "install clang first: pkg install clang"; exit 1; }
 sha256sum -c --quiet SHA256SUMS || { echo "files do not match SHA256SUMS; unzip again"; exit 1; }
