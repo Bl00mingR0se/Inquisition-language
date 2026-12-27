@@ -1,0 +1,25 @@
+fun go():
+   total = 0
+   py = 0
+   cyc py < 300:
+      px = 0
+      cyc px < 400:
+         cr: f64 = f64(px) / 200.0 - 1.5
+         ci: f64 = f64(py) / 150.0 - 1.0
+         x: f64 = 0.0
+         y: f64 = 0.0
+         xx: f64 = 0.0
+         yy: f64 = 0.0
+         n = 0
+         cyc n < 200 and xx + yy <= 4.0:
+            t: f64 = xx - yy + cr
+            y = (x + x) * y + ci
+            x = t
+            xx = x * x
+            yy = y * y
+            n = n + 1
+         total = total + n
+         px = px + 1
+      py = py + 1
+   return total % 251
+return go()
