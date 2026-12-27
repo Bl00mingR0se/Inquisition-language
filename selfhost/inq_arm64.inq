@@ -4486,7 +4486,34 @@ fun be_operand(ar, jt, t, xr, fr):
          emit32(ar, 509755392 + 33 * fr)           # fcvt s, d
    return 0
 
+# f32 operands stay in s registers: the left one moves to a free d16..d31 instead
+# of the stack. 0 when not possible
+fun ob_sbinop(ar, oid, lt, rt):
+   pos = load64(ar + 2134016 + 0)
+   if opt_on(ar) == 0:
+      return 0
+   push = ob_find_push(ar, pos, load64(ob(ar) + 1536))
+   if push < 0 or ob_has_call(ar, push, pos) == 1:
+      return 0
+   t = ob_next_dtemp(ar, push, pos)
+   if t >= 32:
+      return 0
+   put_u32(ar + 6602752, push, 2657550336 + t)      # fmov dt, x0
+   if lt == 4:
+      emit32(ar, 509755392 + 33 * t)                 # fcvt st, dt
+   be_operand(ar, 2, rt, 0, 1)
+   if oid >= 6 and oid <= 11:
+      emit32(ar, 505421824 + 65536 + t * 32)         # fcmp st, s1
+      emit32(ar, float_cset(oid))
+   else:
+      emit32(ar, float_op(oid) - 4194304 + 65536 + t * 32)
+      emit32(ar, 505806848)                          # fmov w0, s0
+   return 1
+
 fun be_fbinop(ar, oid, jt, lt, rt):
+   if jt == 2 and lt != 3:
+      if ob_sbinop(ar, oid, lt, rt) == 1:
+         return 0
    if jt != 2 and lt != 3 and rt != 3:
       if ob_fbinop(ar, oid) == 1:
          return 0
@@ -5266,24 +5293,7 @@ fun flush_defers(ar):
    return flush_defers_from(ar, 0)
 
 fun emit_mov_x0_imm64(ar, val):
-   if val < 0:
-      # Top bit set: floor-divide so every 16-bit chunk is exact, and write all four
-      v1 = (val - low16(val)) / 65536
-      v2 = (v1 - low16(v1)) / 65536
-      v3 = (v2 - low16(v2)) / 65536
-      emit_movz(ar, 0, low16(val))
-      emit_movk16(ar, 0, low16(v1))
-      emit_movk32(ar, 0, low16(v2))
-      emit_movk48(ar, 0, low16(v3))
-      return 0
-   emit_movz(ar, 0, val % 65536)
-   if val >= 65536:
-      emit_movk16(ar, 0, (val / 65536) % 65536)
-   if val >= 65536 * 65536:
-      emit_movk32(ar, 0, (val / (65536 * 65536)) % 65536)
-   if val >= 65536 * 65536 * 65536:
-      emit_movk48(ar, 0, (val / (65536 * 65536 * 65536)) % 65536)
-   return 0
+   return ob_emit_const(ar, 0, val)
 
 fun is_tok_var(ar, idx, o, ln):
    if tok_k(ar, idx) != 1:
