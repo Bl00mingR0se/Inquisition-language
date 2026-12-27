@@ -363,10 +363,9 @@ fun is_keyword(ptr, n):
    return 0
 
 fun emit_tok(fd, rec, kind, off, tlen):
-   store64(rec + 0, kind)
-   store64(rec + 8, off)
-   store64(rec + 16, tlen)
-   if syscall(64, fd, rec, 24) != 24:
+   # one word a token: kind in the low 8 bits, then 28 bits of place, 28 of length
+   store64(rec, kind + off * 256 + tlen * 68719476736)
+   if syscall(64, fd, rec, 8) != 8:
       say("LEX_FAIL write_tokens")
       syscall(93, 5)
    return 0
@@ -421,11 +420,11 @@ fun dump_toks(arena):
    ded = 0
    done = 0
    cyc done == 0:
-      nr = syscall(63, fd, rec, 24)
-      if nr < 24:
+      nr = syscall(63, fd, rec, 8)
+      if nr < 8:
          done = 1
       else:
-         k = load64(rec + 0)
+         k = load64(rec) & 255
          cnt = cnt + 1
          if k == 1:
             idents = idents + 1

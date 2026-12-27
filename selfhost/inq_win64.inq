@@ -14,34 +14,34 @@ fun open_rw(addr, n):
    return 0
 
 fun arena_map():
-   base = syscall(222, 0, 35307520, 0, 34, 0 - 1, 0)
+   base = syscall(222, 0, 46071808, 0, 34, 0 - 1, 0)
    if base <= 0:
       return 0
    ar = base + 16384
    bad = open_rw(ar, 2113536)   # source
    bad = bad + open_rw(ar + 2129920, 16384)   # compiler state
    bad = bad + open_rw(ar + 2162688, 32768)   # call table
-   bad = bad + open_rw(ar + 2211840, 131072)   # string pool
    bad = bad + open_rw(ar + 2359296, 16384)   # defers
    bad = bad + open_rw(ar + 2392064, 4194304)   # IR
    bad = bad + open_rw(ar + 6602752, 8421376)   # code
    bad = bad + open_rw(ar + 15040512, 131072)   # operator stack
-   bad = bad + open_rw(ar + 15187968, 901120)   # name hashes
    bad = bad + open_rw(ar + 16105472, 13107200)   # tokens
-   bad = bad + open_rw(ar + 29229056, 262144)   # functions
    bad = bad + open_rw(ar + 29507584, 98304)   # locals
-   bad = bad + open_rw(ar + 29622272, 524288)   # string patches
-   bad = bad + open_rw(ar + 30162944, 917504)   # call patches
    bad = bad + open_rw(ar + 31096832, 212992)   # frame sites
-   bad = bad + open_rw(ar + 31326208, 327680)   # check table
    bad = bad + open_rw(ar + 31670272, 16384)   # branch list
    bad = bad + open_rw(ar + 31703040, 114688)   # defer depths
    bad = bad + open_rw(ar + 31834112, 2097152)   # block stack
-   bad = bad + open_rw(ar + 33947648, 1048576)   # types and float literals
    bad = bad + open_rw(ar + 35012608, 262144)   # structs
+   bad = bad + open_rw(ar + 35323904, 1048576)   # string pool
+   bad = bad + open_rw(ar + 36388864, 2097152)   # string patches
+   bad = bad + open_rw(ar + 38502400, 1589248)   # call patches
+   bad = bad + open_rw(ar + 40108032, 1048576)   # functions
+   bad = bad + open_rw(ar + 41172992, 786432)   # check table
+   bad = bad + open_rw(ar + 41975808, 1048576)   # function name hashes
+   bad = bad + open_rw(ar + 43040768, 3014656)   # types and float literals
    if bad > 0:
       # pages larger than 16 KB: use one unguarded block
-      if syscall(226, base, 35307520, 3) < 0:
+      if syscall(226, base, 46071808, 3) < 0:
          return 0
    return ar
 
@@ -287,12 +287,12 @@ fun streq_src(ar, o1, l1, o2, l2):
       i = i + 1
    return 1
 
-# names -> table index, open addressing over 16381 slots (at most 8192 used)
+# names -> table index, open addressing over 65521 slots (at most 32768 used)
 fun name_hash(ar, no, nl):
    h = 0
    i = 0
    cyc i < nl:
-      h = (h * 131 + load8(ar + no + i)) % 16381
+      h = (h * 131 + load8(ar + no + i)) % 65521
       i = i + 1
    return h
 
@@ -304,7 +304,7 @@ fun hfind(ar, hs, tab, no, nl):
       if streq_src(ar, load64(tab + i * 24), load64(tab + i * 24 + 8), no, nl) == 1:
          return i
       s = s + 1
-      if s == 16381:
+      if s == 65521:
          s = 0
    return 0 - 1
 
@@ -312,7 +312,7 @@ fun hadd(ar, hs, no, nl, i):
    s = name_hash(ar, no, nl)
    cyc load64(hs + s * 8) != 0:
       s = s + 1
-      if s == 16381:
+      if s == 65521:
          s = 0
    store64(hs + s * 8, i + 1)
    return 0
@@ -353,13 +353,13 @@ fun parse_u64(ar, off, n):
    return acc
 
 fun tok_k(ar, i):
-   return load64(ar + 16105472 + i * 24)
+   return load64(ar + 16105472 + i * 8) & 255
 
 fun tok_o(ar, i):
-   return load64(ar + 16105472 + i * 24 + 8)
+   return (load64(ar + 16105472 + i * 8) >> 8) & 268435455
 
 fun tok_l(ar, i):
-   return load64(ar + 16105472 + i * 24 + 16)
+   return load64(ar + 16105472 + i * 8) >> 36
 
 fun find_eol(ar, pos):
    st = ar + 2134016
@@ -399,32 +399,32 @@ fun add_local(ar, off, ln):
    return cnt
 
 fun find_fn(ar, off, ln):
-   i = hfind(ar, ar + 15319040, ar + 29229056, off, ln)
+   i = hfind(ar, ar + 42500096, ar + 40108032, off, ln)
    if i < 0:
       return 0 - 1
-   return load64(ar + 29229056 + i * 24 + 16)
+   return load64(ar + 40108032 + i * 24 + 16)
 
 fun add_fn(ar, off, ln, code_off):
    st = ar + 2134016
    cnt = load64(st + 16)
-   if cnt >= 8192:
-      say("EMIT_FAIL fn_cap_8192")
+   if cnt >= 32768:
+      say("EMIT_FAIL fn_cap_32768")
       syscall(93, 9)
-   ft = ar + 29229056
+   ft = ar + 40108032
    store64(ft + cnt * 24, off)
    store64(ft + cnt * 24 + 8, ln)
    store64(ft + cnt * 24 + 16, code_off)
    store64(st + 16, cnt + 1)
-   hadd(ar, ar + 15319040, off, ln, cnt)
+   hadd(ar, ar + 42500096, off, ln, cnt)
    return cnt
 
 fun add_ro_str(ar, src_off, slen, add_nl):
    st = ar + 2134016
    rpos = load64(st + 8)
-   ro = ar + 2211840
+   ro = ar + 35323904
    start = rpos
    m = 0
-   cyc m < slen and rpos < 131000:
+   cyc m < slen and rpos < 1048000:
       ch = load8(ar + src_off + m)
       nx = 0
       if ch == 92 and m + 1 < slen:
@@ -452,8 +452,8 @@ fun add_ro_str(ar, src_off, slen, add_nl):
          store8(ro + rpos, ch)
          m = m + 1
       rpos = rpos + 1
-   if rpos >= 131000:
-      say("EMIT_FAIL ro_pool_128KB")
+   if rpos >= 1048000:
+      say("EMIT_FAIL ro_pool_1MB")
       syscall(93, 9)
    if add_nl == 1:
       store8(ro + rpos, 10)
@@ -466,11 +466,11 @@ fun add_ro_str(ar, src_off, slen, add_nl):
 fun record_ro_patch(ar, imm_pos, ro_off):
    st = ar + 2134016
    rcnt = load64(st + 56)
-   rp = ar + 29622272
-   if rcnt >= 32768:
-      say("EMIT_FAIL ro_cap_32768")
+   rp = ar + 36388864
+   if rcnt >= 131072:
+      say("EMIT_FAIL ro_cap_131072")
       syscall(93, 9)
-   if rcnt < 32768:
+   if rcnt < 131072:
       store64(rp + rcnt * 16, imm_pos)
       store64(rp + rcnt * 16 + 8, ro_off)
       store64(st + 56, rcnt + 1)
@@ -900,15 +900,15 @@ fun emit_pop_syscall_reg(ar, idx):
    return 0
 
 fun record_call_patch(ar, disp_pos, name_off, name_len):
-   cnt = load64(ar + 30162944)
-   if cnt >= 32768:
-      say("EMIT_FAIL call_cap_32768")
+   cnt = load64(ar + 38502400)
+   if cnt >= 65536:
+      say("EMIT_FAIL call_cap_65536")
       syscall(93, 9)
-   cp = ar + 30162952 + cnt * 24
+   cp = ar + 38502408 + cnt * 24
    store64(cp + 0, disp_pos)
    store64(cp + 8, name_off)
    store64(cp + 16, name_len)
-   store64(ar + 30162944, cnt + 1)
+   store64(ar + 38502400, cnt + 1)
    return 0
 
 # ---- compile errors with line numbers, and whole-program checks ----
@@ -1201,10 +1201,10 @@ fun helper_protect(ar):
 fun emit_arena_helpers(ar):
    # place each helper that was called, once
    st = ar + 2134016
-   cnt = load64(ar + 30162944)
+   cnt = load64(ar + 38502400)
    i = 0
    cyc i < cnt:
-      cp = ar + 30162952 + i * 24
+      cp = ar + 38502408 + i * 24
       if load64(cp + 16) == 0:
          id = load64(cp + 8)
          if load64(st + 160 + id * 8) == 0:
@@ -1299,10 +1299,10 @@ fun builtin_args(ar, no, nl):
       return 0 - 2
    return 0 - 1
 fun fun_params(ar, no, nl):
-   i = hfind(ar, ar + 15187968, ar + 31326208, no, nl)
+   i = hfind(ar, ar + 41975808, ar + 41172992, no, nl)
    if i < 0:
       return 0 - 1
-   return load64(ar + 31326208 + i * 24 + 16)
+   return load64(ar + 41172992 + i * 24 + 16)
 
 fun check_call(ar, no, nl, nargs):
    if match_kw(ar + no, nl, "say") == 1:
@@ -1332,7 +1332,7 @@ fun check_no_colon(ar, a, b):
 fun check_program(ar):
    ir_base = ar + 2392064
    nir = load64(ar + 2134016 + 80)
-   tab = ar + 31326208
+   tab = ar + 41172992
    nf = 0
    cur = 0 - 1
    i = 0
@@ -1346,14 +1346,14 @@ fun check_program(ar):
             emit_err(ar, ta, "is the name of a built-in; rename your function", ta, tb)
          if fun_params(ar, ta, tb) >= 0:
             emit_err(ar, ta, "is defined twice", ta, tb)
-         if nf >= 8192:
-            say("EMIT_FAIL fn_cap_8192")
+         if nf >= 32768:
+            say("EMIT_FAIL fn_cap_32768")
             syscall(93, 9)
          store64(tab + nf * 24, ta)
          store64(tab + nf * 24 + 8, tb)
          store64(tab + nf * 24 + 16, 0)
          sig_clear(ar, nf)
-         hadd(ar, ar + 15187968, ta, tb, nf)
+         hadd(ar, ar + 41975808, ta, tb, nf)
          cur = nf
          nf = nf + 1
          store64(ar + 2134176, nf)
@@ -1730,7 +1730,7 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
 # +352256 extern signatures, +360448 literal bignum, +368640 signatures.
 
 fun ty_base(ar):
-   return ar + 33947648
+   return ar + 43040768
 
 fun ty_cur(ar):
    return load64(ty_base(ar))
@@ -1765,7 +1765,7 @@ fun sig_clear(ar, i):
    return 0
 
 fun fn_index(ar, no, nl):
-   return hfind(ar, ar + 15187968, ar + 31326208, no, nl)
+   return hfind(ar, ar + 41975808, ar + 41172992, no, nl)
 
 fun sig_ret(ar, i):
    if i < 0:
@@ -2773,10 +2773,10 @@ fun report_undefined(ar, no, nl):
    return 0
 
 fun patch_call_table(ar):
-   cnt = load64(ar + 30162944)
+   cnt = load64(ar + 38502400)
    i = 0
    cyc i < cnt:
-      cp = ar + 30162952 + i * 24
+      cp = ar + 38502408 + i * 24
       disp_pos = load64(cp + 0)
       no = load64(cp + 8)
       nl = load64(cp + 16)
@@ -2794,7 +2794,7 @@ fun patch_call_table(ar):
 fun patch_ro_table(ar):
    st = ar + 2134016
    rcnt = load64(st + 56)
-   rp = ar + 29622272
+   rp = ar + 36388864
    pe = ar + 6602752
    rdata_rva = 8192 + align_up(load64(st + 0) - 1024, 4096)
    i = 0
@@ -2837,7 +2837,7 @@ fun write_pe(ar):
    cyc zp < file_sz:
       store8(pe + zp, 0)
       zp = zp + 1
-   ro = ar + 2211840
+   ro = ar + 35323904
    m = 0
    cyc m < ro_len:
       store8(pe + rdata_off + m, load8(ro + m))
@@ -3395,7 +3395,7 @@ fun compile_ir(ar):
    check_program(ar)
    sx_build(ar)
    ctrl = ar + 31834112
-   store64(ar + 30162944, 0)
+   store64(ar + 38502400, 0)
 
    store64(st + 0, 1024)
    # sub rsp, 0x38; mov ecx, -11; call [rip + GetStdHandle]; mov r15, rax
@@ -3690,7 +3690,7 @@ fun main_win64():
 
    fd_src = syscall(56, 0 - 100, "in.inq", 0, 0)
    if fd_src < 0:
-      syscall(215, ar - 16384, 35307520)
+      syscall(215, ar - 16384, 46071808)
       return 2
    sread = read_full(fd_src, ar, 2097152)
    if sread >= 2097152:
@@ -3698,14 +3698,14 @@ fun main_win64():
       syscall(93, 9)
    syscall(57, fd_src)
    if sread < 0:
-      syscall(215, ar - 16384, 35307520)
+      syscall(215, ar - 16384, 46071808)
       return 3
    store8(ar + sread, 0)
    store64(st + 64, sread)
 
    fd_ir = syscall(56, 0 - 100, "ir.tmp", 0, 0)
    if fd_ir < 0:
-      syscall(215, ar - 16384, 35307520)
+      syscall(215, ar - 16384, 46071808)
       return 4
    ir_read = read_full(fd_ir, ar + 2392064, 4194304)
    if ir_read >= 4194304:
@@ -3713,38 +3713,38 @@ fun main_win64():
       syscall(93, 9)
    syscall(57, fd_ir)
    if ir_read < 0:
-      syscall(215, ar - 16384, 35307520)
+      syscall(215, ar - 16384, 46071808)
       return 5
    store64(st + 80, ir_read / 32)
 
    fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
-      syscall(215, ar - 16384, 35307520)
+      syscall(215, ar - 16384, 46071808)
       return 6
-   tread = read_full(fd_tok, ar + 16105472, 12582912)
-   if tread >= 12582912:
-      say("EMIT_FAIL tok_cap_12MB")
+   tread = read_full(fd_tok, ar + 16105472, 2097160)
+   if tread > 2097152:
+      say("EMIT_FAIL tok_cap_262144")
       syscall(93, 9)
    syscall(57, fd_tok)
    if tread < 0:
-      syscall(215, ar - 16384, 35307520)
+      syscall(215, ar - 16384, 46071808)
       return 7
-   store64(st + 72, tread / 24)
+   store64(st + 72, tread / 8)
 
    compile_ir(ar)
    file_sz = write_pe(ar)
 
    fd_out = syscall(56, 0 - 100, "out.exe.part", 577, 493)
    if fd_out < 0:
-      syscall(215, ar - 16384, 35307520)
+      syscall(215, ar - 16384, 46071808)
       return 8
    if syscall(64, fd_out, ar + 6602752, file_sz) != file_sz:
-      syscall(215, ar - 16384, 35307520)
+      syscall(215, ar - 16384, 46071808)
       return 8
    syscall(57, fd_out)
    rc = syscall(38, 0 - 100, "out.exe.part", 0 - 100, "out.exe")
    if rc < 0:
-      syscall(215, ar - 16384, 35307520)
+      syscall(215, ar - 16384, 46071808)
       return 9
 
    nbuf = ar + 2136064
@@ -3758,7 +3758,7 @@ fun main_win64():
    syscall(64, 1, " fn=", 4)
    print_u64(nbuf, load64(st + 16))
    say("")
-   syscall(215, ar - 16384, 35307520)
+   syscall(215, ar - 16384, 46071808)
    return 0
 
 return main_win64()

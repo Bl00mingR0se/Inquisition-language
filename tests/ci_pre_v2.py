@@ -13,6 +13,7 @@ a missing loader or a crash never counts as a pass unless a crash is the point.
 import filecmp
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -112,6 +113,27 @@ def check_case(name, path, want, out):
 
 
 # ---- fixed point -------------------------------------------------------------
+# The v1.3.7 emitter's own tables overlap its token list past this many tokens:
+# it then writes wrong programs without a word. So stop before it ever reads more.
+SEED_TOKENS = 65536
+
+
+def seed_fits(seed, source, name):
+    work = tempfile.mkdtemp(prefix="inq-")
+    shutil.copy(source, os.path.join(work, "in.inq"))
+    r = subprocess.run([os.path.join(seed, "inq_lex")], cwd=work, capture_output=True, text=True, timeout=300)
+    shutil.rmtree(work)
+    found = re.search(r"tokens=(\d+)", r.stdout)
+    if r.returncode or not found:
+        fail("seed token check " + name, f"the seed lexer did not count: {r.returncode} {r.stdout[-200:]!r}")
+        return False
+    if int(found.group(1)) > SEED_TOKENS:
+        fail("seed token check " + name, f"{found.group(1)} tokens; the v1.3.7 seeds miscompile past {SEED_TOKENS}")
+        return False
+    print(f"{name}: {found.group(1)} of {SEED_TOKENS} seed tokens", flush=True)
+    return True
+
+
 def boot(arch, seeds, out):
     out = os.path.abspath(out)
     os.makedirs(out, exist_ok=True)
@@ -122,6 +144,9 @@ def boot(arch, seeds, out):
         shutil.copy(os.path.join(seeds, f"inq-{'arm64' if arch == 'arm64' else 'x64'}-{part}"),
                     os.path.join(seed, name))
         executable(os.path.join(seed, name))
+    for name, src in modules(arch).items():
+        if not seed_fits(seed, os.path.join(ROOT, "selfhost", src + ".inq"), name):
+            return
     previous = seed
     for stage in ("s2", "s3", "s4"):
         d = os.path.join(out, stage)
@@ -155,6 +180,33 @@ PLAIN = {
              "r = work()\nreturn r\n",
     "bits": "a = 6 * 7\nb = a << 4\nc = b >> 2\nif c == 168:\n   say(\"bits ok\")\n   return 0\nreturn 1\n",
 }
+
+
+def next_seed(arch, tools, work):
+    """Seeds made from this compiler must take a compiler source past the v1.3.7 limit."""
+    print("== the next seed: a compiler source of over 100,000 tokens", flush=True)
+    name = emitter(arch)
+    with open(os.path.join(ROOT, "selfhost", name + ".inq"), encoding="utf-8") as f:
+        src = f.read()
+    extra = "".join(f"fun pad_next_seed_{i}(a, b):\n   if a > b:\n      return a * b + {i}\n   return a + b\n\n"
+                    for i in range(1500))
+    at = src.index("\nfun ") + 1
+    grown = os.path.join(work, "grown")
+    shutil.copytree(tools, grown)
+    ok, log = compile_one(tools, src[:at] + extra + src[at:], os.path.join(grown, name))
+    if not ok:
+        return fail("next seed", "did not build: " + log[-300:])
+    outputs = []
+    for t in (tools, grown):
+        exe = os.path.join(work, "by_" + os.path.basename(t))
+        ok, log = compile_one(t, PLAIN["loops"], exe)
+        if not ok:
+            return fail("next seed", "the compiler it built does not compile: " + log[-300:])
+        with open(exe, "rb") as f:
+            outputs.append(f.read())
+    if outputs[0] != outputs[1]:
+        return fail("next seed", "the grown compiler writes different programs")
+    print("   built, and it writes the same program", flush=True)
 
 
 def test(arch, tools, seeds_boot):
@@ -201,6 +253,8 @@ def test(arch, tools, seeds_boot):
         else:
             good += 1
     print(f"unchanged programs: {good}/{len(PLAIN)}")
+
+    next_seed(arch, tools, work)
 
     print("== tests/*.inq: build, run, and compare with --no-opt", flush=True)
     for name in sorted(os.listdir(HERE)):

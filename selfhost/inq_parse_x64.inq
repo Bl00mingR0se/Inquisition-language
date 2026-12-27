@@ -96,13 +96,13 @@ fun emit_ir4(fd, rec, op, a, b, c):
    return 0
 
 fun tok_kind(tbase, i):
-   return load64(tbase + i * 24)
+   return load64(tbase + i * 8) & 255
 
 fun tok_off(tbase, i):
-   return load64(tbase + i * 24 + 8)
+   return (load64(tbase + i * 8) >> 8) & 268435455
 
 fun tok_len(tbase, i):
-   return load64(tbase + i * 24 + 16)
+   return load64(tbase + i * 8) >> 36
 
 fun is_op_ch(src, tbase, i, ch):
    if tok_kind(tbase, i) != 5:
@@ -550,14 +550,14 @@ fun parse_file(arena):
    fd_tok = syscall(257, 0 - 100, "tok.tmp", 0, 0)
    if fd_tok < 0:
       return 4
-   tread = read_full(fd_tok, tbase, 12582912)
+   tread = read_full(fd_tok, tbase, 2097160)
    syscall(3, fd_tok)
-   if tread >= 12582912:
-      say("PARSE_FAIL tok_cap_12MB")
+   if tread > 2097152:
+      say("PARSE_FAIL tok_cap_262144")
       return 9
    if tread <= 0:
       return 5
-   ntok = tread / 24
+   ntok = tread / 8
 
    fd_out = syscall(257, 0 - 100, "ir.tmp.part", 577, 420)
    if fd_out < 0:

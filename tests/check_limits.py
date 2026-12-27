@@ -49,15 +49,57 @@ def struct_fields(n):
             "p.f%d = 5" % (n - 1), "if p.f%d == 5:" % (n - 1), '   say("ok")', "return 0"])
 
 
+TOKEN_CAP = 262144  # inq_parse and the emitters halt past this
+
+
+def tiny_functions(n):
+    src = []
+    for i in range(n):
+        src += ["fun t%d():" % i, "   return 1"]
+    return src + ["if t0() + t%d() == 2:" % (n - 1), '   say("ok")', "return 0"]
+
+
+def dense_forward_calls(lines):
+    return (["fun f(x):", "   s = 0"] + ["   s = s + one() + one() + one() + one()"] * lines + ["   return s",
+            "fun one():", "   return 1", "r = f(0)", "if r == %d:" % (4 * lines), '   say("ok")', "return 0"])
+
+
+def printed_strings(n, text):
+    """n strings in a branch that is never taken, so the program still prints just ok"""
+    return ["x = 0", "if x == 1:"] + ['   say("%s")' % text] * n + ['say("ok")', "return 0"]
+
+
+def token_program(tokens):
+    """a program of exactly this many tokens, with calls and a string, that prints ok when every line ran"""
+    head = ["fun step(x):", "   if x < 0:", '      say("never")', "   return x + 1", "s = 0"]
+    head_tokens, tail_tokens = 30, 18   # measured with inq_lex; "if s == N:" to the end of the file
+    left = tokens - head_tokens - tail_tokens
+    pair = 7 + 6                        # "s = step(s)" and "s = s + 1", one added each
+    pairs = left // pair - 2
+    body = ["s = step(s)", "s = s + 1"] * pairs
+    left -= pairs * pair
+    # fill the last few tokens with lines that change nothing
+    for sevens in range(left // 7 + 1):
+        fours = [f for f in range(left // 4 + 1) if (left - 7 * sevens - 4 * f) >= 0 and (left - 7 * sevens - 4 * f) % 6 == 0]
+        if fours:
+            body += ["s = s + -0"] * sevens + ["s = s"] * fours[0] + ["s = s + 0"] * ((left - 7 * sevens - 4 * fours[0]) // 6)
+            break
+    return head + body + ["if s == %d:" % (2 * pairs), '   say("ok")', "return 0"]
+
+
 WITHIN = [("256 structs", structs(256)), ("4,096 struct fields", struct_fields(4096)),
           ("90 functions", functions(90)), ("2,100 functions", functions(2100)),
           ("70 local variables", local_variables(70)), ("300 local variables", local_variables(300)),
           ("1,100 forward calls", forward_calls(1100)), ("8,300 forward calls", forward_calls(8300)),
-          ("6,000 statements (36,000 tokens, over 64 KB of code)", long_program(6000))]
-PAST = [("257 structs", structs(257)), ("4,097 struct fields", struct_fields(4097)),
-        ("8,300 functions", functions(8300)), ("33,000 forward calls", forward_calls(33000)),
+          ("6,000 statements (36,000 tokens, over 64 KB of code)", long_program(6000)),
+          ("80,000 tokens, past where the v1.3.7 emitter goes wrong", token_program(80000)),
+          ("exactly 262,144 tokens", token_program(TOKEN_CAP)),
+          ("8,300 functions", functions(8300)), ("23,000 functions", tiny_functions(23000)),
+          ("33,000 forward calls", forward_calls(33000)), ("40,000 forward calls", dense_forward_calls(10000)),
+          ("50,000 printed strings", printed_strings(50000, "a"))]
+PAST = [("262,145 tokens", token_program(TOKEN_CAP + 1)), ("257 structs", structs(257)), ("4,097 struct fields", struct_fields(4097)),
         ("1,100 local variables", local_variables(1100)),
-        ("33,000 printed strings", ['say("a")'] * 33000 + ["return 0"]),
+        ("over 1 MiB of string text", printed_strings(11000, "x" * 100)),
         ("a source over 2 MB", ["# padding " + "x" * 100] * 21000 + ['say("ok")'])]
 
 
