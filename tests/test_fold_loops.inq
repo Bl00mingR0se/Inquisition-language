@@ -1,0 +1,96 @@
+# Counting loops the emitter may replace with their result. Each must end as if
+# the loop had run, and floats must never be computed as integers.
+
+fun plain():
+   i = 0
+   s = 0
+   cyc i < 100:
+      s = s + i
+      i = i + 1
+   return s * 1000 + i
+
+fun never_runs():
+   i = 5
+   s = 7
+   cyc i < 3:
+      s = s + i
+      i = i + 1
+   return s * 1000 + i
+
+fun inclusive_from_one():
+   s = 0
+   i = 1
+   cyc i <= 1000:
+      s = s + i
+      i = i + 1
+   return s * 10000 + i
+
+fun add_first():
+   i = 0
+   s = 0
+   cyc i < 10:
+      i = i + 1
+      s = s + i
+   return s * 1000 + i
+
+fun by_constant():
+   i = 0
+   s = 2
+   cyc i < 10:
+      s = s + 3
+      i = i + 4
+   return s * 1000 + i
+
+fun float_index():
+   i = 0.5
+   s = 0.0
+   cyc i < 10:
+      s = s + i
+      i = i + 1
+   return int(s * 10.0)
+
+fun float_index_and_bound():
+   i = 0.0
+   s = 0.0
+   cyc i < 9.5:
+      s = s + i
+      i = i + 1
+   return int(s * 1000.0 + i)
+
+fun float_before_the_loop():
+   s = 1.5
+   i = 0
+   s = 0
+   cyc i < 10:
+      s = s + 3
+      i = i + 1
+   return int((s + 0.5) * 10.0)
+
+bad = 0
+if plain() != 4950100:
+   say("BAD plain")
+   bad = bad + 1
+if never_runs() != 7005:
+   say("BAD never runs")
+   bad = bad + 1
+if inclusive_from_one() != 5005001001:
+   say("BAD inclusive")
+   bad = bad + 1
+if add_first() != 55010:
+   say("BAD add first")
+   bad = bad + 1
+if by_constant() != 11012:
+   say("BAD by constant")
+   bad = bad + 1
+if float_index() != 500:
+   say("BAD float index")
+   bad = bad + 1
+if float_index_and_bound() != 45010:
+   say("BAD float index and bound")
+   bad = bad + 1
+if float_before_the_loop() != 305:
+   say("BAD float before the loop")
+   bad = bad + 1
+if bad == 0:
+   say("FOLD_LOOPS_OK")
+return bad

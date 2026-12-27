@@ -76,6 +76,8 @@ CASES = [
     ("mod.Type variable", "mod geo:\n   struct Vec:\n      x\n\nv: geo.Vec = 0\n", 5, 4, "without its mod", None),
     ("mod.Type parameter", "fun f(v: geo.Vec):\n   return 0\n", 1, 10, "without its mod", None),
     ("declaration without value", "struct P:\n   x\n\np: P\n", 4, 4, "needs a value", None),
+    ("float bound of a counting loop", "i = 0\ns = 0\ncyc i < 9.5:\n   s = s + i\n   i = i + 1\n", 3, 7, "int and float are mixed", None),
+    ("float total of a counting loop", "i = 0\ns = 0.5\ncyc i < 10:\n   s = s + i\n   i = i + 1\n", 4, 10, "int and float are mixed", None),
     ("top-level struct in a function", "struct A:\n   x\n\nfun f():\n   return a.x\n\na: A = 0\ny = f()\n", 5, 11, "top-level variable", None),
 ]
 

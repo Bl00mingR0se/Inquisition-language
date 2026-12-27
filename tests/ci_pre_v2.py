@@ -228,7 +228,8 @@ def test(arch, tools, seeds_boot):
             continue
         code, text = start(exe)
         crashes = "crash" in name
-        if not isinstance(code, int) or (code < 0 and not crashes):
+        # a test program returns 0 when everything in it passed
+        if not isinstance(code, int) or (code != 0 and not crashes):
             fail(name, f"did not run cleanly: {code} {text[-200:]!r}")
             continue
         note = ""

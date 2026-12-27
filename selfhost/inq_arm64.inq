@@ -4480,8 +4480,8 @@ fun try_fold_cyc_sum(ar, ir_base, i, nir):
       return 0
    if load64(ir_base + (i + 5) * 32) != 16:
       return 0
-      if ty_fold_ok(ar, ir_base, i) == 0:
-         return 0
+   if ty_fold_ok(ar, ir_base, i) == 0:
+      return 0
    b1 = ar + 2138112
    b2 = ar + 2138144
    if is_assign_const(ar, ir_base, i, b1) == 0:
