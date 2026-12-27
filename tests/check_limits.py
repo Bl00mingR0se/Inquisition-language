@@ -37,11 +37,25 @@ def long_program(n):
     return ["s = 0"] + ["s = s + 1"] * n + ["if s == %d:" % n, '   say("ok")', "return 0"]
 
 
-WITHIN = [("90 functions", functions(90)), ("2,100 functions", functions(2100)),
+def structs(n):
+    src = []
+    for i in range(n):
+        src += ["struct S%d:" % i, "   a"]
+    return src + ["p: S%d = arena_new(64)" % (n - 1), "p.a = 7", "if p.a == 7:", '   say("ok")', "return 0"]
+
+
+def struct_fields(n):
+    return (["struct Wide:"] + ["   f%d" % i for i in range(n)] + ["p: Wide = arena_new(65536)",
+            "p.f%d = 5" % (n - 1), "if p.f%d == 5:" % (n - 1), '   say("ok")', "return 0"])
+
+
+WITHIN = [("256 structs", structs(256)), ("4,096 struct fields", struct_fields(4096)),
+          ("90 functions", functions(90)), ("2,100 functions", functions(2100)),
           ("70 local variables", local_variables(70)), ("300 local variables", local_variables(300)),
           ("1,100 forward calls", forward_calls(1100)), ("8,300 forward calls", forward_calls(8300)),
           ("6,000 statements (36,000 tokens, over 64 KB of code)", long_program(6000))]
-PAST = [("8,300 functions", functions(8300)), ("33,000 forward calls", forward_calls(33000)),
+PAST = [("257 structs", structs(257)), ("4,097 struct fields", struct_fields(4097)),
+        ("8,300 functions", functions(8300)), ("33,000 forward calls", forward_calls(33000)),
         ("1,100 local variables", local_variables(1100)),
         ("33,000 printed strings", ['say("a")'] * 33000 + ["return 0"]),
         ("a source over 2 MB", ["# padding " + "x" * 100] * 21000 + ['say("ok")'])]

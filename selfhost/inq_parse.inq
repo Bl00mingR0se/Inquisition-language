@@ -416,6 +416,9 @@ fun check_type_word(src, tbase, ntok, t, ga):
          if same_tok(src, tbase, i + 1, t) == 1:
             return 0
       i = i + 1
+   if t + 1 < ntok:
+      if is_op_ch(src, tbase, t + 1, 46) == 1:
+         perr(src, tok_off(tbase, t), "write the struct name on its own, without its mod")
    perr(src, tok_off(tbase, t), "unknown type")
    return 0
 
@@ -438,11 +441,73 @@ fun header_ret_type(src, tbase, p, lend, ntok, ga):
    return rt
 
 # name: f64 = value   (also f32 and int)
-fun is_decl(src, tbase, pos, lend):
+# t names a struct of this program (and is not one of this function's <T> names, from ga to '>')
+fun is_struct_type(src, tbase, ntok, t, ga):
+   if tok_kind(tbase, t) != 1:
+      return 0
+   if ga > 0:
+      i = ga
+      cyc i < ntok and is_op_ch(src, tbase, i, 62) == 0:
+         if same_tok(src, tbase, i, t) == 1:
+            return 0
+         i = i + 1
+   i = 0
+   cyc i + 1 < ntok:
+      if tok_word(src, tbase, i, "struct") == 1:
+         if same_tok(src, tbase, i + 1, t) == 1:
+            return 1
+      i = i + 1
+   return 0
+
+# a line inside struct:  name  |  name: type  |  name: type[n]
+fun check_field_line(src, tbase, pos, lend):
+   if tok_kind(tbase, pos) != 1:
+      perr(src, tok_off(tbase, pos), "expected a field name (one field per line, as name: type)")
+   if pos + 1 >= lend:
+      return 0
+   if is_op_ch(src, tbase, pos + 1, 58) == 0:
+      perr(src, tok_off(tbase, pos + 1), "expected ':' and a type after the field name")
+   if pos + 2 >= lend:
+      perr(src, tok_off(tbase, pos + 1), "expected a type after ':'")
+   if tok_kind(tbase, pos + 2) != 1:
+      perr(src, tok_off(tbase, pos + 2), "expected a type name")
    if pos + 3 >= lend:
+      return 0
+   if is_op_ch(src, tbase, pos + 3, 46) == 1:
+      perr(src, tok_off(tbase, pos + 2), "write the struct name on its own, without its mod")
+   if is_op_ch(src, tbase, pos + 3, 91) == 0 or pos + 6 != lend:
+      perr(src, tok_off(tbase, pos + 3), "unexpected text after the field's type")
+   if tok_kind(tbase, pos + 4) != 2 or is_op_ch(src, tbase, pos + 5, 93) == 0:
+      perr(src, tok_off(tbase, pos + 4), "an array length is a number, as name: u8[16]")
+   return 0
+
+# name.field[.field...] = value: the '=' token, or 0
+fun field_eq(src, tbase, pos, lend):
+   j = pos
+   done = 0
+   cyc done == 0:
+      done = 1
+      if j + 2 < lend:
+         if is_op_ch(src, tbase, j + 1, 46) == 1:
+            if tok_kind(tbase, j + 2) == 1:
+               j = j + 2
+               done = 0
+   if j == pos:
+      return 0
+   if j + 1 < lend:
+      if is_op_ch(src, tbase, j + 1, 61) == 1:
+         return j + 1
+   return 0
+
+fun is_decl(src, tbase, pos, lend, ntok):
+   if pos + 2 >= lend:
       return 0
    if is_op_ch(src, tbase, pos + 1, 58) == 0:
       return 0
+   if pos + 3 >= lend:
+      perr(src, tok_off(tbase, pos + 2), "a declaration needs a value: write name: type = value")
+   if is_op_ch(src, tbase, pos + 3, 46) == 1:
+      perr(src, tok_off(tbase, pos + 2), "write the struct name on its own, without its mod")
    if is_op_ch(src, tbase, pos + 3, 61) == 0:
       return 0
    if tok_kind(tbase, pos + 2) == 1:
@@ -451,13 +516,15 @@ fun is_decl(src, tbase, pos, lend):
    t = annot_type(src, tbase, pos + 2, pos + 3)
    if t == 1 or t == 2:
       return 1
+   if is_struct_type(src, tbase, ntok, pos + 2, 0) == 1:
+      return 2
    if tok_kind(tbase, pos + 2) == 1:
       # name: word = ...  can only be a declaration with a mistyped type
       p = src + tok_off(tbase, pos + 2)
       n = tok_len(tbase, pos + 2)
       if match_kw(p, n, "float") == 1 or match_kw(p, n, "double") == 1:
          perr(src, tok_off(tbase, pos + 2), "unknown type: write f64 or f32")
-      perr(src, tok_off(tbase, pos + 2), "unknown type: a variable can be int, f64 or f32")
+      perr(src, tok_off(tbase, pos + 2), "unknown type: a variable can be int, f64, f32 or a struct")
    return 0
 # close the hidden else blocks that an elif chain opened
 fun close_chain(fd, rec, n):
@@ -545,8 +612,9 @@ fun parse_file(arena):
                if btop > 0:
                   top_bk = load64(blk_stk + (btop - 1) * 8)
                # Inside struct or iface body: emit field/method stubs
-               if top_bk == 5 and k == 1:
-                  emit_ir(fd_out, rec, 5, tok_off(tbase, pos), tok_len(tbase, pos))
+               if top_bk == 5:
+                  check_field_line(arena, tbase, pos, lend)
+                  emit_ir4(fd_out, rec, 5, tok_off(tbase, pos), tok_len(tbase, pos), pos)
                   ir_cnt = ir_cnt + 1
                   pos = lend
                else:
@@ -608,6 +676,7 @@ fun parse_file(arena):
                                           perr(arena, tok_off(tbase, pname), "two parameters have the same name")
                                     q = q + 1
                                  ptype = 0
+                                 st_tok = 0
                                  p = p + 1
                                  if p < lend and is_op_ch(arena, tbase, p, 58) == 1:
                                     p = p + 1
@@ -615,9 +684,14 @@ fun parse_file(arena):
                                        perr(arena, tok_off(tbase, pname), "expected a type name after ':'")
                                     check_type_word(arena, tbase, ntok, p, ga)
                                     ptype = annot_type(arena, tbase, p, p + 1)
+                                    if is_struct_type(arena, tbase, ntok, p, ga) == 1:
+                                       st_tok = p
                                     p = p + 1
                                  emit_ir4(fd_out, rec, 2, tok_off(tbase, pname), tok_len(tbase, pname), pidx + ptype * 256)
                                  ir_cnt = ir_cnt + 1
+                                 if st_tok > 0:
+                                    emit_ir4(fd_out, rec, 22, tok_off(tbase, pname), tok_len(tbase, pname), st_tok)
+                                    ir_cnt = ir_cnt + 1
                                  pidx = pidx + 1
                                  if p < lend and is_op_ch(arena, tbase, p, 41) == 0:
                                     if is_op_ch(arena, tbase, p, 44) == 0:
@@ -635,6 +709,14 @@ fun parse_file(arena):
                            pos = lend
                         else:
                            if match_kw(arena + o, ln, "struct") == 1:
+                              if btop > 0:
+                                 if load64(blk_stk + (btop - 1) * 8) != 2:
+                                    perr(arena, o, "a struct belongs at the top level")
+                              if pos + 1 >= lend or tok_kind(tbase, pos + 1) != 1:
+                                 perr(arena, o, "expected a name after struct")
+                              if pos + 2 < lend:
+                                 if is_op_ch(arena, tbase, pos + 2, 58) == 0 or pos + 3 != lend:
+                                    perr(arena, tok_off(tbase, pos + 2), "unexpected text after the struct's name")
                               emit_ir(fd_out, rec, 4, tok_off(tbase, pos + 1), tok_len(tbase, pos + 1))
                               ir_cnt = ir_cnt + 1
                               store64(blk_stk + btop * 8, 5)
@@ -722,8 +804,11 @@ fun parse_file(arena):
                                                          pos = lend
                      else:
                         # IDENT-led: field assignment (a.x = ...), assignment (x = ...), or expr stmt
-                        if k == 1 and pos + 3 < lend and is_op_ch(arena, tbase, pos + 1, 46) == 1 and is_op_ch(arena, tbase, pos + 3, 61) == 1:
-                           emit_ir4(fd_out, rec, 17, tok_off(tbase, pos), tok_len(tbase, pos), tok_off(tbase, pos + 2))
+                        eq = 0
+                        if k == 1:
+                           eq = field_eq(arena, tbase, pos, lend)
+                        if eq > 0:
+                           emit_ir4(fd_out, rec, 17, pos, lend, eq)
                            ir_cnt = ir_cnt + 1
                            pos = lend
                         else:
@@ -732,16 +817,25 @@ fun parse_file(arena):
                               ir_cnt = ir_cnt + 1
                               pos = lend
                            else:
-                              if k == 1 and is_decl(arena, tbase, pos, lend) == 1:
+                              decl = 0
+                              if k == 1:
+                                 decl = is_decl(arena, tbase, pos, lend, ntok)
+                              if decl == 1:
                                  dtype = annot_type(arena, tbase, pos + 2, pos + 3)
                                  emit_ir4(fd_out, rec, 20, tok_off(tbase, pos), tok_len(tbase, pos), dtype)
                                  emit_ir4(fd_out, rec, 10, tok_off(tbase, pos), tok_len(tbase, pos), pos + 4)
                                  ir_cnt = ir_cnt + 2
                                  pos = lend
                               else:
-                                 emit_ir(fd_out, rec, 12, pos, lend)
-                                 ir_cnt = ir_cnt + 1
-                                 pos = lend
+                                 if decl == 2:
+                                    emit_ir4(fd_out, rec, 22, tok_off(tbase, pos), tok_len(tbase, pos), pos + 2)
+                                    emit_ir4(fd_out, rec, 10, tok_off(tbase, pos), tok_len(tbase, pos), pos + 4)
+                                    ir_cnt = ir_cnt + 2
+                                    pos = lend
+                                 else:
+                                    emit_ir(fd_out, rec, 12, pos, lend)
+                                    ir_cnt = ir_cnt + 1
+                                    pos = lend
 
    # Flush any unclosed blocks
    cyc btop > 0:

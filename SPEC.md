@@ -54,9 +54,30 @@ Inquisition halt! demo.inq:4:9 — Missing ',' between values.
 ## Function headers
 - `fun name(a, b):`, or `fun name:` with no parameters. Parameters are names separated by `,` (a trailing comma is allowed), and each name appears once.
 - A parameter's type is written `name: type`, the result's `-> type`. A type is `int`, `i32`, `u32`, `f64`, `f32`, a `struct` or `iface` of the program, or a `<T>` of this function. `float` and `double` are spelled `f64` and `f32`.
-- A variable declaration `name: type = value` takes `int`, `f64` or `f32`.
+- A variable declaration `name: type = value` takes `int`, `f64`, `f32` or a struct. It needs a value.
 - Anything else in a header is an error: a missing comma, a value (`a = 1`), an unknown type.
 - C declarations follow the same rules, with the types `int`, `i32`, `u32`, `f64` and `f32`; `...` may end the parameters of a variadic function.
+
+## Structs
+
+```
+struct Stats:
+   count
+   mean: f64
+   name: u8[16]
+
+p: Stats = arena_new(sizeof(Stats))
+p.count = p.count + 1
+```
+
+- `struct Name:` then one field per line: `name`, `name: type` or `name: type[n]`. Structs go at the top level or in a `mod`. Their names are program-wide: write `Stats`, not `mod.Stats`.
+- Field types are `int` (the default), `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `f32`, `f64`, `bool`, `ptr`, or a struct declared above, stored inline. The layout is C's: each field is aligned to its size.
+- A struct variable holds an address. Declare it with `p: Stats = address`, or take it as a parameter: `fun f(p: Stats):`. A variable keeps one struct type.
+- `p.x` reads a field and `p.x = v` writes it, and chains work (`p.inner.x`). An integer field narrower than 8 bytes keeps the low bits of what you store, and reads back sign- or zero-extended by its type. `bool` is one byte.
+- Float fields follow the number rules: integer literals convert by themselves, integer variables need `f64()` or `f32()`.
+- An array field, or a struct field on its own, gives its address. Neither can be assigned as a whole. There is no indexing yet: element `i` is at `p.name + i * sizeof(u8)`.
+- `sizeof(Name)`, or `sizeof` of a field type such as `sizeof(u32)`, is a size in bytes, unless the program defines its own `sizeof`.
+- Like any variable, a top-level struct variable cannot be read inside a function. Pass it in.
 
 ## Atomics and threads
 - `atomic_load(p)`, `atomic_store(p, v)`, `atomic_add(p, v)`, `atomic_xchg(p, v)`, `atomic_cas(p, expected, new)` and `fence()` work on every target. They act on 8 bytes at an address that is a multiple of 8, and are sequentially consistent.
@@ -83,4 +104,5 @@ Inquisition halt! demo.inq:4:9 — Missing ',' between values.
 - A program that goes past a limit does not build: the compiler prints a `FAIL` message naming it and exits with a nonzero code. It never writes a quietly broken program.
 - Functions per program: 8,192. Calls to functions defined later: 32,768. String uses: 32,768.
 - Variables per function: 1,024. Source file: 2 MB.
+- Structs: 256. Fields in all: 4,096. Array length: 1 to 16,777,216. One struct: 1 GB.
 - `tests/check_limits.py` checks these, and that large programs within them build correctly.

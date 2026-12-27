@@ -1,0 +1,277 @@
+# Named struct fields: C layout, every width signed and unsigned, nested
+# structs, arrays, sizeof, typed parameters, declarations and offsets past 64 KB.
+# Each failure returns its own number so the broken check is easy to find.
+
+struct Small:
+   a: i8
+   b: u8
+   c: i16
+   d: u16
+   e: i32
+   f: u32
+   g: i64
+   h: bool
+   i: f32
+   j: f64
+   k: u8[5]
+   l: ptr
+
+struct Pair:
+   x: i32
+   y: i64
+
+struct Outer:
+   tag: u8
+   pair: Pair
+   tail: u16
+   arr: Pair[3]
+   name: u8[16]
+
+struct Deep:
+   first
+   inner: Outer
+
+struct Big:
+   pad: u8[40000]
+   z: i32
+   zz: u8
+   pad2: u8[100000]
+   w: i64
+
+fun rd16(q):
+   return load8(q) + load8(q + 1) * 256
+
+fun rd32(q):
+   return rd16(q) + rd16(q + 2) * 65536
+
+fun get_x(pp: Pair):
+   return pp.x
+
+fun set_y(pp: Pair, v):
+   pp.y = v
+   return pp.y
+
+fun add(a, b):
+   return a + b
+
+fun only_in_store():
+   return 41
+
+fun later_user(t: Later):
+   t.n = t.n + 1
+   return t.n
+
+struct Later:
+   n: u16
+
+mod geo:
+   struct Vec:
+      x: f64
+      y: f64
+
+   fun len2(v: Vec) -> f64:
+      return v.x * v.x + v.y * v.y
+
+# sizes, C layout
+if sizeof(Small) != 56:
+   return 1
+if sizeof(Pair) != 16:
+   return 2
+if sizeof(Outer) != 96:
+   return 3
+if sizeof(Deep) != 104:
+   return 4
+if sizeof(Big) != 140016:
+   return 5
+if sizeof(u8) != 1 or sizeof(i16) != 2 or sizeof(u32) != 4 or sizeof(f32) != 4:
+   return 6
+if sizeof(int) != 8 or sizeof(f64) != 8 or sizeof(ptr) != 8 or sizeof(bool) != 1:
+   return 7
+
+p = arena_new(16384)
+s: Small = p
+s.a = 0 - 3
+s.b = 200
+s.c = 0 - 30000
+s.d = 60000
+s.e = 0 - 2000000000
+s.f = 4000000000
+s.g = 0 - 5
+s.h = true
+s.i = f32(1.5)
+s.j = 2.25
+s.l = p
+
+# values read back with the right sign
+if s.a != 0 - 3:
+   return 10
+if s.b != 200:
+   return 11
+if s.c != 0 - 30000:
+   return 12
+if s.d != 60000:
+   return 13
+if s.e != 0 - 2000000000:
+   return 14
+if s.f != 4000000000:
+   return 15
+if s.g != 0 - 5:
+   return 16
+if s.h != 1:
+   return 17
+if int(s.i * f32(2.0)) != 3:
+   return 18
+if int(s.j * 4.0) != 9:
+   return 19
+if s.l != p:
+   return 20
+
+# the bytes are where C would put them
+if load8(p) != 253 or load8(p + 1) != 200:
+   return 21
+if rd16(p + 2) != 35536 or rd16(p + 4) != 60000:
+   return 22
+if rd32(p + 8) != 2294967296 or rd32(p + 12) != 4000000000:
+   return 23
+if load64(p + 16) != 0 - 5 or load8(p + 24) != 1:
+   return 24
+if as_f32(rd32(p + 28)) != f32(1.5):
+   return 25
+if as_f64(load64(p + 32)) != 2.25:
+   return 26
+if load64(p + 48) != p:
+   return 27
+
+# a value too wide for a field keeps its low bits, as in C
+s.a = 200
+s.b = 300
+s.c = 40000
+s.d = 65536 + 9
+s.e = 4294967296 + 7
+s.f = 0 - 1
+if s.a != 0 - 56:
+   return 30
+if s.b != 44:
+   return 31
+if s.c != 0 - 25536:
+   return 32
+if s.d != 9:
+   return 33
+if s.e != 7:
+   return 34
+if s.f != 4294967295:
+   return 35
+# neighbours were not overwritten
+if load64(p + 16) != 0 - 5:
+   return 36
+
+# an array field is its address
+q = s.k
+if q != p + 40:
+   return 40
+store8(q + 4, 9)
+if load8(p + 44) != 9:
+   return 41
+
+# nested structs and arrays of structs
+p2 = arena_new(4096)
+o: Outer = p2
+o.tag = 1
+o.pair.x = 0 - 7
+o.pair.y = 123456789012
+o.tail = 65535
+if load8(p2) != 1 or rd32(p2 + 8) != 4294967289:
+   return 50
+if load64(p2 + 16) != 123456789012 or rd16(p2 + 24) != 65535:
+   return 51
+pr: Pair = o.pair
+if pr.x != 0 - 7 or pr.y != 123456789012:
+   return 52
+first: Pair = o.arr
+third: Pair = o.arr + 2 * sizeof(Pair)
+first.x = 5
+third.y = 99
+if load64(p2 + 32 + 32 + 8) != 99 or rd32(p2 + 32) != 5:
+   return 53
+if o.name != p2 + 80:
+   return 54
+
+d: Deep = arena_new(4096)
+d.inner.pair.x = 1234
+d.inner.tail = 77
+if d.inner.pair.x != 1234 or d.inner.tail != 77:
+   return 55
+
+# parameters typed with a struct, and calls on both sides
+if get_x(o.pair) != 0 - 7:
+   return 60
+if set_y(o.pair, 31) != 31 or o.pair.y != 31:
+   return 61
+o.pair.x = add(o.pair.x, 100)
+if o.pair.x != 93:
+   return 62
+o.pair.x = only_in_store() + 1
+if o.pair.x != 42:
+   return 63
+
+# the pointer can move; fields follow it
+m: Pair = p2
+m.x = 11
+m = p2 + 32
+m.x = 22
+if rd32(p2) != 11 or rd32(p2 + 32) != 22:
+   return 70
+
+# fields in expressions, conditions and loops
+o.pair.x = 0 - 9
+if -o.pair.x != 9 or ~o.pair.x != 8:
+   return 80
+if not (o.pair.x < 0 and o.tag == 11):
+   return 81
+s.b = 250
+cyc s.b < 255:
+   s.b = s.b + 1
+if s.b != 255:
+   return 82
+total = 0
+i = 0
+cyc i < 3:
+   each: Pair = o.arr + i * sizeof(Pair)
+   each.x = i + 1
+   total = total + each.x
+   i = i + 1
+if total != 6:
+   return 83
+s.j = s.j * 2.0
+h = s.j + 0.5
+if h != 5.0:
+   return 84
+
+# a struct declared after the function that uses it
+t: Later = arena_new(64)
+t.n = 65534
+if later_user(t) != 65535:
+   return 90
+
+# a struct inside a mod, and a mod call next to field access
+v: Vec = arena_new(64)
+v.x = 3.0
+v.y = 4.0
+if int(geo.len2(v)) != 25:
+   return 91
+
+# offsets past the short instruction forms
+b: Big = arena_new(160000)
+b.z = 0 - 123456
+b.zz = 250
+b.w = 0 - 1234567890123
+if b.z != 0 - 123456 or b.zz != 250 or b.w != 0 - 1234567890123:
+   return 95
+base = b
+if rd32(base + 40000) != 4294843840 or load8(base + 40004) != 250:
+   return 96
+if load64(base + 140008) != 0 - 1234567890123:
+   return 97
+
+say("STRUCTS_OK")
+return 0

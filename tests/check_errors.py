@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 
+PAIR = "struct Pair:\n   x: i32\n   y: i64\n\np: Pair = 0\n"
+
 # (label, source, line, column, part of the reason, part of the hint or None)
 CASES = [
     ("jumped indent", 'if 1:\n      say("a")\n', 2, 7, "Jumped from 0 to 6", "one level at a time"),
@@ -44,6 +46,34 @@ CASES = [
     ("unknown function", "x = 1\nfoo(x)\n", 2, 1, "'foo' is not a function", "define it with 'fun'"),
     ("wrong argument count", "fun f(a):\n   return a\nx = f(1, 2)\n", 3, 5, "takes 1 argument", "'fun' line"),
     ("'~' on a float", "x = 1.5\ny = ~x\n", 2, 5, "needs an integer", None),
+    # structs
+    ("unknown field", PAIR + 'p.z = 1\n', 6, 3, "'z' is not a field", "Pair has: x, y."),
+    ("field of a plain number", "q = 5\nq.x = 1\n", 2, 1, "not a struct pointer", "p: Stats = addr"),
+    ("assign a whole struct", "struct In:\n   a\n\nstruct Out:\n   in: In\n\no: Out = 0\no.in = 1\n", 8, 3, "whole struct or array", None),
+    ("unknown field type", "struct A:\n   x: int32\n", 2, 7, "'int32' is not a field type", "A field is int"),
+    ("struct defined twice", "struct A:\n   x\n\nstruct A:\n   y\n", 4, 8, "defined twice", None),
+    ("field name twice", "struct A:\n   x\n   x: u8\n", 3, 4, "field twice", None),
+    ("struct named like a type", "struct u8:\n   x\n", 1, 8, "built-in type", None),
+    ("unknown struct", "p: Nope = 0\n", 1, 4, "a variable can be", None),
+    ("calling a field", PAIR + 'p.x()\n', 6, 4, "a field can't be called", None),
+    ("sizeof unknown", "x = sizeof(Nope)\n", 1, 5, "'sizeof' takes one type name", "sizeof(Stats)"),
+    ("float into int field", PAIR + 'p.x = 1.5\n', 6, 7, "a float can't go where an integer is needed", None),
+    ("field without ':'", "struct A:\n   x = 1\n", 2, 6, "expected ':' and a type", None),
+    ("struct inside a function", "fun f():\n   struct A:\n      x\n   return 0\n", 2, 4, "belongs at the top level", None),
+    ("zero-length array", "struct A:\n   x: u8[0]\n", 2, 10, "an array length", None),
+    ("'.' on a number field", PAIR + 'v = p.x.y\n', 6, 8, "is not a struct", None),
+    ("'.' without a name", PAIR + 'v = p. + 1\n', 6, 8, "needs a field name", None),
+    ("field '=' without value", PAIR + 'p.x = \n', 6, 5, "needs a value after it", None),
+    ("field with two '='", PAIR + 'p.x = 1 = 2\n', 6, 9, "'=' is unexpected", None),
+    ("struct inside itself", "struct A:\n   x: A\n", 2, 7, "can't contain itself", "Use ptr"),
+    ("struct without a name", "struct :\n   x\n", 1, 1, "expected a name after struct", None),
+    ("two structs, one variable", "struct P:\n   x\nstruct Q:\n   y\n\na: P = 0\na: Q = 0\n", 7, 1, "already points to another struct", None),
+    ("float into a struct variable", "struct P:\n   x\n\np: P = 1.5\n", 4, 1, "can't hold a float", None),
+    ("'.' after a call", "fun f():\n   return 3\n\nif f().x:\n   return 1\n", 4, 7, "only works after a variable", "Store the value first"),
+    ("mod.Type variable", "mod geo:\n   struct Vec:\n      x\n\nv: geo.Vec = 0\n", 5, 4, "without its mod", None),
+    ("mod.Type parameter", "fun f(v: geo.Vec):\n   return 0\n", 1, 10, "without its mod", None),
+    ("declaration without value", "struct P:\n   x\n\np: P\n", 4, 4, "needs a value", None),
+    ("top-level struct in a function", "struct A:\n   x\n\nfun f():\n   return a.x\n\na: A = 0\ny = f()\n", 5, 11, "top-level variable", None),
 ]
 
 
