@@ -4,11 +4,12 @@ on:
     paths:
       - tools/inq_def.inq
       - defs/**
+      - tests/check_layouts.py
       - .github/workflows/inq_def_build.yml
   workflow_dispatch:
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
     steps:
@@ -18,15 +19,38 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Fetch prebuilt Inquisition compiler (zero cargo / zero Rust)
+      - name: Fetch prebuilt ARM64 seed compiler (zero cargo / zero Rust)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p target/release
-          gh release download v1.0.2 -R "${{ github.repository }}" -p "inquisition-linux-x86_64" -D target/release
-          mv target/release/inquisition-linux-x86_64 target/release/inquisition
-          chmod +x target/release/inquisition
-      - run: mkdir -p out && ./target/release/inquisition --emit-arm64 tools/inq_def.inq out/inq_def-arm64
+          mkdir -p sh_work out
+          # Stop if a seed differs from the release checksum list, or is not on it.
+          gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-arm64-*" -p SHA256SUMS.txt -D sh_work
+          (cd sh_work && diff <(grep "  inq-arm64-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-arm64-* | sort -k2))
+          cp sh_work/inq-arm64-lex sh_work/inq_lex
+          cp sh_work/inq-arm64-parse sh_work/inq_parse
+          cp sh_work/inq-arm64-emit sh_work/inq_arm64
+          cp sh_work/inq-arm64-driver sh_work/inq_driver
+          cp sh_work/inq-arm64-checker sh_work/inq_checker
+          chmod +x sh_work/inq_lex sh_work/inq_parse sh_work/inq_checker sh_work/inq_arm64 sh_work/inq_driver
+      - name: Build inq_def
+        run: |
+          cd sh_work
+          cp ../tools/inq_def.inq in.inq
+          rm -f tok.tmp ir.tmp out.elf
+          ./inq_driver
+          cp out.elf ../out/inq_def-arm64
+          chmod +x ../out/inq_def-arm64
+      - name: Rebuild the definition files and compare them with the committed ones
+        run: |
+          out/inq_def-arm64 gen out/core_v08.def defs/core_v08.txt
+          cmp out/core_v08.def defs/core_v08.def
+          out/inq_def-arm64 gen out/layouts64.def defs/layouts64.txt
+          cmp out/layouts64.def defs/layouts64.def
+          out/inq_def-arm64 verify defs/layouts64.def
+          out/inq_def-arm64 find defs/layouts64.def 4 "struct JNINativeInterface.GetJavaVM"
+      - name: Check the layouts against the C compiler
+        run: python3 tests/check_layouts.py defs/layouts64.txt defs/layouts64.def gcc
       - uses: actions/upload-artifact@v4
         with:
           name: inq_def-arm64

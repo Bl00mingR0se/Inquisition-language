@@ -29,8 +29,8 @@ Compact, zero-GC, on-disk binary index giving **Inquisition Language v0.8** and 
 | `9` | `1` | `argc` | Parameter count |
 | `10` | `1` | `kind` | `1`=func, `2`=struct/class layout, `3`=field, `4`=vtable slot |
 | `11` | `1` | `reserved` | `0` |
-| `12` | `4` | `target_id` | Route/intrinsic/stub ID |
-| `16` | `8` | `size_or_off` | Struct byte size or field offset (when `kind` = 2/3) |
+| `12` | `4` | `target_id` | Route/intrinsic/stub ID. For `kind` 2: the alignment; for `kind` 3: the field's size in bytes |
+| `16` | `8` | `size_or_off` | Struct byte size (`kind` 2) or field offset (`kind` 3) |
 | `24` | `8` | `flags` | `0` |
 
 ## Lookup & RAM Footprint
@@ -39,6 +39,42 @@ Compact, zero-GC, on-disk binary index giving **Inquisition Language v0.8** and 
 3. Binary-search directly on disk using a single **`32 B` record buffer** (`O(log N)` seeks).
 4. On miss, follow `fallback_lang` (`Kotlin -> Java`, `C++ -> C`) up to 4 hops.
 
-## Starter File: `defs/core_v08.def`
-- `1,544 bytes` total across 5 sections (`44` records): Java (`12`), Kotlin (`5`), C (`13`), C++ (`5`), Inquisition (`9`).
-- Human-readable source table: `defs/core_v08.txt`.
+## Building a file: `inq_def gen`
+`inq_def gen <out.def> <input> [input ...]` reads up to 12 text files and writes one INQDEF01 file.
+It checks everything first and writes nothing if any line is wrong. `#` starts a comment.
+
+**Manifest rows** (any section):
+
+    lang|name|hash|abi|argc|kind|target_id|size_or_off
+
+`hash` is `0x` plus the FNV-1a 64 of `name` (checked), or `-` to have it computed.
+
+**C layouts** (C section; C++ finds them through the fallback). Fields are indented:
+
+    struct timespec
+       tv_sec i64
+       tv_nsec i64
+
+    union value
+       bytes u8[16]
+       number f64
+
+A header is `struct NAME`, `struct NAME packed` or `union NAME`. A field type is `u8 i8 bool u16 i16
+u32 i32 f32 u64 i64 f64 ptr`, or an earlier struct or union; `type[count]` is an array.
+Offsets and sizes follow the 64-bit Linux and Android C ABI (AArch64 and x86-64 agree for these types).
+Bit-fields and anonymous members are not supported.
+
+Records are named as in C's tag syntax: `struct NAME` (`kind` 2) and `struct NAME.field` (`kind` 3),
+or `union NAME...`, with `abi` 2. Look one up with, for example,
+`inq_def find defs/layouts64.def 3 "struct timespec.tv_nsec"`.
+
+Limits: 8192 records, 1024 structs and unions, names up to 200 bytes in rows, inputs under 1 MiB each.
+
+## Committed files
+- `defs/core_v08.def` (`1,544 bytes`, 44 records): Java (12), Kotlin (5), C (13), C++ (5), Inquisition (9).
+  Built from `defs/core_v08.txt`.
+- `defs/layouts64.def` (`7,880 bytes`, 242 records): `sockaddr_in`, `timespec` and the JNI function
+  table. Built from `defs/layouts64.txt`.
+
+CI rebuilds both, compares them byte for byte and checks the layouts against the C headers
+(`tests/check_layouts.py`).

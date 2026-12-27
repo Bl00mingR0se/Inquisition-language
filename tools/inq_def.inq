@@ -1,12 +1,24 @@
 # Copyright 2026 Bl00mingR0se
 # SPDX-License-Identifier: Apache-2.0
 # Apache License 2.0 - Copyright (c) 2026 Bl00mingR0se
-# tools/inq_def.inq v1.2 - Streaming sectioned INQDEF01 binary ABI lookup tool (AArch64)
+# tools/inq_def.inq v1.3 - INQDEF01 binary ABI definitions: build, check, look up (AArch64)
 # Supports:
+#   inq_def gen <out.def> <input> [input ...]    (up to 12 inputs)
 #   inq_def info <file.def>
 #   inq_def verify <file.def>
 #   inq_def find <file.def> <lang_id> <symbol_name>
 # Language IDs: 1=java, 2=kotlin(->java), 3=c, 4=cxx(->c), 5=inq
+# Inputs to gen are text files with two kinds of entries, in any order:
+#   a manifest row:  lang|name|0xhash|abi|argc|kind|target_id|size_or_off
+#                    (the hash must match the name; "-" computes it)
+#   a C layout:      struct NAME [packed]      or   union NAME
+#                       field type             or   field type[count]
+#                    types: u8 i8 bool u16 i16 u32 i32 f32 u64 i64 f64 ptr,
+#                    or an earlier struct or union
+# A layout becomes C-section records: "struct NAME" (kind 2, size_or_off =
+# size, target_id = alignment) and "struct NAME.field" (kind 3, size_or_off =
+# offset, target_id = field size in bytes); a union's are "union NAME...".
+# Layouts follow the 64-bit Linux and Android C ABI (LP64, natural alignment).
 
 fun load16(p):
    return load8(p) | (load8(p + 1) << 8)
@@ -19,6 +31,23 @@ fun c_strlen(p):
    cyc load8(p + n) != 0:
       n = n + 1
    return n
+
+fun put_text(p):
+   syscall(64, 1, p, c_strlen(p))
+   return 0
+
+# the n bytes at p are exactly the word kw
+fun word_is(p, n, kw):
+   i = 0
+   cyc i < n:
+      if load8(kw + i) == 0:
+         return 0
+      if load8(p + i) != load8(kw + i):
+         return 0
+      i = i + 1
+   if load8(kw + n) != 0:
+      return 0
+   return 1
 
 fun str_eq(a, b):
    i = 0
@@ -149,7 +178,8 @@ fun read_cmdline(cmdbuf, tbl):
    done = 0
    cyc done == 0:
       if total >= 4095:
-         done = 1
+         say("inq_def: command line too long")
+         syscall(93, 1)
       else:
          n = syscall(63, fd, cmdbuf + total, 4095 - total)
          if n <= 0:
@@ -167,7 +197,7 @@ fun read_cmdline(cmdbuf, tbl):
          in_arg = 0
       else:
          if in_arg == 0:
-            if argc < 8:
+            if argc < 16:
                store64(tbl + argc * 8, cmdbuf + i)
                argc = argc + 1
             in_arg = 1
@@ -202,6 +232,642 @@ fun disk_bsearch(fd, off, cnt, rsz, target_h, recbuf):
          hi = mid - 1
    return 0
 
+# ---- gen ----
+# g points at a 3 MiB arena:
+#   +0    records so far        +8    structs so far     +16  name pool used
+#   +24   inside a layout       +32   it is a union      +40  it is packed
+#   +48   layout size so far    +56   layout alignment   +64  its name (pool)
+#   +72   its name length       +80   its field count    +88  line number
+#   +96   input path            +104  the line its layout started on
+#   +128  number buffer (32 bytes)
+#   +200  abi  +208 argc  +216 kind  +224 target  +232 size  (next record)
+#   +4096      input text (1 MiB)
+#   +1056768   records, 72 bytes each: lang hash abi argc kind target size name len (8192)
+#   +1646592   sort order (8192 x 8)
+#   +1712128   structs: name, len, size, align (1024 x 32)
+#   +1744896   name pool (1 MiB)
+#   +2793472   output
+#   +3059712   temporary output path
+
+fun gen_fail(g, msg, p, n):
+   syscall(64, 1, "inq_def: ", 9)
+   put_text(load64(g + 96))
+   syscall(64, 1, " line ", 6)
+   print_u64(g + 128, load64(g + 88))
+   syscall(64, 1, ": ", 2)
+   put_text(msg)
+   if n > 0:
+      syscall(64, 1, ": ", 2)
+      syscall(64, 1, p, n)
+   say("")
+   syscall(93, 10)
+   return 0
+
+fun pool_add(g, p, n):
+   used = load64(g + 16)
+   if used + n > 1048576:
+      gen_fail(g, "too many names", p, 0)
+   i = 0
+   cyc i < n:
+      store8(g + 1744896 + used + i, load8(p + i))
+      i = i + 1
+   store64(g + 16, used + n)
+   return used
+
+fun add_rec(g, lang, hash, name, nlen):
+   k = load64(g + 0)
+   if k >= 8192:
+      gen_fail(g, "more than 8192 records", name, 0)
+   r = g + 1056768 + k * 72
+   store64(r + 0, lang)
+   store64(r + 8, hash)
+   store64(r + 16, load64(g + 200))
+   store64(r + 24, load64(g + 208))
+   store64(r + 32, load64(g + 216))
+   store64(r + 40, load64(g + 224))
+   store64(r + 48, load64(g + 232))
+   store64(r + 56, name - (g + 1744896))
+   store64(r + 64, nlen)
+   store64(g + 0, k + 1)
+   return 0
+
+fun is_ident(p, n):
+   if n < 1:
+      return 0
+   i = 0
+   cyc i < n:
+      c = load8(p + i)
+      ok = 0
+      if c == 95 or (c >= 65 and c <= 90) or (c >= 97 and c <= 122):
+         ok = 1
+      if i > 0 and c >= 48 and c <= 57:
+         ok = 1
+      if ok == 0:
+         return 0
+      i = i + 1
+   return 1
+
+# decimal number of n bytes no larger than max, or -1
+fun dec_value(p, n, max):
+   if n < 1:
+      return 0 - 1
+   v = 0
+   i = 0
+   cyc i < n:
+      c = load8(p + i)
+      if c < 48 or c > 57:
+         return 0 - 1
+      if v > max / 10:
+         return 0 - 1
+      v = v * 10 + (c - 48)
+      if v > max:
+         return 0 - 1
+      i = i + 1
+   return v
+
+fun hex_digit(c):
+   if c >= 48 and c <= 57:
+      return c - 48
+   if c >= 97 and c <= 102:
+      return c - 87
+   if c >= 65 and c <= 70:
+      return c - 55
+   return 0 - 1
+
+# size of a built-in field type (its alignment too), or 0
+fun scalar_size(p, n):
+   if word_is(p, n, "u8") == 1 or word_is(p, n, "i8") == 1 or word_is(p, n, "bool") == 1:
+      return 1
+   if word_is(p, n, "u16") == 1 or word_is(p, n, "i16") == 1:
+      return 2
+   if word_is(p, n, "u32") == 1 or word_is(p, n, "i32") == 1 or word_is(p, n, "f32") == 1:
+      return 4
+   if word_is(p, n, "u64") == 1 or word_is(p, n, "i64") == 1 or word_is(p, n, "f64") == 1 or word_is(p, n, "ptr") == 1:
+      return 8
+   return 0
+
+# the finished struct or union with this name, or 0
+fun find_struct(g, p, n):
+   k = 0
+   cyc k < load64(g + 8):
+      e = g + 1712128 + k * 32
+      if load64(e + 8) == n:
+         q = g + 1744896 + load64(e + 0)
+         i = 0
+         same = 1
+         cyc i < n:
+            if load8(q + i) != load8(p + i):
+               same = 0
+            i = i + 1
+         if same == 1:
+            return e
+      k = k + 1
+   return 0
+
+fun round_up(v, a):
+   r = v % a
+   if r == 0:
+      return v
+   return v + (a - r)
+
+# "struct NAME" or "union NAME", followed by ".field" when flen > 0
+fun compose_name(g, field, flen):
+   start = load64(g + 16)
+   if load64(g + 32) == 1:
+      pool_add(g, "union ", 6)
+   else:
+      pool_add(g, "struct ", 7)
+   pool_add(g, g + 1744896 + load64(g + 64), load64(g + 72))
+   if flen > 0:
+      pool_add(g, ".", 1)
+      pool_add(g, field, flen)
+   return start
+
+fun layout_record(g, off, size, kind, field, flen):
+   store64(g + 200, 2)
+   store64(g + 208, 0)
+   store64(g + 216, kind)
+   store64(g + 224, size)
+   store64(g + 232, off)
+   start = compose_name(g, field, flen)
+   name = g + 1744896 + start
+   nlen = load64(g + 16) - start
+   add_rec(g, 3, fnv1a_64(name, nlen), name, nlen)
+   return 0
+
+fun finish_layout(g):
+   if load64(g + 24) == 0:
+      return 0
+   name = g + 1744896 + load64(g + 64)
+   nlen = load64(g + 72)
+   if load64(g + 80) == 0:
+      store64(g + 88, load64(g + 104))
+      gen_fail(g, "a struct or union needs at least one field", name, nlen)
+   align = load64(g + 56)
+   size = round_up(load64(g + 48), align)
+   n = load64(g + 8)
+   if n >= 1024:
+      gen_fail(g, "more than 1024 structs", name, nlen)
+   e = g + 1712128 + n * 32
+   store64(e + 0, load64(g + 64))
+   store64(e + 8, nlen)
+   store64(e + 16, size)
+   store64(e + 24, align)
+   store64(g + 8, n + 1)
+   # kind 2: size_or_off = size, target_id = alignment
+   layout_record(g, size, align, 2, name, 0)
+   syscall(64, 1, "   sizeof=", 10)
+   print_u64(g + 128, size)
+   syscall(64, 1, " alignof=", 9)
+   print_u64(g + 128, align)
+   say("")
+   store64(g + 24, 0)
+   return 0
+
+fun skip_blank(p, i, end):
+   cyc i < end:
+      c = load8(p + i)
+      if c != 32 and c != 9:
+         return i
+      i = i + 1
+   return i
+
+fun word_end(p, i, end):
+   cyc i < end:
+      c = load8(p + i)
+      if c == 32 or c == 9:
+         return i
+      i = i + 1
+   return i
+
+# "struct NAME [packed]" or "union NAME" at p[i..end)
+fun start_layout(g, p, i, end):
+   finish_layout(g)
+   j = word_end(p, i, end)
+   is_union = word_is(p + i, j - i, "union")
+   i = skip_blank(p, j, end)
+   j = word_end(p, i, end)
+   if is_ident(p + i, j - i) == 0:
+      gen_fail(g, "expected a name after struct or union", p + i, j - i)
+   if scalar_size(p + i, j - i) != 0:
+      gen_fail(g, "a struct can't be named like a type", p + i, j - i)
+   if find_struct(g, p + i, j - i) != 0:
+      gen_fail(g, "defined twice", p + i, j - i)
+   store64(g + 64, pool_add(g, p + i, j - i))
+   store64(g + 72, j - i)
+   packed = 0
+   i = skip_blank(p, j, end)
+   if i < end:
+      j = word_end(p, i, end)
+      if is_union == 0 and word_is(p + i, j - i, "packed") == 1:
+         packed = 1
+         i = skip_blank(p, j, end)
+   if i < end:
+      gen_fail(g, "unexpected text after the name", p + i, end - i)
+   store64(g + 24, 1)
+   store64(g + 32, is_union)
+   store64(g + 40, packed)
+   store64(g + 48, 0)
+   store64(g + 56, 1)
+   store64(g + 80, 0)
+   store64(g + 104, load64(g + 88))
+   if is_union == 1:
+      syscall(64, 1, "union ", 6)
+   else:
+      syscall(64, 1, "struct ", 7)
+   syscall(64, 1, g + 1744896 + load64(g + 64), load64(g + 72))
+   say("")
+   return 0
+
+# an earlier field of this layout has the same name
+fun field_taken(g, field, flen):
+   start = compose_name(g, field, flen)
+   h = fnv1a_64(g + 1744896 + start, load64(g + 16) - start)
+   store64(g + 16, start)
+   k = 0
+   cyc k < load64(g + 0):
+      r = g + 1056768 + k * 72
+      if load64(r + 0) == 3 and load64(r + 8) == h and load64(r + 32) == 3:
+         return 1
+      k = k + 1
+   return 0
+
+# "field type" or "field type[count]" at p[i..end)
+fun add_field(g, p, i, end):
+   if load64(g + 24) == 0:
+      gen_fail(g, "a field needs a struct or union above it", p + i, end - i)
+   j = word_end(p, i, end)
+   field = p + i
+   flen = j - i
+   if is_ident(field, flen) == 0:
+      gen_fail(g, "expected a field name", field, flen)
+   if field_taken(g, field, flen) == 1:
+      gen_fail(g, "two fields have the same name", field, flen)
+   i = skip_blank(p, j, end)
+   if i >= end:
+      gen_fail(g, "a field needs a type", field, flen)
+   j = word_end(p, i, end)
+   if skip_blank(p, j, end) < end:
+      gen_fail(g, "unexpected text after the type", p + j, end - j)
+   tlen = j - i
+   count = 1
+   b = 0
+   cyc b < tlen and load8(p + i + b) != 91:
+      b = b + 1
+   if b < tlen:
+      if load8(p + j - 1) != 93:
+         gen_fail(g, "expected type[count]", p + i, tlen)
+      count = dec_value(p + i + b + 1, tlen - b - 2, 1048576)
+      if count < 1:
+         gen_fail(g, "an array needs a count from 1 to 1048576", p + i, tlen)
+      tlen = b
+   size = scalar_size(p + i, tlen)
+   align = size
+   if size == 0:
+      e = find_struct(g, p + i, tlen)
+      if e == 0:
+         gen_fail(g, "unknown type", p + i, tlen)
+      size = load64(e + 16)
+      align = load64(e + 24)
+   if load64(g + 40) == 1:
+      align = 1
+   total = size * count
+   off = 0
+   if load64(g + 32) == 0:
+      off = round_up(load64(g + 48), align)
+      store64(g + 48, off + total)
+   else:
+      if total > load64(g + 48):
+         store64(g + 48, total)
+   if load64(g + 48) > 2147483647:
+      gen_fail(g, "larger than 2 GiB", field, flen)
+   if align > load64(g + 56):
+      store64(g + 56, align)
+   # kind 3: size_or_off = offset, target_id = field size
+   layout_record(g, off, total, 3, field, flen)
+   store64(g + 80, load64(g + 80) + 1)
+   syscall(64, 1, "   ", 3)
+   syscall(64, 1, field, flen)
+   syscall(64, 1, " offset=", 8)
+   print_u64(g + 128, off)
+   syscall(64, 1, " size=", 6)
+   print_u64(g + 128, total)
+   say("")
+   return 0
+
+# one manifest row at p[i..end): 8 fields separated by |
+fun add_row(g, p, i, end):
+   finish_layout(g)
+   lang = 0
+   hash = 0
+   name = 0
+   nlen = 0
+   col = 0
+   cyc col < 8:
+      j = i
+      cyc j < end and load8(p + j) != 124:
+         j = j + 1
+      n = j - i
+      f = p + i
+      if col < 7 and j >= end:
+         gen_fail(g, "a row needs 8 fields separated by |", f, n)
+      if col == 7 and j < end:
+         gen_fail(g, "a row needs 8 fields separated by |", f, end - i)
+      if col == 0:
+         lang = dec_value(f, n, 5)
+         if lang < 1:
+            gen_fail(g, "the language must be 1 to 5", f, n)
+      if col == 1:
+         if n < 1 or n > 200:
+            gen_fail(g, "a name of 1 to 200 bytes is needed", f, n)
+         nlen = n
+         name = g + 1744896 + pool_add(g, f, n)
+      if col == 2:
+         hash = fnv1a_64(name, nlen)
+         if word_is(f, n, "-") == 0:
+            v = 0
+            bad = 0
+            if n < 3 or n > 18:
+               bad = 1
+            else:
+               if load8(f) != 48 or load8(f + 1) != 120:
+                  bad = 1
+            k = 2
+            cyc k < n and bad == 0:
+               d = hex_digit(load8(f + k))
+               if d < 0:
+                  bad = 1
+               v = (v << 4) | d
+               k = k + 1
+            if bad == 1:
+               gen_fail(g, "the hash is 0x and up to 16 hex digits, or -", f, n)
+            if v != hash:
+               gen_fail(g, "the hash does not match the name", name, nlen)
+      if col == 3:
+         v = dec_value(f, n, 4)
+         if v < 1:
+            gen_fail(g, "abi must be 1 to 4", f, n)
+         store64(g + 200, v)
+      if col == 4:
+         v = dec_value(f, n, 255)
+         if v < 0:
+            gen_fail(g, "argc must be 0 to 255", f, n)
+         store64(g + 208, v)
+      if col == 5:
+         v = dec_value(f, n, 4)
+         if v < 1:
+            gen_fail(g, "kind must be 1 to 4", f, n)
+         store64(g + 216, v)
+      if col == 6:
+         v = dec_value(f, n, 4294967295)
+         if v < 0:
+            gen_fail(g, "target_id must be a 32-bit number", f, n)
+         store64(g + 224, v)
+      if col == 7:
+         v = dec_value(f, n, 4611686018427387903)
+         if v < 0:
+            gen_fail(g, "size_or_off must be a number", f, n)
+         store64(g + 232, v)
+      col = col + 1
+      i = j + 1
+   add_rec(g, lang, hash, name, nlen)
+   return 0
+
+fun read_input(g, path):
+   store64(g + 96, path)
+   store64(g + 88, 0)
+   fd = syscall(56, 0 - 100, path, 0, 0)
+   if fd < 0:
+      syscall(64, 1, "inq_def: can't open ", 20)
+      put_text(path)
+      say("")
+      syscall(93, 2)
+   buf = g + 4096
+   total = 0
+   done = 0
+   cyc done == 0:
+      n = syscall(63, fd, buf + total, 1048576 - total)
+      if n < 0:
+         gen_fail(g, "read failed", path, 0)
+      if n == 0:
+         done = 1
+      total = total + n
+      if total >= 1048576:
+         gen_fail(g, "input files must be under 1 MiB", path, 0)
+   syscall(57, fd)
+   i = 0
+   line = 0
+   cyc i < total:
+      line = line + 1
+      store64(g + 88, line)
+      j = i
+      cyc j < total and load8(buf + j) != 10:
+         j = j + 1
+      end = j
+      if end > i:
+         if load8(buf + end - 1) == 13:
+            end = end - 1
+      s = skip_blank(buf, i, end)
+      # a comment starts with # at the start of a line or after a blank
+      k = s
+      cyc k < end:
+         if load8(buf + k) == 35:
+            if k == s:
+               end = k
+            else:
+               c = load8(buf + k - 1)
+               if c == 32 or c == 9:
+                  end = k
+         k = k + 1
+      cyc end > s and (load8(buf + end - 1) == 32 or load8(buf + end - 1) == 9):
+         end = end - 1
+      if s < end:
+         if s > i:
+            add_field(g, buf, s, end)
+         else:
+            w = word_end(buf, s, end)
+            if word_is(buf + s, w - s, "struct") == 1 or word_is(buf + s, w - s, "union") == 1:
+               start_layout(g, buf, s, end)
+            else:
+               add_row(g, buf, s, end)
+      i = j + 1
+   finish_layout(g)
+   return 0
+
+fun rec_before(g, a, b):
+   ra = g + 1056768 + a * 72
+   rb = g + 1056768 + b * 72
+   la = load64(ra + 0)
+   lb = load64(rb + 0)
+   if la != lb:
+      return la < lb
+   return u64_lt(load64(ra + 8), load64(rb + 8))
+
+# by language, then unsigned hash; two equal ones are refused
+fun sort_records(g):
+   n = load64(g + 0)
+   order = g + 1646592
+   i = 0
+   cyc i < n:
+      store64(order + i * 8, i)
+      i = i + 1
+   gap = 1
+   cyc gap < n / 3:
+      gap = gap * 3 + 1
+   cyc gap > 0:
+      i = gap
+      cyc i < n:
+         v = load64(order + i * 8)
+         j = i
+         done = 0
+         cyc done == 0:
+            if j < gap:
+               done = 1
+            else:
+               u = load64(order + (j - gap) * 8)
+               if rec_before(g, v, u) == 0:
+                  done = 1
+               else:
+                  store64(order + j * 8, u)
+                  j = j - gap
+         store64(order + j * 8, v)
+         i = i + 1
+      gap = gap / 3
+   i = 1
+   cyc i < n:
+      a = g + 1056768 + load64(order + (i - 1) * 8) * 72
+      b = g + 1056768 + load64(order + i * 8) * 72
+      if load64(a + 0) == load64(b + 0) and load64(a + 8) == load64(b + 8):
+         syscall(64, 1, "inq_def: two records have the same name or hash: ", 49)
+         syscall(64, 1, g + 1744896 + load64(b + 56), load64(b + 64))
+         say("")
+         syscall(93, 10)
+      i = i + 1
+   return 0
+
+fun put_le(p, v, n):
+   i = 0
+   cyc i < n:
+      store8(p + i, v & 255)
+      v = v >> 8
+      i = i + 1
+   return 0
+
+fun rec_in(g, k, lang):
+   if k >= load64(g + 0):
+      return 0
+   r = g + 1056768 + load64(g + 1646592 + k * 8) * 72
+   if load64(r + 0) != lang:
+      return 0
+   return r
+
+# header, five section entries, then each section's records sorted by hash
+fun build_image(g):
+   out = g + 2793472
+   put_le(out + 0, 73, 1)
+   put_le(out + 1, 78, 1)
+   put_le(out + 2, 81, 1)
+   put_le(out + 3, 68, 1)
+   put_le(out + 4, 69, 1)
+   put_le(out + 5, 70, 1)
+   put_le(out + 6, 48, 1)
+   put_le(out + 7, 49, 1)
+   put_le(out + 8, 1, 2)
+   put_le(out + 10, 5, 2)
+   put_le(out + 12, 0, 4)
+   pos = 136
+   k = 0
+   lang = 1
+   cyc lang <= 5:
+      count = 0
+      r = rec_in(g, k, lang)
+      cyc r != 0:
+         q = out + pos + count * 32
+         store64(q + 0, load64(r + 8))
+         put_le(q + 8, load64(r + 16), 1)
+         put_le(q + 9, load64(r + 24), 1)
+         put_le(q + 10, load64(r + 32), 1)
+         put_le(q + 11, 0, 1)
+         put_le(q + 12, load64(r + 40), 4)
+         store64(q + 16, load64(r + 48))
+         store64(q + 24, 0)
+         count = count + 1
+         k = k + 1
+         r = rec_in(g, k, lang)
+      e = out + 16 + (lang - 1) * 24
+      fallback = 0
+      if lang == 2:
+         fallback = 1
+      if lang == 4:
+         fallback = 3
+      put_le(e + 0, lang, 4)
+      put_le(e + 4, fallback, 4)
+      store64(e + 8, pos)
+      put_le(e + 16, count, 4)
+      put_le(e + 20, 32, 4)
+      pos = pos + count * 32
+      lang = lang + 1
+   return pos
+
+# through a temporary file, so a failed run leaves no partial output
+fun write_image(g, path, size):
+   tmp = g + 3059712
+   n = c_strlen(path)
+   if n > 4000:
+      say("inq_def: output path too long")
+      return 1
+   i = 0
+   cyc i < n:
+      store8(tmp + i, load8(path + i))
+      i = i + 1
+   store8(tmp + n, 46)
+   store8(tmp + n + 1, 116)
+   store8(tmp + n + 2, 109)
+   store8(tmp + n + 3, 112)
+   store8(tmp + n + 4, 0)
+   fd = syscall(56, 0 - 100, tmp, 577, 420)
+   if fd < 0:
+      say("inq_def: can't create the output file")
+      return 1
+   done = 0
+   cyc done < size:
+      w = syscall(64, fd, g + 2793472 + done, size - done)
+      if w <= 0:
+         syscall(57, fd)
+         syscall(35, 0 - 100, tmp, 0)
+         say("inq_def: write failed")
+         return 1
+      done = done + w
+   syscall(57, fd)
+   if syscall(38, 0 - 100, tmp, 0 - 100, path) < 0:
+      syscall(35, 0 - 100, tmp, 0)
+      say("inq_def: can't replace the output file")
+      return 1
+   return 0
+
+fun run_gen(tbl, argc):
+   g = syscall(222, 0, 3145728, 3, 34, 0 - 1, 0)
+   if g < 0:
+      say("inq_def: out of memory")
+      return 1
+   i = 3
+   cyc i < argc:
+      read_input(g, load64(tbl + i * 8))
+      i = i + 1
+   if load64(g + 0) == 0:
+      say("inq_def: nothing to write")
+      return 10
+   sort_records(g)
+   size = build_image(g)
+   if write_image(g, load64(tbl + 16), size) != 0:
+      return 2
+   syscall(64, 1, "INQDEF01 GEN OK records=", 24)
+   print_u64(g + 128, load64(g + 0))
+   syscall(64, 1, " bytes=", 7)
+   print_u64(g + 128, size)
+   say("")
+   return 0
+
 fun print_lang_name(lid):
    if lid == 1:
       say("java")
@@ -222,7 +888,7 @@ fun print_lang_name(lid):
    return 0
 
 arena = syscall(222, 0, 65536, 3, 34, 0 - 1, 0)
-if arena == 0:
+if arena < 0:
    return 1
 
 cmdbuf = arena
@@ -235,11 +901,20 @@ cmdtmp = arena + 5760
 
 argc = read_cmdline(cmdbuf, tbl)
 if argc < 3:
-   say("usage: inq_def <info|verify|find> <file.def> [lang_id] [symbol]")
+   say("usage: inq_def gen <out.def> <input> [input ...]")
+   say("       inq_def <info|verify|find> <file.def> [lang_id] [symbol]")
    syscall(215, arena, 65536)
    return 1
 
 cmd = load64(tbl + 8)
+if word_is(cmd, c_strlen(cmd), "gen") == 1:
+   if argc < 4:
+      say("usage: inq_def gen <out.def> <input> [input ...]")
+      return 1
+   if argc >= 16:
+      say("inq_def: gen takes at most 12 inputs")
+      return 1
+   return run_gen(tbl, argc)
 path = load64(tbl + 16)
 fd = syscall(56, 0 - 100, path, 0, 0)
 if fd < 0:
@@ -256,6 +931,11 @@ if hn != 16 or match_magic(hdr) == 0:
 
 ver = load16(hdr + 8)
 scnt = load16(hdr + 10)
+if ver != 1:
+   say("inq_def: unsupported version")
+   syscall(57, fd)
+   syscall(215, arena, 65536)
+   return 3
 if scnt > 16:
    say("inq_def: section count out of bounds")
    syscall(57, fd)
@@ -351,6 +1031,12 @@ if is_cmd_find(cmd, cmdtmp) == 1:
          off = load64(ep + 8)
          cnt = load32(ep + 16)
          rsz = load32(ep + 20)
+         # records are read into a 32-byte buffer
+         if rsz != 32:
+            say("inq_def: unexpected rec_size")
+            syscall(57, fd)
+            syscall(215, arena, 65536)
+            return 6
          if cnt > 0 and disk_bsearch(fd, off, cnt, rsz, th, recbuf) == 1:
             say("FOUND:")
             print_lang_name(cur_lang)
