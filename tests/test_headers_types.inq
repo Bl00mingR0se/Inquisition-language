@@ -1,0 +1,69 @@
+# Every accepted form of a function header and of a type annotation.
+# Mistyped names and types are compile errors, so these must all keep working.
+
+struct Point:
+   x
+
+fun no_params():
+   return 1
+
+fun no_parens:
+   return 2
+
+fun two(a, b):
+   return a - b
+
+fun typed(a: int, b: i32, c: u32) -> int:
+   return a + b + c
+
+fun floats(x: f64, y: f32) -> f64:
+   return x + f64(y)
+
+fun trailing(a,):
+   return a
+
+fun generic<T>(a: T) -> T:
+   return a
+
+fun generic2<T, U>(a: T, b: U) -> U:
+   return b
+
+fun by_type(p: Point) -> Point:
+   return p
+
+fun later_type(p: Later):
+   return p
+
+fun shared_prefix(a, aa, aaa):
+   return a + aa + aaa
+
+struct Later:
+   y
+
+i: int = 3
+d: f64 = 4.0
+s: f32 = f32(0.5)
+if no_params() + no_parens() != 3:
+   return 1
+if two(9, 2) != 7:
+   return 2
+if typed(1, 2, 4) != 7:
+   return 3
+if int(floats(3.0, f32(4.0))) != 7:
+   return 4
+if trailing(7) != 7:
+   return 5
+if generic(7) != 7:
+   return 6
+if generic2(1, 7) != 7:
+   return 7
+if by_type(7) != 7:
+   return 8
+if later_type(7) != 7:
+   return 9
+if shared_prefix(1, 2, 4) != 7:
+   return 10
+if i + int(d) + int(s + f32(0.5)) != 8:
+   return 11
+say("HEADERS_TYPES_OK")
+return 0

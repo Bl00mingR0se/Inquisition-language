@@ -3016,6 +3016,18 @@ fun ty_type_word(ar, t):
       return 6
    return 0
 
+# the type written at token t in a C declaration: int, f64, f32, i32 or u32
+fun ty_extern_type(ar, t):
+   if t >= load64(ar + 2134016 + 72) or tok_k(ar, t) != 1:
+      emit_err(ar, tok_o(ar, t - 1), "expected a type name", 0, 0)
+   p = ar + tok_o(ar, t)
+   n = tok_l(ar, t)
+   if match_kw(p, n, "float") == 1 or match_kw(p, n, "double") == 1:
+      emit_err(ar, tok_o(ar, t), "unknown type: write f64 or f32", 0, 0)
+   if ty_type_word(ar, t) == 0 and match_kw(p, n, "int") == 0:
+      emit_err(ar, tok_o(ar, t), "unknown type in a C declaration", tok_o(ar, t), tok_l(ar, t))
+   return ty_type_word(ar, t)
+
 # [0] result, [1] parameter count, [2] any float parameter, [8..71] types
 fun ty_ext_at(ar, icnt):
    return ty_base(ar) + 352256 + icnt * 80
@@ -3039,23 +3051,41 @@ fun ty_extern_sig(ar, t, icnt):
       if tok_is(ar, t, 41) == 1 or tok_k(ar, t) == 6:
          done = 1
       else:
-         if tok_k(ar, t) == 1:
+         if tok_is(ar, t, 46) == 1:
+            # "..." documents a variadic C function; it must come last
+            if t + 3 >= nt or tok_is(ar, t + 1, 46) == 0 or tok_is(ar, t + 2, 46) == 0 or tok_is(ar, t + 3, 41) == 0:
+               emit_err(ar, tok_o(ar, t), "expected '...)' at the end of the parameters", 0, 0)
+            t = t + 3
+         else:
+            if tok_k(ar, t) != 1:
+               emit_err(ar, tok_o(ar, t), "expected a parameter name", 0, 0)
             kind = 0
-            if t + 2 < nt:
+            if t + 1 < nt:
                if tok_is(ar, t + 1, 58) == 1:
-                  kind = ty_type_word(ar, t + 2)
+                  kind = ty_extern_type(ar, t + 2)
+                  t = t + 2
             if n < 64:
                store8(s + 8 + n, kind)
             if kind == 1 or kind == 2:
                store8(s + 2, 1)
             n = n + 1
-            cyc t + 1 < nt and tok_is(ar, t + 1, 44) == 0 and tok_is(ar, t + 1, 41) == 0 and tok_k(ar, t + 1) != 6:
-               t = t + 1
-         t = t + 1
+            t = t + 1
+            if t < nt:
+               if tok_is(ar, t, 44) == 1:
+                  t = t + 1
+               else:
+                  if tok_is(ar, t, 41) == 0:
+                     emit_err(ar, tok_o(ar, t), "expected ',' or ')' after a parameter", 0, 0)
+   if done == 0 or tok_is(ar, t, 41) == 0:
+      emit_err(ar, tok_o(ar, t - 1), "expected ')' after the parameters", 0, 0)
    store8(s + 1, n)
-   if t + 3 < nt:
+   if t + 2 < nt:
       if tok_is(ar, t + 1, 45) == 1 and tok_is(ar, t + 2, 62) == 1:
-         store8(s, ty_type_word(ar, t + 3))
+         store8(s, ty_extern_type(ar, t + 3))
+         t = t + 3
+   if t + 1 < nt:
+      if tok_k(ar, t + 1) != 6 and tok_k(ar, t + 1) != 9:
+         emit_err(ar, tok_o(ar, t + 1), "unexpected text after the C function declaration", 0, 0)
    return 0
 
 fun ty_import_index(ar, no, nl):

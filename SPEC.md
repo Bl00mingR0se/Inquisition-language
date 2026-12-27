@@ -11,7 +11,7 @@
 ## Statements & Blocks
 - Statements end at the newline (no `;` semicolons).
 - Comments start with `#` and run to the end of the line.
-- Block headers (`def`, `if`, `else`) end with `:` followed by a 3-space indented block.
+- Block headers (`fun`, `if`, `else`) end with `:` followed by a 3-space indented block.
 - Double `::` is rejected.
 
 ## Expressions & Delimiters
@@ -39,6 +39,13 @@
 - C functions (Linux and Android ARM64): `extern "libm.so" fun sqrtf(x: f32) -> f32`. Floats go in float registers (AAPCS64). `i32` and `u32` arguments and results are 32-bit. Extra variadic floats are passed as `f64`.
 - Exported functions with float, `i32` or `u32` parameters can have at most 8 parameters.
 - `fnaddr()` of a function with float parameters or result is not supported yet.
+
+## Function headers
+- `fun name(a, b):`, or `fun name:` with no parameters. Parameters are names separated by `,` (a trailing comma is allowed), and each name appears once.
+- A parameter's type is written `name: type`, the result's `-> type`. A type is `int`, `i32`, `u32`, `f64`, `f32`, a `struct` or `iface` of the program, or a `<T>` of this function. `float` and `double` are spelled `f64` and `f32`.
+- A variable declaration `name: type = value` takes `int`, `f64` or `f32`.
+- Anything else in a header is an error: a missing comma, a value (`a = 1`), an unknown type.
+- C declarations follow the same rules, with the types `int`, `i32`, `u32`, `f64` and `f32`; `...` may end the parameters of a variadic function.
 
 ## Atomics and threads
 - `atomic_load(p)`, `atomic_store(p, v)`, `atomic_add(p, v)`, `atomic_xchg(p, v)`, `atomic_cas(p, expected, new)` and `fence()` work on every target. They act on 8 bytes at an address that is a multiple of 8, and are sequentially consistent.

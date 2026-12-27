@@ -262,18 +262,59 @@ fun annot_type(src, tbase, a, b):
       return 6
    return 0
 
+fun same_tok(src, tbase, a, b):
+   n = tok_len(tbase, a)
+   if n != tok_len(tbase, b):
+      return 0
+   i = 0
+   cyc i < n:
+      if load8(src + tok_off(tbase, a) + i) != load8(src + tok_off(tbase, b) + i):
+         return 0
+      i = i + 1
+   return 1
+
+# token t must name a type: a built-in one, a <T> of this function (the names
+# from token ga to the '>'), or a struct or iface of this program.
+# (At most 6 parameters: the 1.3.7 x86-64 compiler builds this file and
+# crashes on calls with 7 or more.)
+fun check_type_word(src, tbase, ntok, t, ga):
+   if tok_kind(tbase, t) != 1:
+      perr(src, tok_off(tbase, t), "expected a type name")
+   p = src + tok_off(tbase, t)
+   n = tok_len(tbase, t)
+   if match_kw(p, n, "int") == 1 or match_kw(p, n, "f64") == 1 or match_kw(p, n, "f32") == 1:
+      return 0
+   if match_kw(p, n, "i32") == 1 or match_kw(p, n, "u32") == 1:
+      return 0
+   if match_kw(p, n, "float") == 1 or match_kw(p, n, "double") == 1:
+      perr(src, tok_off(tbase, t), "unknown type: write f64 or f32")
+   if ga > 0:
+      i = ga
+      cyc i < ntok and is_op_ch(src, tbase, i, 62) == 0:
+         if same_tok(src, tbase, i, t) == 1:
+            return 0
+         i = i + 1
+   i = 0
+   cyc i + 1 < ntok:
+      if tok_word(src, tbase, i, "struct") == 1 or tok_word(src, tbase, i, "iface") == 1:
+         if same_tok(src, tbase, i + 1, t) == 1:
+            return 0
+      i = i + 1
+   perr(src, tok_off(tbase, t), "unknown type")
+   return 0
+
 # after a function's ')': nothing, ':' or '-> type', then an optional ':'
-fun header_ret_type(src, tbase, p, lend):
+fun header_ret_type(src, tbase, p, lend, ntok, ga):
    if p >= lend:
       return 0
    rt = 0
    q = p
-   if p + 2 < lend and is_op_ch(src, tbase, p, 45) == 1 and is_op_ch(src, tbase, p + 1, 62) == 1:
-      q = p + 2
-      cyc q + 1 < lend and is_op_ch(src, tbase, q + 1, 58) == 0:
-         q = q + 1
-      rt = annot_type(src, tbase, p + 2, q + 1)
-      q = q + 1
+   if p + 1 < lend and is_op_ch(src, tbase, p, 45) == 1 and is_op_ch(src, tbase, p + 1, 62) == 1:
+      if p + 2 >= lend:
+         perr(src, tok_off(tbase, p), "expected a type name after '->'")
+      check_type_word(src, tbase, ntok, p + 2, ga)
+      rt = annot_type(src, tbase, p + 2, p + 3)
+      q = p + 3
    if q < lend and is_op_ch(src, tbase, q, 58) == 1:
       q = q + 1
    if q < lend:
@@ -294,6 +335,13 @@ fun is_decl(src, tbase, pos, lend):
    t = annot_type(src, tbase, pos + 2, pos + 3)
    if t == 1 or t == 2:
       return 1
+   if tok_kind(tbase, pos + 2) == 1:
+      # name: word = ...  can only be a declaration with a mistyped type
+      p = src + tok_off(tbase, pos + 2)
+      n = tok_len(tbase, pos + 2)
+      if match_kw(p, n, "float") == 1 or match_kw(p, n, "double") == 1:
+         perr(src, tok_off(tbase, pos + 2), "unknown type: write f64 or f32")
+      perr(src, tok_off(tbase, pos + 2), "unknown type: a variable can be int, f64 or f32")
    return 0
 # close the hidden else blocks that an elif chain opened
 fun close_chain(fd, rec, n):
@@ -417,32 +465,52 @@ fun parse_file(arena):
                            if p + 1 < lend and is_op_ch(arena, tbase, p, 46) == 1:
                               p = p + 2
                            # Skip optional <T> generic params
+                           ga = 0
                            if p < lend and is_op_ch(arena, tbase, p, 60) == 1:
+                              ga = p + 1
                               cyc p < lend and is_op_ch(arena, tbase, p, 62) == 0:
                                  p = p + 1
                               if p < lend:
                                  p = p + 1
-                           # Count params inside (...)
+                           # Count params inside (...): name or name: type, separated by ','
                            emit_ir4(fd_out, rec, 1, n_off, n_len, exported)
                            ir_cnt = ir_cnt + 1
                            fun_cnt = fun_cnt + 1
                            pidx = 0
                            if p < lend and is_op_ch(arena, tbase, p, 40) == 1:
+                              open = p
                               p = p + 1
                               cyc p < lend and is_op_ch(arena, tbase, p, 41) == 0:
-                                 if tok_kind(tbase, p) == 1:
-                                    pname = p
-                                    ptype = 0
-                                    if p + 1 < lend and is_op_ch(arena, tbase, p + 1, 58) == 1:
-                                       p = skip_type(arena, tbase, p + 1, lend)
-                                       ptype = annot_type(arena, tbase, pname + 2, p + 1)
-                                    emit_ir4(fd_out, rec, 2, tok_off(tbase, pname), tok_len(tbase, pname), pidx + ptype * 256)
-                                    ir_cnt = ir_cnt + 1
-                                    pidx = pidx + 1
+                                 if tok_kind(tbase, p) != 1:
+                                    perr(arena, tok_off(tbase, p), "expected a parameter name")
+                                 pname = p
+                                 q = open + 1
+                                 cyc q < pname:
+                                    # earlier names are the words after '(' and ','
+                                    if tok_kind(tbase, q) == 1 and (is_op_ch(arena, tbase, q - 1, 40) == 1 or is_op_ch(arena, tbase, q - 1, 44) == 1):
+                                       if same_tok(arena, tbase, q, pname) == 1:
+                                          perr(arena, tok_off(tbase, pname), "two parameters have the same name")
+                                    q = q + 1
+                                 ptype = 0
                                  p = p + 1
-                           if p < lend and is_op_ch(arena, tbase, p, 41) == 1:
+                                 if p < lend and is_op_ch(arena, tbase, p, 58) == 1:
+                                    p = p + 1
+                                    if p >= lend:
+                                       perr(arena, tok_off(tbase, pname), "expected a type name after ':'")
+                                    check_type_word(arena, tbase, ntok, p, ga)
+                                    ptype = annot_type(arena, tbase, p, p + 1)
+                                    p = p + 1
+                                 emit_ir4(fd_out, rec, 2, tok_off(tbase, pname), tok_len(tbase, pname), pidx + ptype * 256)
+                                 ir_cnt = ir_cnt + 1
+                                 pidx = pidx + 1
+                                 if p < lend and is_op_ch(arena, tbase, p, 41) == 0:
+                                    if is_op_ch(arena, tbase, p, 44) == 0:
+                                       perr(arena, tok_off(tbase, p), "expected ',' or ')' after a parameter")
+                                    p = p + 1
+                              if p >= lend:
+                                 perr(arena, o, "expected ')' after the parameters")
                               p = p + 1
-                           rtype = header_ret_type(arena, tbase, p, lend)
+                           rtype = header_ret_type(arena, tbase, p, lend, ntok, ga)
                            if rtype != 0:
                               emit_ir4(fd_out, rec, 21, n_off, n_len, rtype)
                               ir_cnt = ir_cnt + 1
