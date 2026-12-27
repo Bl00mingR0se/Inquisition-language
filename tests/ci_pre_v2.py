@@ -59,12 +59,20 @@ def compile_one(tools, source, out, extra=()):
     with open(os.path.join(work, "in.inq"), "w", encoding="utf-8", newline="\n") as f:
         f.write(source)
     made = "out.elf"
-    if extra:
+    if tuple(extra) == ("--no-opt",):
+        # an option of the ARM64 emitter, not of the driver: run the stages as the driver does
+        for stage in ("inq_checker", "inq_lex", "inq_parse", "inq_arm64"):
+            r = subprocess.run(["./" + stage, *(extra if stage == "inq_arm64" else ())], cwd=work,
+                               capture_output=True, text=True, timeout=600)
+            if r.returncode:
+                break
+    elif extra:
         made = "made.bin"
         cmd = ["./inq_driver", "in.inq", made, *extra]
     else:
         cmd = ["./inq_driver"]
-    r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=600)
+    if tuple(extra) != ("--no-opt",):
+        r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=600)
     path = os.path.join(work, made)
     ok = r.returncode == 0 and os.path.isfile(path) and os.path.getsize(path) > 0
     if ok:
