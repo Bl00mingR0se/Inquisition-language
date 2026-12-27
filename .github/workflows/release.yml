@@ -40,38 +40,11 @@ jobs:
           # Stop if a seed differs from the release checksum list, or is not on it.
           gh release download v1.3.7 -R "${{ github.repository }}" -p "${{ matrix.prefix }}-*" -p SHA256SUMS.txt -D sh_work
           (cd sh_work && diff <(grep "  ${{ matrix.prefix }}-" SHA256SUMS.txt | sort -k2) <(sha256sum ${{ matrix.prefix }}-* | sort -k2))
-          cp "sh_work/${{ matrix.prefix }}-lex" sh_work/inq_lex
-          cp "sh_work/${{ matrix.prefix }}-parse" sh_work/inq_parse
-          cp "sh_work/${{ matrix.prefix }}-emit" "sh_work/${{ matrix.emit }}"
-          cp "sh_work/${{ matrix.prefix }}-driver" sh_work/inq_driver
-          cp "sh_work/${{ matrix.prefix }}-checker" sh_work/inq_checker
-          chmod +x sh_work/inq_lex sh_work/inq_parse "sh_work/${{ matrix.emit }}" sh_work/inq_driver sh_work/inq_checker
-      - name: Build Stage-2/3/4 and verify fixed-point SHA-256 (zero Rust)
+      - name: Build every stage from source to a fixed point
+        run: python3 tests/ci_pre_v2.py boot ${{ matrix.arch }} sh_work boot
+      - name: Smoke test and collect the toolchain
         run: |
-          cd sh_work
-          for mod in inq_checker inq_lex inq_parse inq_driver; do
-            cp "../selfhost/${mod}${{ matrix.sfx }}.inq" in.inq
-            rm -f tok.tmp ir.tmp out.elf
-            ./inq_driver
-            cp out.elf "${mod}_s2" && chmod +x "${mod}_s2"
-          done
-          cp "../selfhost/${{ matrix.emit }}.inq" in.inq
-          rm -f tok.tmp ir.tmp out.elf
-          ./inq_driver
-          cp out.elf emit_s2 && chmod +x emit_s2
-          ./emit_s2 && cp out.elf emit_s3 && chmod +x emit_s3
-          ./emit_s3 && cp out.elf emit_s4 && chmod +x emit_s4
-          H3=$(sha256sum emit_s3 | awk '{print $1}')
-          H4=$(sha256sum emit_s4 | awk '{print $1}')
-          echo "${{ matrix.arch }} emit_s3=$H3"
-          echo "${{ matrix.arch }} emit_s4=$H4"
-          test "$H3" = "$H4"
-          mkdir -p smoke
-          cp inq_checker_s2 smoke/inq_checker
-          cp inq_lex_s2 smoke/inq_lex
-          cp inq_parse_s2 smoke/inq_parse
-          cp emit_s3 "smoke/${{ matrix.emit }}"
-          cp inq_driver_s2 smoke/inq_driver
+          rm -rf smoke && cp -r boot/tools smoke
           (
             cd smoke
             printf 'x = 2\nif x == 1:\n   say("one")\nelif x == 2:\n   say("ELIF_OK")\nelse:\n   say("other")\nreturn 0\n' > in.inq
@@ -81,12 +54,11 @@ jobs:
             echo "SMOKE_RES=$RES"
             test "$RES" = "ELIF_OK"
           )
-          cp inq_checker_s2 "../out/${{ matrix.prefix }}-checker"
-          cp inq_lex_s2 "../out/${{ matrix.prefix }}-lex"
-          cp inq_parse_s2 "../out/${{ matrix.prefix }}-parse"
-          cp emit_s3 "../out/${{ matrix.prefix }}-emit"
-          cp inq_driver_s2 "../out/${{ matrix.prefix }}-driver"
-          (cd ../out && sha256sum * > "${{ matrix.prefix }}.sha256")
+          for part in checker lex parse driver; do
+            cp "boot/tools/inq_${part}" "out/${{ matrix.prefix }}-${part}"
+          done
+          cp "boot/tools/${{ matrix.emit }}" "out/${{ matrix.prefix }}-emit"
+          (cd out && sha256sum * > "${{ matrix.prefix }}.sha256")
       - uses: actions/upload-artifact@v4
         with:
           name: inquisition-selfhost-${{ matrix.arch }}
@@ -106,3 +78,5 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}

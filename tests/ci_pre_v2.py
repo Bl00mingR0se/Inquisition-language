@@ -256,6 +256,14 @@ def test(arch, tools, seeds_boot):
 
     next_seed(arch, tools, work)
 
+    print("== a v1.3.7 lexer with this parser must stop with a message", flush=True)
+    mixed = os.path.join(work, "mixed")
+    shutil.copytree(tools, mixed)
+    shutil.copy(os.path.join(seeds_boot, "seed", "inq_lex"), os.path.join(mixed, "inq_lex"))
+    ok, log = compile_one(mixed, PLAIN["loops"], os.path.join(work, "mixed.out"))
+    if ok or "no tok2.tmp" not in log:
+        fail("mixed toolchain", f"built={ok}: {log[-300:]!r}")
+
     print("== tests/*.inq: build, run, and compare with --no-opt", flush=True)
     for name in sorted(os.listdir(HERE)):
         if not name.endswith(".inq"):

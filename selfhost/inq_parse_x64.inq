@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Inquisition Self-Host Piece 2/4: inq_parse.inq
 # Pure .inq iterative parser (zero Rust, zero recursion, zero GC)
-# Reads in.inq + tok.tmp -> streams 32-byte aligned IR records to ir.tmp
+# Reads in.inq + tok2.tmp -> streams 32-byte aligned IR records to ir.tmp
 # Record layout: [op:u64, a:u64, b:u64, c:u64]
 # Ops: 1=FUN_BEGIN 2=FUN_PARAM 3=FUN_END 4=STRUCT_DEF 5=STRUCT_FLD
 #      6=IFACE_DEF 7=MOD_BEGIN 8=MOD_END 9=DEFER 10=ASSIGN 11=RETURN
@@ -10,7 +10,7 @@
 #      16=BLOCK_END 17=FIELD_SET 18=STOP 19=SKIP 20=VAR_TYPE 21=RET_TYPE
 # FUN_PARAM c = index + 256 * type; VAR_TYPE and RET_TYPE c = type
 # types: 0 int, 1 f64, 2 f32, 5 i32, 6 u32
-# Usage: inq_parse        (parses in.inq + tok.tmp -> ir.tmp)
+# Usage: inq_parse        (parses in.inq + tok2.tmp -> ir.tmp)
 #        inq_parse dump   (prints IR summary counts from ir.tmp)
 
 # Work buffers sit between locked 16 KB pages: a buffer that overflows stops the compiler with
@@ -547,8 +547,9 @@ fun parse_file(arena):
    store8(arena + sread, 0)
 
    tbase = arena + 2211840
-   fd_tok = syscall(257, 0 - 100, "tok.tmp", 0, 0)
+   fd_tok = syscall(257, 0 - 100, "tok2.tmp", 0, 0)
    if fd_tok < 0:
+      say("PARSE_FAIL no tok2.tmp: run inq_lex from the same release")
       return 4
    tread = read_full(fd_tok, tbase, 2097160)
    syscall(3, fd_tok)

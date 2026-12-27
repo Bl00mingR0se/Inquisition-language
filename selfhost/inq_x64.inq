@@ -4,7 +4,7 @@
 # Pure .inq native x86-64 compiler backend (zero Rust, zero recursion, zero GC)
 # Uses x86-64 Linux syscalls: openat=257 read=0 write=1 close=3 mmap=9 munmap=11
 #                              renameat=264 fchmodat=268 exit=60
-# Reads: in.inq + tok.tmp + ir.tmp -> emits executable x86-64 ELF64 'out.elf'
+# Reads: in.inq + tok2.tmp + ir.tmp -> emits executable x86-64 ELF64 'out.elf'
 
 # Work buffers sit between locked 16 KB pages: a buffer that overflows stops the compiler with
 # a fault instead of silently overwriting the next one. (16 KB suits 4 KB and 16 KB page kernels.)
@@ -4404,8 +4404,9 @@ fun main_x64():
       return 5
    store64(st + 80, ir_read / 32)
 
-   fd_tok = syscall(257, 0 - 100, "tok.tmp", 0, 0)
+   fd_tok = syscall(257, 0 - 100, "tok2.tmp", 0, 0)
    if fd_tok < 0:
+      say("EMIT_FAIL no tok2.tmp: run inq_lex from the same release")
       syscall(11, ar - 16384, 46071808)
       return 6
    tread = read_full(fd_tok, ar + 16105472, 2097160)

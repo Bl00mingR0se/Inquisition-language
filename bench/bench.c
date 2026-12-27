@@ -108,8 +108,8 @@ static int inq_compile(const char *root, const char *test, double *ms, long *kb,
     snprintf(work, sizeof work, "%s/work", root);
     snprintf(src, sizeof src, "%s/tests/%s.inq", root, test);
     snprintf(dst, sizeof dst, "%s/in.inq", work);
-    const char *junk[3] = {"out.elf", "tok.tmp", "ir.tmp"};
-    for (int i = 0; i < 3; i++) {
+    const char *junk[4] = {"out.elf", "tok.tmp", "tok2.tmp", "ir.tmp"};
+    for (int i = 0; i < 4; i++) {
         snprintf(bin, sizeof bin, "%s/%s", work, junk[i]);
         unlink(bin);
     }

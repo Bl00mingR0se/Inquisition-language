@@ -5,7 +5,7 @@
 # Compiles: locals (64/fn), + - * / %, == != < <= > >=, and/or, if/else, cyc,
 #           user fun defs + calls, syscall(1..7), load8/load64/store8/store64,
 #           string literals, say("..."), defer say("..."), top-level return.
-# Reads: in.inq + tok.tmp + ir.tmp -> emits executable ARM64 ELF64 'out.elf'
+# Reads: in.inq + tok2.tmp + ir.tmp -> emits executable ARM64 ELF64 'out.elf'
 
 # Work buffers sit between locked 16 KB pages: a buffer that overflows stops the compiler with
 # a fault instead of silently overwriting the next one. (16 KB suits 4 KB and 16 KB page kernels.)
@@ -6534,8 +6534,9 @@ fun main_arm64():
       return 5
    store64(st + 80, ir_read / 32)
 
-   fd_tok = syscall(56, 0 - 100, "tok.tmp", 0, 0)
+   fd_tok = syscall(56, 0 - 100, "tok2.tmp", 0, 0)
    if fd_tok < 0:
+      say("EMIT_FAIL no tok2.tmp: run inq_lex from the same release")
       syscall(215, ar - 16384, 47235072)
       return 6
    tread = read_full(fd_tok, ar + 15007744, 2097160)

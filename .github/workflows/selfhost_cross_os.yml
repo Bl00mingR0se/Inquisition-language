@@ -39,6 +39,13 @@ jobs:
       - name: Build full-parity cross-emitters & emit out.macho / out.exe
         run: |
           cd sh_work
+          for mod in inq_lex inq_parse; do
+            cp "../selfhost/${mod}.inq" in.inq
+            rm -f out.elf
+            ./inq_driver
+            cp out.elf "${mod}_new" && chmod +x "${mod}_new"
+          done
+
           cp ../selfhost/inq_mac_arm64.inq in.inq
           rm -f tok.tmp ir.tmp out.elf
           ./inq_driver
@@ -69,11 +76,11 @@ jobs:
             '' \
             'return test_all()' > in.inq
           rm -f tok.tmp ir.tmp out.macho
-          ./inq_lex && ./inq_parse && ./inq_mac_arm64
+          ./inq_lex_new && ./inq_parse_new && ./inq_mac_arm64
           cp out.macho ../out_mac/
 
           rm -f tok.tmp ir.tmp out.exe
-          ./inq_lex && ./inq_parse && ./inq_win64
+          ./inq_lex_new && ./inq_parse_new && ./inq_win64
           cp out.exe ../out_win/
       - uses: actions/upload-artifact@v4
         with:

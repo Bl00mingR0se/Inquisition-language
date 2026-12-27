@@ -23,51 +23,16 @@ jobs:
         run: |
           mkdir -p sh_work out
           # Stop if a seed differs from the release checksum list, or is not on it.
-          gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-arm64-*" -p SHA256SUMS.txt -D sh_work
-          (cd sh_work && diff <(grep "  inq-arm64-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-arm64-* | sort -k2))
-          cp sh_work/inq-arm64-lex sh_work/inq_lex
-          cp sh_work/inq-arm64-parse sh_work/inq_parse
-          cp sh_work/inq-arm64-emit sh_work/inq_arm64
-          cp sh_work/inq-arm64-driver sh_work/inq_driver
-          cp sh_work/inq-arm64-checker sh_work/inq_checker
-          chmod +x sh_work/inq_lex sh_work/inq_parse sh_work/inq_checker sh_work/inq_arm64 sh_work/inq_driver
-      - name: Verify ARM64 Stage-2 -> Stage-3 fixed-point SHA-256 (zero Rust)
+          gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-arm64-*" -p SHA256SUMS.txt -D sh_work/release
+          (cd sh_work/release && diff <(grep "  inq-arm64-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-arm64-* | sort -k2))
+      - name: Verify ARM64 fixed point (zero Rust)
         run: |
-          cd sh_work
-          cp ../selfhost/inq_lex.inq in.inq
-          rm -f tok.tmp ir.tmp out.elf
-          ./inq_driver
-          cp out.elf inq_lex_s2 && chmod +x inq_lex_s2
-
-          cp ../selfhost/inq_parse.inq in.inq
-          rm -f tok.tmp ir.tmp out.elf
-          ./inq_driver
-          cp out.elf inq_parse_s2 && chmod +x inq_parse_s2
-
-          cp ../selfhost/inq_driver.inq in.inq
-          rm -f tok.tmp ir.tmp out.elf
-          ./inq_driver
-          cp out.elf inq_driver_s2 && chmod +x inq_driver_s2
-
-          cp ../selfhost/inq_arm64.inq in.inq
-          rm -f tok.tmp ir.tmp out.elf
-          ./inq_driver
-          cp out.elf inq_arm64_s2 && chmod +x inq_arm64_s2
-
-          ./inq_arm64_s2
-          cp out.elf inq_arm64_s3 && chmod +x inq_arm64_s3
-
-          ./inq_arm64_s3
-          cp out.elf inq_arm64_s4 && chmod +x inq_arm64_s4
-
-          H3=$(sha256sum inq_arm64_s3 | awk '{print $1}')
-          H4=$(sha256sum inq_arm64_s4 | awk '{print $1}')
-          echo "ARM64 inq_arm64_s3 SHA256=$H3"
-          echo "ARM64 inq_arm64_s4 SHA256=$H4"
-          test "$H3" = "$H4"
-          echo "ARM64_ZERO_CARGO_FIXED_POINT_OK"
-          cp inq_lex_s2 inq_parse_s2 inq_arm64_s3 inq_driver_s2 ../out/
-          sha256sum ../out/* > ../out/SHA256SUMS.txt
+          python3 tests/ci_pre_v2.py boot arm64 sh_work/release boot
+          cp boot/tools/inq_lex out/inq_lex_s2
+          cp boot/tools/inq_parse out/inq_parse_s2
+          cp boot/tools/inq_arm64 out/inq_arm64_s3
+          cp boot/tools/inq_driver out/inq_driver_s2
+          (cd out && sha256sum inq_* > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: inquisition-selfhost-arm64
@@ -92,17 +57,14 @@ jobs:
           # Stop if a seed differs from the release checksum list, or is not on it.
           gh release download v1.3.7 -R "${{ github.repository }}" -p "inq-x64-*" -p SHA256SUMS.txt -D sh_x64
           (cd sh_x64 && diff <(grep "  inq-x64-" SHA256SUMS.txt | sort -k2) <(sha256sum inq-x64-* | sort -k2))
-          cp sh_x64/inq-x64-lex sh_x64/inq_lex
-          cp sh_x64/inq-x64-parse sh_x64/inq_parse
-          cp sh_x64/inq-x64-emit sh_x64/inq_x64
-          cp sh_x64/inq-x64-driver sh_x64/inq_driver
-          cp sh_x64/inq-x64-checker sh_x64/inq_checker
-          chmod +x sh_x64/inq_lex sh_x64/inq_parse sh_x64/inq_x64 sh_x64/inq_driver sh_x64/inq_checker
-      - name: Verify x86-64 Stage-2 execution + fixed-point SHA-256 (zero Rust)
+      - name: Verify x86-64 fixed point and run a program (zero Rust)
         run: |
-          cd sh_x64
+          python3 tests/ci_pre_v2.py boot x64 sh_x64 boot
+          cp boot/tools/inq_lex boot/tools/inq_parse boot/tools/inq_driver out_x64/
+          cp boot/tools/inq_x64 out_x64/inq_x64_s3
+          (cd out_x64 && sha256sum inq_* > SHA256SUMS.txt)
+          cp -r boot/tools smoke && cd smoke
           printf 'fun add(a, b):\n   return a + b\nfun sum_to(n):\n   i = 1\n   acc = 0\n   cyc i <= n:\n      acc = add(acc, i)\n      i = i + 1\n   return acc\nr = sum_to(10)\nif r == 55:\n   say("STAGE2_X64_OK")\nelse:\n   say("STAGE2_X64_BAD")\nreturn r\n' > in.inq
-          rm -f tok.tmp ir.tmp out.elf
           ./inq_driver
           set +e
           OUT=$(./out.elf)
@@ -111,26 +73,6 @@ jobs:
           echo "OUT=$OUT RC=$RC"
           test "$OUT" = "STAGE2_X64_OK"
           test "$RC" = "55"
-
-          cp ../selfhost/inq_x64.inq in.inq
-          rm -f tok.tmp ir.tmp out.elf
-          ./inq_driver
-          cp out.elf inq_x64_s2 && chmod +x inq_x64_s2
-
-          ./inq_x64_s2
-          cp out.elf inq_x64_s3 && chmod +x inq_x64_s3
-
-          ./inq_x64_s3
-          cp out.elf inq_x64_s4 && chmod +x inq_x64_s4
-
-          H3=$(sha256sum inq_x64_s3 | awk '{print $1}')
-          H4=$(sha256sum inq_x64_s4 | awk '{print $1}')
-          echo "X64 inq_x64_s3 SHA256=$H3"
-          echo "X64 inq_x64_s4 SHA256=$H4"
-          test "$H3" = "$H4"
-          echo "X64_ZERO_CARGO_FIXED_POINT_OK"
-          cp inq_lex inq_parse inq_x64_s3 inq_driver ../out_x64/
-          sha256sum ../out_x64/* > ../out_x64/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: inquisition-selfhost-x64

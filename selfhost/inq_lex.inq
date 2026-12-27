@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Inquisition Self-Host Piece 1/4: inq_lex.inq
 # Pure .inq lexer (zero Rust, zero malloc/free, zero GC)
-# Reads in.inq -> streams 24-byte aligned token records to tok.tmp
+# Reads in.inq -> streams 8-byte token records to tok2.tmp
 # Record layout: [kind:u64, off:u64, len:u64]
 # Kinds: 1=IDENT 2=NUM 3=STR 4=KW 5=OP 6=NL 7=INDENT 8=DEDENT 9=EOF
-# Usage: inq_lex          (tokenizes in.inq -> tok.tmp)
-#        inq_lex dump     (prints token count from tok.tmp)
+# Usage: inq_lex          (tokenizes in.inq -> tok2.tmp)
+#        inq_lex dump     (prints token count from tok2.tmp)
 
 # Work buffers sit between locked 16 KB pages: a buffer that overflows stops the compiler with
 # a fault instead of silently overwriting the next one. (16 KB suits 4 KB and 16 KB page kernels.)
@@ -405,7 +405,7 @@ fun is_dump_mode(arena):
    return 0
 
 fun dump_toks(arena):
-   fd = syscall(56, 0 - 100, "tok.tmp", 0, 0)
+   fd = syscall(56, 0 - 100, "tok2.tmp", 0, 0)
    if fd < 0:
       return 2
    rec = arena + 2130240
@@ -473,7 +473,7 @@ fun lex_file(arena):
       return 3
    store8(arena + nread, 0)
 
-   fd_out = syscall(56, 0 - 100, "tok.tmp.part", 577, 420)
+   fd_out = syscall(56, 0 - 100, "tok2.tmp.part", 577, 420)
    if fd_out < 0:
       return 4
 
@@ -615,7 +615,7 @@ fun lex_file(arena):
    tok_cnt = tok_cnt + 1
    syscall(57, fd_out)
 
-   rc = syscall(38, 0 - 100, "tok.tmp.part", 0 - 100, "tok.tmp")
+   rc = syscall(38, 0 - 100, "tok2.tmp.part", 0 - 100, "tok2.tmp")
    if rc < 0:
       return 5
    say("INQ_SELFHOST_LEX OK")
