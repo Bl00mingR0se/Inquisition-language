@@ -1371,6 +1371,12 @@ fun builtin_args(ar, no, nl):
       return 2
    if match_kw(p, nl, "load8") == 1 or match_kw(p, nl, "load64") == 1:
       return 1
+   if match_kw(p, nl, "load16") == 1 or match_kw(p, nl, "load32") == 1 or match_kw(p, nl, "loads8") == 1:
+      return 1
+   if match_kw(p, nl, "loads16") == 1 or match_kw(p, nl, "loads32") == 1:
+      return 1
+   if match_kw(p, nl, "store16") == 1 or match_kw(p, nl, "store32") == 1:
+      return 2
    if match_kw(p, nl, "store8") == 1 or match_kw(p, nl, "store64") == 1:
       return 2
    if match_kw(p, nl, "atomic_load") == 1 or match_kw(p, nl, "thread_join") == 1:
@@ -1688,6 +1694,50 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit1(ar, 15)
       emit1(ar, 182)
       emit1(ar, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "load16") == 1:
+      emit1(ar, 88)
+      emit1(ar, 15)
+      emit1(ar, 183)
+      emit1(ar, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "load32") == 1:
+      emit1(ar, 88)
+      emit1(ar, 139)
+      emit1(ar, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "loads8") == 1:
+      emit1(ar, 88)
+      emit1(ar, 72)
+      emit1(ar, 15)
+      emit1(ar, 190)
+      emit1(ar, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "loads16") == 1:
+      emit1(ar, 88)
+      emit1(ar, 72)
+      emit1(ar, 15)
+      emit1(ar, 191)
+      emit1(ar, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "loads32") == 1:
+      emit1(ar, 88)
+      emit1(ar, 72)
+      emit1(ar, 99)
+      emit1(ar, 0)
+      return 0
+   if match_kw(ar + name_off, name_len, "store16") == 1:
+      emit1(ar, 89)
+      emit1(ar, 88)
+      emit1(ar, 102)
+      emit1(ar, 137)
+      emit1(ar, 8)
+      return 0
+   if match_kw(ar + name_off, name_len, "store32") == 1:
+      emit1(ar, 89)
+      emit1(ar, 88)
+      emit1(ar, 137)
+      emit1(ar, 8)
       return 0
    if match_kw(ar + name_off, name_len, "load64") == 1:
       emit1(ar, 88)
