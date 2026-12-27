@@ -1,4 +1,4 @@
-name: spot combo search
+name: mid-loop slot map
 on:
   push:
     branches: [ci/spot-sweep]
@@ -14,4 +14,4 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - run: lscpu | grep -E "Model name|^CPU\(s\)"
-      - run: sh sweep/search.sh
+      - run: sh midslot/run.sh
