@@ -37,7 +37,9 @@ Inquisition halt! demo.inq:4:9 — Missing ',' between values.
 ## Numbers
 - Integers are signed 64-bit. Floats are `f64` and `f32` (IEEE 754).
 - Integers can be written in decimal, hex (`0xFF`) or binary (`0b1010`). `_` may stand between any two digits (`16_384`, `0xFF_FF`), in floats too (`1_000.5`).
-- A number with a point or an exponent (`1.5`, `2e-3`) is a float. It is `f64`, or `f32` when it meets an `f32`.
+- A number with a point or an exponent (`1.5`, `2e-3`) is a float, `f64` by default. There is no `f` suffix. Math is done in `f32` only when an `f32` value (a variable, parameter, field or `f32(x)`) takes part.
+- Math on numbers alone (`7.0 / 0.3`) is done in `f64`, as in C. The result is rounded to `f32` only where it meets an `f32`.
+- A number used directly with an `f32` value is rounded to `f32`, and the operation or comparison is done in `f32`. C does this in `f64`: for C's result, write `f32(f64(s) * 0.1)` rather than `s * 0.1`.
 - `name: f64 = value` (or `f32`, `int`) fixes a variable's type. Without it, the first assignment does.
 - Parameters and results: `fun area(r: f64) -> f64:`. A parameter without a type is an integer.
 - Integer literals convert to floats by themselves. Integer *variables* do not: write `f64(n)` or `f32(n)`.
