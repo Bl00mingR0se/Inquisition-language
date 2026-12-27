@@ -1,0 +1,44 @@
+# assigning a result that a jump can reach: "and" skips its right side and
+# lands after the last instruction, which must then not be retargeted
+fun left_decides(p0):
+   v = 1
+   v = (p0 == 2) and 5
+   if v != 0:
+      return 1
+   v = 1
+   v = 0 and v
+   if v != 0:
+      return 2
+   v = 1
+   v = ((v == 0) and 17592186044417)
+   if v != 0:
+      return 3
+   w = 7
+   w = (not ((w == 7) and (p0 == 1))) or 0
+   if w != 0:
+      return 4
+   v = 9
+   v = (p0 == 1) and (v == 9)
+   if v != 1:
+      return 5
+   v = 9
+   v = (p0 == 2) or (v == 9)
+   if v != 1:
+      return 6
+   return 0
+
+fun floats(p0):
+   x = 2.5
+   n = 3
+   n = (x > 100.0) and (p0 == 1)
+   if n != 0:
+      return 1
+   return 0
+
+bad = left_decides(1)
+if bad != 0:
+   return bad
+if floats(1) != 0:
+   return 20
+say("assign ok")
+return 0

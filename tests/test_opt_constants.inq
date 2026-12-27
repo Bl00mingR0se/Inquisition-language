@@ -1,0 +1,1338 @@
+# large constant operands (the built-in-constant path) must match the same
+# operation with the value in a variable
+fun pass(v):
+   return v
+
+fun k0(x):
+   bad = 0
+   m = pass(2)
+   a = x & 2
+   b = x & m
+   if a != b:
+      say("BAD k0 &")
+      bad = bad + 1
+   a = x | 2
+   b = x | m
+   if a != b:
+      say("BAD k0 |")
+      bad = bad + 1
+   a = x ^ 2
+   b = x ^ m
+   if a != b:
+      say("BAD k0 ^")
+      bad = bad + 1
+   a = x + 2
+   b = x + m
+   if a != b:
+      say("BAD k0 +")
+      bad = bad + 1
+   a = x - 2
+   b = x - m
+   if a != b:
+      say("BAD k0 -")
+      bad = bad + 1
+   a = x * 2
+   b = x * m
+   if a != b:
+      say("BAD k0 *")
+      bad = bad + 1
+   a = x / 2
+   b = x / m
+   if a != b:
+      say("BAD k0 /")
+      bad = bad + 1
+   a = x % 2
+   b = x % m
+   if a != b:
+      say("BAD k0 %")
+      bad = bad + 1
+   a = x < 2
+   b = x < m
+   if a != b:
+      say("BAD k0 <")
+      bad = bad + 1
+   a = x <= 2
+   b = x <= m
+   if a != b:
+      say("BAD k0 <=")
+      bad = bad + 1
+   a = x > 2
+   b = x > m
+   if a != b:
+      say("BAD k0 >")
+      bad = bad + 1
+   a = x >= 2
+   b = x >= m
+   if a != b:
+      say("BAD k0 >=")
+      bad = bad + 1
+   a = x == 2
+   b = x == m
+   if a != b:
+      say("BAD k0 ==")
+      bad = bad + 1
+   a = x != 2
+   b = x != m
+   if a != b:
+      say("BAD k0 !=")
+      bad = bad + 1
+   return bad
+
+fun k1(x):
+   bad = 0
+   m = pass(3)
+   a = x & 3
+   b = x & m
+   if a != b:
+      say("BAD k1 &")
+      bad = bad + 1
+   a = x | 3
+   b = x | m
+   if a != b:
+      say("BAD k1 |")
+      bad = bad + 1
+   a = x ^ 3
+   b = x ^ m
+   if a != b:
+      say("BAD k1 ^")
+      bad = bad + 1
+   a = x + 3
+   b = x + m
+   if a != b:
+      say("BAD k1 +")
+      bad = bad + 1
+   a = x - 3
+   b = x - m
+   if a != b:
+      say("BAD k1 -")
+      bad = bad + 1
+   a = x * 3
+   b = x * m
+   if a != b:
+      say("BAD k1 *")
+      bad = bad + 1
+   a = x / 3
+   b = x / m
+   if a != b:
+      say("BAD k1 /")
+      bad = bad + 1
+   a = x % 3
+   b = x % m
+   if a != b:
+      say("BAD k1 %")
+      bad = bad + 1
+   a = x < 3
+   b = x < m
+   if a != b:
+      say("BAD k1 <")
+      bad = bad + 1
+   a = x <= 3
+   b = x <= m
+   if a != b:
+      say("BAD k1 <=")
+      bad = bad + 1
+   a = x > 3
+   b = x > m
+   if a != b:
+      say("BAD k1 >")
+      bad = bad + 1
+   a = x >= 3
+   b = x >= m
+   if a != b:
+      say("BAD k1 >=")
+      bad = bad + 1
+   a = x == 3
+   b = x == m
+   if a != b:
+      say("BAD k1 ==")
+      bad = bad + 1
+   a = x != 3
+   b = x != m
+   if a != b:
+      say("BAD k1 !=")
+      bad = bad + 1
+   return bad
+
+fun k2(x):
+   bad = 0
+   m = pass(7)
+   a = x & 7
+   b = x & m
+   if a != b:
+      say("BAD k2 &")
+      bad = bad + 1
+   a = x | 7
+   b = x | m
+   if a != b:
+      say("BAD k2 |")
+      bad = bad + 1
+   a = x ^ 7
+   b = x ^ m
+   if a != b:
+      say("BAD k2 ^")
+      bad = bad + 1
+   a = x + 7
+   b = x + m
+   if a != b:
+      say("BAD k2 +")
+      bad = bad + 1
+   a = x - 7
+   b = x - m
+   if a != b:
+      say("BAD k2 -")
+      bad = bad + 1
+   a = x * 7
+   b = x * m
+   if a != b:
+      say("BAD k2 *")
+      bad = bad + 1
+   a = x / 7
+   b = x / m
+   if a != b:
+      say("BAD k2 /")
+      bad = bad + 1
+   a = x % 7
+   b = x % m
+   if a != b:
+      say("BAD k2 %")
+      bad = bad + 1
+   a = x < 7
+   b = x < m
+   if a != b:
+      say("BAD k2 <")
+      bad = bad + 1
+   a = x <= 7
+   b = x <= m
+   if a != b:
+      say("BAD k2 <=")
+      bad = bad + 1
+   a = x > 7
+   b = x > m
+   if a != b:
+      say("BAD k2 >")
+      bad = bad + 1
+   a = x >= 7
+   b = x >= m
+   if a != b:
+      say("BAD k2 >=")
+      bad = bad + 1
+   a = x == 7
+   b = x == m
+   if a != b:
+      say("BAD k2 ==")
+      bad = bad + 1
+   a = x != 7
+   b = x != m
+   if a != b:
+      say("BAD k2 !=")
+      bad = bad + 1
+   return bad
+
+fun k3(x):
+   bad = 0
+   m = pass(4095)
+   a = x & 4095
+   b = x & m
+   if a != b:
+      say("BAD k3 &")
+      bad = bad + 1
+   a = x | 4095
+   b = x | m
+   if a != b:
+      say("BAD k3 |")
+      bad = bad + 1
+   a = x ^ 4095
+   b = x ^ m
+   if a != b:
+      say("BAD k3 ^")
+      bad = bad + 1
+   a = x + 4095
+   b = x + m
+   if a != b:
+      say("BAD k3 +")
+      bad = bad + 1
+   a = x - 4095
+   b = x - m
+   if a != b:
+      say("BAD k3 -")
+      bad = bad + 1
+   a = x * 4095
+   b = x * m
+   if a != b:
+      say("BAD k3 *")
+      bad = bad + 1
+   a = x / 4095
+   b = x / m
+   if a != b:
+      say("BAD k3 /")
+      bad = bad + 1
+   a = x % 4095
+   b = x % m
+   if a != b:
+      say("BAD k3 %")
+      bad = bad + 1
+   a = x < 4095
+   b = x < m
+   if a != b:
+      say("BAD k3 <")
+      bad = bad + 1
+   a = x <= 4095
+   b = x <= m
+   if a != b:
+      say("BAD k3 <=")
+      bad = bad + 1
+   a = x > 4095
+   b = x > m
+   if a != b:
+      say("BAD k3 >")
+      bad = bad + 1
+   a = x >= 4095
+   b = x >= m
+   if a != b:
+      say("BAD k3 >=")
+      bad = bad + 1
+   a = x == 4095
+   b = x == m
+   if a != b:
+      say("BAD k3 ==")
+      bad = bad + 1
+   a = x != 4095
+   b = x != m
+   if a != b:
+      say("BAD k3 !=")
+      bad = bad + 1
+   return bad
+
+fun k4(x):
+   bad = 0
+   m = pass(4096)
+   a = x & 4096
+   b = x & m
+   if a != b:
+      say("BAD k4 &")
+      bad = bad + 1
+   a = x | 4096
+   b = x | m
+   if a != b:
+      say("BAD k4 |")
+      bad = bad + 1
+   a = x ^ 4096
+   b = x ^ m
+   if a != b:
+      say("BAD k4 ^")
+      bad = bad + 1
+   a = x + 4096
+   b = x + m
+   if a != b:
+      say("BAD k4 +")
+      bad = bad + 1
+   a = x - 4096
+   b = x - m
+   if a != b:
+      say("BAD k4 -")
+      bad = bad + 1
+   a = x * 4096
+   b = x * m
+   if a != b:
+      say("BAD k4 *")
+      bad = bad + 1
+   a = x / 4096
+   b = x / m
+   if a != b:
+      say("BAD k4 /")
+      bad = bad + 1
+   a = x % 4096
+   b = x % m
+   if a != b:
+      say("BAD k4 %")
+      bad = bad + 1
+   a = x < 4096
+   b = x < m
+   if a != b:
+      say("BAD k4 <")
+      bad = bad + 1
+   a = x <= 4096
+   b = x <= m
+   if a != b:
+      say("BAD k4 <=")
+      bad = bad + 1
+   a = x > 4096
+   b = x > m
+   if a != b:
+      say("BAD k4 >")
+      bad = bad + 1
+   a = x >= 4096
+   b = x >= m
+   if a != b:
+      say("BAD k4 >=")
+      bad = bad + 1
+   a = x == 4096
+   b = x == m
+   if a != b:
+      say("BAD k4 ==")
+      bad = bad + 1
+   a = x != 4096
+   b = x != m
+   if a != b:
+      say("BAD k4 !=")
+      bad = bad + 1
+   return bad
+
+fun k5(x):
+   bad = 0
+   m = pass(65535)
+   a = x & 65535
+   b = x & m
+   if a != b:
+      say("BAD k5 &")
+      bad = bad + 1
+   a = x | 65535
+   b = x | m
+   if a != b:
+      say("BAD k5 |")
+      bad = bad + 1
+   a = x ^ 65535
+   b = x ^ m
+   if a != b:
+      say("BAD k5 ^")
+      bad = bad + 1
+   a = x + 65535
+   b = x + m
+   if a != b:
+      say("BAD k5 +")
+      bad = bad + 1
+   a = x - 65535
+   b = x - m
+   if a != b:
+      say("BAD k5 -")
+      bad = bad + 1
+   a = x * 65535
+   b = x * m
+   if a != b:
+      say("BAD k5 *")
+      bad = bad + 1
+   a = x / 65535
+   b = x / m
+   if a != b:
+      say("BAD k5 /")
+      bad = bad + 1
+   a = x % 65535
+   b = x % m
+   if a != b:
+      say("BAD k5 %")
+      bad = bad + 1
+   a = x < 65535
+   b = x < m
+   if a != b:
+      say("BAD k5 <")
+      bad = bad + 1
+   a = x <= 65535
+   b = x <= m
+   if a != b:
+      say("BAD k5 <=")
+      bad = bad + 1
+   a = x > 65535
+   b = x > m
+   if a != b:
+      say("BAD k5 >")
+      bad = bad + 1
+   a = x >= 65535
+   b = x >= m
+   if a != b:
+      say("BAD k5 >=")
+      bad = bad + 1
+   a = x == 65535
+   b = x == m
+   if a != b:
+      say("BAD k5 ==")
+      bad = bad + 1
+   a = x != 65535
+   b = x != m
+   if a != b:
+      say("BAD k5 !=")
+      bad = bad + 1
+   return bad
+
+fun k6(x):
+   bad = 0
+   m = pass(65536)
+   a = x & 65536
+   b = x & m
+   if a != b:
+      say("BAD k6 &")
+      bad = bad + 1
+   a = x | 65536
+   b = x | m
+   if a != b:
+      say("BAD k6 |")
+      bad = bad + 1
+   a = x ^ 65536
+   b = x ^ m
+   if a != b:
+      say("BAD k6 ^")
+      bad = bad + 1
+   a = x + 65536
+   b = x + m
+   if a != b:
+      say("BAD k6 +")
+      bad = bad + 1
+   a = x - 65536
+   b = x - m
+   if a != b:
+      say("BAD k6 -")
+      bad = bad + 1
+   a = x * 65536
+   b = x * m
+   if a != b:
+      say("BAD k6 *")
+      bad = bad + 1
+   a = x / 65536
+   b = x / m
+   if a != b:
+      say("BAD k6 /")
+      bad = bad + 1
+   a = x % 65536
+   b = x % m
+   if a != b:
+      say("BAD k6 %")
+      bad = bad + 1
+   a = x < 65536
+   b = x < m
+   if a != b:
+      say("BAD k6 <")
+      bad = bad + 1
+   a = x <= 65536
+   b = x <= m
+   if a != b:
+      say("BAD k6 <=")
+      bad = bad + 1
+   a = x > 65536
+   b = x > m
+   if a != b:
+      say("BAD k6 >")
+      bad = bad + 1
+   a = x >= 65536
+   b = x >= m
+   if a != b:
+      say("BAD k6 >=")
+      bad = bad + 1
+   a = x == 65536
+   b = x == m
+   if a != b:
+      say("BAD k6 ==")
+      bad = bad + 1
+   a = x != 65536
+   b = x != m
+   if a != b:
+      say("BAD k6 !=")
+      bad = bad + 1
+   return bad
+
+fun k7(x):
+   bad = 0
+   m = pass(4294967295)
+   a = x & 4294967295
+   b = x & m
+   if a != b:
+      say("BAD k7 &")
+      bad = bad + 1
+   a = x | 4294967295
+   b = x | m
+   if a != b:
+      say("BAD k7 |")
+      bad = bad + 1
+   a = x ^ 4294967295
+   b = x ^ m
+   if a != b:
+      say("BAD k7 ^")
+      bad = bad + 1
+   a = x + 4294967295
+   b = x + m
+   if a != b:
+      say("BAD k7 +")
+      bad = bad + 1
+   a = x - 4294967295
+   b = x - m
+   if a != b:
+      say("BAD k7 -")
+      bad = bad + 1
+   a = x * 4294967295
+   b = x * m
+   if a != b:
+      say("BAD k7 *")
+      bad = bad + 1
+   a = x / 4294967295
+   b = x / m
+   if a != b:
+      say("BAD k7 /")
+      bad = bad + 1
+   a = x % 4294967295
+   b = x % m
+   if a != b:
+      say("BAD k7 %")
+      bad = bad + 1
+   a = x < 4294967295
+   b = x < m
+   if a != b:
+      say("BAD k7 <")
+      bad = bad + 1
+   a = x <= 4294967295
+   b = x <= m
+   if a != b:
+      say("BAD k7 <=")
+      bad = bad + 1
+   a = x > 4294967295
+   b = x > m
+   if a != b:
+      say("BAD k7 >")
+      bad = bad + 1
+   a = x >= 4294967295
+   b = x >= m
+   if a != b:
+      say("BAD k7 >=")
+      bad = bad + 1
+   a = x == 4294967295
+   b = x == m
+   if a != b:
+      say("BAD k7 ==")
+      bad = bad + 1
+   a = x != 4294967295
+   b = x != m
+   if a != b:
+      say("BAD k7 !=")
+      bad = bad + 1
+   return bad
+
+fun k8(x):
+   bad = 0
+   m = pass(4294967296)
+   a = x & 4294967296
+   b = x & m
+   if a != b:
+      say("BAD k8 &")
+      bad = bad + 1
+   a = x | 4294967296
+   b = x | m
+   if a != b:
+      say("BAD k8 |")
+      bad = bad + 1
+   a = x ^ 4294967296
+   b = x ^ m
+   if a != b:
+      say("BAD k8 ^")
+      bad = bad + 1
+   a = x + 4294967296
+   b = x + m
+   if a != b:
+      say("BAD k8 +")
+      bad = bad + 1
+   a = x - 4294967296
+   b = x - m
+   if a != b:
+      say("BAD k8 -")
+      bad = bad + 1
+   a = x * 4294967296
+   b = x * m
+   if a != b:
+      say("BAD k8 *")
+      bad = bad + 1
+   a = x / 4294967296
+   b = x / m
+   if a != b:
+      say("BAD k8 /")
+      bad = bad + 1
+   a = x % 4294967296
+   b = x % m
+   if a != b:
+      say("BAD k8 %")
+      bad = bad + 1
+   a = x < 4294967296
+   b = x < m
+   if a != b:
+      say("BAD k8 <")
+      bad = bad + 1
+   a = x <= 4294967296
+   b = x <= m
+   if a != b:
+      say("BAD k8 <=")
+      bad = bad + 1
+   a = x > 4294967296
+   b = x > m
+   if a != b:
+      say("BAD k8 >")
+      bad = bad + 1
+   a = x >= 4294967296
+   b = x >= m
+   if a != b:
+      say("BAD k8 >=")
+      bad = bad + 1
+   a = x == 4294967296
+   b = x == m
+   if a != b:
+      say("BAD k8 ==")
+      bad = bad + 1
+   a = x != 4294967296
+   b = x != m
+   if a != b:
+      say("BAD k8 !=")
+      bad = bad + 1
+   return bad
+
+fun k9(x):
+   bad = 0
+   m = pass(1000000007)
+   a = x & 1000000007
+   b = x & m
+   if a != b:
+      say("BAD k9 &")
+      bad = bad + 1
+   a = x | 1000000007
+   b = x | m
+   if a != b:
+      say("BAD k9 |")
+      bad = bad + 1
+   a = x ^ 1000000007
+   b = x ^ m
+   if a != b:
+      say("BAD k9 ^")
+      bad = bad + 1
+   a = x + 1000000007
+   b = x + m
+   if a != b:
+      say("BAD k9 +")
+      bad = bad + 1
+   a = x - 1000000007
+   b = x - m
+   if a != b:
+      say("BAD k9 -")
+      bad = bad + 1
+   a = x * 1000000007
+   b = x * m
+   if a != b:
+      say("BAD k9 *")
+      bad = bad + 1
+   a = x / 1000000007
+   b = x / m
+   if a != b:
+      say("BAD k9 /")
+      bad = bad + 1
+   a = x % 1000000007
+   b = x % m
+   if a != b:
+      say("BAD k9 %")
+      bad = bad + 1
+   a = x < 1000000007
+   b = x < m
+   if a != b:
+      say("BAD k9 <")
+      bad = bad + 1
+   a = x <= 1000000007
+   b = x <= m
+   if a != b:
+      say("BAD k9 <=")
+      bad = bad + 1
+   a = x > 1000000007
+   b = x > m
+   if a != b:
+      say("BAD k9 >")
+      bad = bad + 1
+   a = x >= 1000000007
+   b = x >= m
+   if a != b:
+      say("BAD k9 >=")
+      bad = bad + 1
+   a = x == 1000000007
+   b = x == m
+   if a != b:
+      say("BAD k9 ==")
+      bad = bad + 1
+   a = x != 1000000007
+   b = x != m
+   if a != b:
+      say("BAD k9 !=")
+      bad = bad + 1
+   return bad
+
+fun k10(x):
+   bad = 0
+   m = pass(4611686018427387903)
+   a = x & 4611686018427387903
+   b = x & m
+   if a != b:
+      say("BAD k10 &")
+      bad = bad + 1
+   a = x | 4611686018427387903
+   b = x | m
+   if a != b:
+      say("BAD k10 |")
+      bad = bad + 1
+   a = x ^ 4611686018427387903
+   b = x ^ m
+   if a != b:
+      say("BAD k10 ^")
+      bad = bad + 1
+   a = x + 4611686018427387903
+   b = x + m
+   if a != b:
+      say("BAD k10 +")
+      bad = bad + 1
+   a = x - 4611686018427387903
+   b = x - m
+   if a != b:
+      say("BAD k10 -")
+      bad = bad + 1
+   a = x * 4611686018427387903
+   b = x * m
+   if a != b:
+      say("BAD k10 *")
+      bad = bad + 1
+   a = x / 4611686018427387903
+   b = x / m
+   if a != b:
+      say("BAD k10 /")
+      bad = bad + 1
+   a = x % 4611686018427387903
+   b = x % m
+   if a != b:
+      say("BAD k10 %")
+      bad = bad + 1
+   a = x < 4611686018427387903
+   b = x < m
+   if a != b:
+      say("BAD k10 <")
+      bad = bad + 1
+   a = x <= 4611686018427387903
+   b = x <= m
+   if a != b:
+      say("BAD k10 <=")
+      bad = bad + 1
+   a = x > 4611686018427387903
+   b = x > m
+   if a != b:
+      say("BAD k10 >")
+      bad = bad + 1
+   a = x >= 4611686018427387903
+   b = x >= m
+   if a != b:
+      say("BAD k10 >=")
+      bad = bad + 1
+   a = x == 4611686018427387903
+   b = x == m
+   if a != b:
+      say("BAD k10 ==")
+      bad = bad + 1
+   a = x != 4611686018427387903
+   b = x != m
+   if a != b:
+      say("BAD k10 !=")
+      bad = bad + 1
+   return bad
+
+fun k11(x):
+   bad = 0
+   m = pass(4611686018427387904)
+   a = x & 4611686018427387904
+   b = x & m
+   if a != b:
+      say("BAD k11 &")
+      bad = bad + 1
+   a = x | 4611686018427387904
+   b = x | m
+   if a != b:
+      say("BAD k11 |")
+      bad = bad + 1
+   a = x ^ 4611686018427387904
+   b = x ^ m
+   if a != b:
+      say("BAD k11 ^")
+      bad = bad + 1
+   a = x + 4611686018427387904
+   b = x + m
+   if a != b:
+      say("BAD k11 +")
+      bad = bad + 1
+   a = x - 4611686018427387904
+   b = x - m
+   if a != b:
+      say("BAD k11 -")
+      bad = bad + 1
+   a = x * 4611686018427387904
+   b = x * m
+   if a != b:
+      say("BAD k11 *")
+      bad = bad + 1
+   a = x / 4611686018427387904
+   b = x / m
+   if a != b:
+      say("BAD k11 /")
+      bad = bad + 1
+   a = x % 4611686018427387904
+   b = x % m
+   if a != b:
+      say("BAD k11 %")
+      bad = bad + 1
+   a = x < 4611686018427387904
+   b = x < m
+   if a != b:
+      say("BAD k11 <")
+      bad = bad + 1
+   a = x <= 4611686018427387904
+   b = x <= m
+   if a != b:
+      say("BAD k11 <=")
+      bad = bad + 1
+   a = x > 4611686018427387904
+   b = x > m
+   if a != b:
+      say("BAD k11 >")
+      bad = bad + 1
+   a = x >= 4611686018427387904
+   b = x >= m
+   if a != b:
+      say("BAD k11 >=")
+      bad = bad + 1
+   a = x == 4611686018427387904
+   b = x == m
+   if a != b:
+      say("BAD k11 ==")
+      bad = bad + 1
+   a = x != 4611686018427387904
+   b = x != m
+   if a != b:
+      say("BAD k11 !=")
+      bad = bad + 1
+   return bad
+
+fun k12(x):
+   bad = 0
+   m = pass(4611686018427387905)
+   a = x & 4611686018427387905
+   b = x & m
+   if a != b:
+      say("BAD k12 &")
+      bad = bad + 1
+   a = x | 4611686018427387905
+   b = x | m
+   if a != b:
+      say("BAD k12 |")
+      bad = bad + 1
+   a = x ^ 4611686018427387905
+   b = x ^ m
+   if a != b:
+      say("BAD k12 ^")
+      bad = bad + 1
+   a = x + 4611686018427387905
+   b = x + m
+   if a != b:
+      say("BAD k12 +")
+      bad = bad + 1
+   a = x - 4611686018427387905
+   b = x - m
+   if a != b:
+      say("BAD k12 -")
+      bad = bad + 1
+   a = x * 4611686018427387905
+   b = x * m
+   if a != b:
+      say("BAD k12 *")
+      bad = bad + 1
+   a = x / 4611686018427387905
+   b = x / m
+   if a != b:
+      say("BAD k12 /")
+      bad = bad + 1
+   a = x % 4611686018427387905
+   b = x % m
+   if a != b:
+      say("BAD k12 %")
+      bad = bad + 1
+   a = x < 4611686018427387905
+   b = x < m
+   if a != b:
+      say("BAD k12 <")
+      bad = bad + 1
+   a = x <= 4611686018427387905
+   b = x <= m
+   if a != b:
+      say("BAD k12 <=")
+      bad = bad + 1
+   a = x > 4611686018427387905
+   b = x > m
+   if a != b:
+      say("BAD k12 >")
+      bad = bad + 1
+   a = x >= 4611686018427387905
+   b = x >= m
+   if a != b:
+      say("BAD k12 >=")
+      bad = bad + 1
+   a = x == 4611686018427387905
+   b = x == m
+   if a != b:
+      say("BAD k12 ==")
+      bad = bad + 1
+   a = x != 4611686018427387905
+   b = x != m
+   if a != b:
+      say("BAD k12 !=")
+      bad = bad + 1
+   return bad
+
+fun k13(x):
+   bad = 0
+   m = pass(8239012368620057971)
+   a = x & 8239012368620057971
+   b = x & m
+   if a != b:
+      say("BAD k13 &")
+      bad = bad + 1
+   a = x | 8239012368620057971
+   b = x | m
+   if a != b:
+      say("BAD k13 |")
+      bad = bad + 1
+   a = x ^ 8239012368620057971
+   b = x ^ m
+   if a != b:
+      say("BAD k13 ^")
+      bad = bad + 1
+   a = x + 8239012368620057971
+   b = x + m
+   if a != b:
+      say("BAD k13 +")
+      bad = bad + 1
+   a = x - 8239012368620057971
+   b = x - m
+   if a != b:
+      say("BAD k13 -")
+      bad = bad + 1
+   a = x * 8239012368620057971
+   b = x * m
+   if a != b:
+      say("BAD k13 *")
+      bad = bad + 1
+   a = x / 8239012368620057971
+   b = x / m
+   if a != b:
+      say("BAD k13 /")
+      bad = bad + 1
+   a = x % 8239012368620057971
+   b = x % m
+   if a != b:
+      say("BAD k13 %")
+      bad = bad + 1
+   a = x < 8239012368620057971
+   b = x < m
+   if a != b:
+      say("BAD k13 <")
+      bad = bad + 1
+   a = x <= 8239012368620057971
+   b = x <= m
+   if a != b:
+      say("BAD k13 <=")
+      bad = bad + 1
+   a = x > 8239012368620057971
+   b = x > m
+   if a != b:
+      say("BAD k13 >")
+      bad = bad + 1
+   a = x >= 8239012368620057971
+   b = x >= m
+   if a != b:
+      say("BAD k13 >=")
+      bad = bad + 1
+   a = x == 8239012368620057971
+   b = x == m
+   if a != b:
+      say("BAD k13 ==")
+      bad = bad + 1
+   a = x != 8239012368620057971
+   b = x != m
+   if a != b:
+      say("BAD k13 !=")
+      bad = bad + 1
+   return bad
+
+fun k14(x):
+   bad = 0
+   m = pass(9223372036854775806)
+   a = x & 9223372036854775806
+   b = x & m
+   if a != b:
+      say("BAD k14 &")
+      bad = bad + 1
+   a = x | 9223372036854775806
+   b = x | m
+   if a != b:
+      say("BAD k14 |")
+      bad = bad + 1
+   a = x ^ 9223372036854775806
+   b = x ^ m
+   if a != b:
+      say("BAD k14 ^")
+      bad = bad + 1
+   a = x + 9223372036854775806
+   b = x + m
+   if a != b:
+      say("BAD k14 +")
+      bad = bad + 1
+   a = x - 9223372036854775806
+   b = x - m
+   if a != b:
+      say("BAD k14 -")
+      bad = bad + 1
+   a = x * 9223372036854775806
+   b = x * m
+   if a != b:
+      say("BAD k14 *")
+      bad = bad + 1
+   a = x / 9223372036854775806
+   b = x / m
+   if a != b:
+      say("BAD k14 /")
+      bad = bad + 1
+   a = x % 9223372036854775806
+   b = x % m
+   if a != b:
+      say("BAD k14 %")
+      bad = bad + 1
+   a = x < 9223372036854775806
+   b = x < m
+   if a != b:
+      say("BAD k14 <")
+      bad = bad + 1
+   a = x <= 9223372036854775806
+   b = x <= m
+   if a != b:
+      say("BAD k14 <=")
+      bad = bad + 1
+   a = x > 9223372036854775806
+   b = x > m
+   if a != b:
+      say("BAD k14 >")
+      bad = bad + 1
+   a = x >= 9223372036854775806
+   b = x >= m
+   if a != b:
+      say("BAD k14 >=")
+      bad = bad + 1
+   a = x == 9223372036854775806
+   b = x == m
+   if a != b:
+      say("BAD k14 ==")
+      bad = bad + 1
+   a = x != 9223372036854775806
+   b = x != m
+   if a != b:
+      say("BAD k14 !=")
+      bad = bad + 1
+   return bad
+
+fun k15(x):
+   bad = 0
+   m = pass(9223372036854775807)
+   a = x & 9223372036854775807
+   b = x & m
+   if a != b:
+      say("BAD k15 &")
+      bad = bad + 1
+   a = x | 9223372036854775807
+   b = x | m
+   if a != b:
+      say("BAD k15 |")
+      bad = bad + 1
+   a = x ^ 9223372036854775807
+   b = x ^ m
+   if a != b:
+      say("BAD k15 ^")
+      bad = bad + 1
+   a = x + 9223372036854775807
+   b = x + m
+   if a != b:
+      say("BAD k15 +")
+      bad = bad + 1
+   a = x - 9223372036854775807
+   b = x - m
+   if a != b:
+      say("BAD k15 -")
+      bad = bad + 1
+   a = x * 9223372036854775807
+   b = x * m
+   if a != b:
+      say("BAD k15 *")
+      bad = bad + 1
+   a = x / 9223372036854775807
+   b = x / m
+   if a != b:
+      say("BAD k15 /")
+      bad = bad + 1
+   a = x % 9223372036854775807
+   b = x % m
+   if a != b:
+      say("BAD k15 %")
+      bad = bad + 1
+   a = x < 9223372036854775807
+   b = x < m
+   if a != b:
+      say("BAD k15 <")
+      bad = bad + 1
+   a = x <= 9223372036854775807
+   b = x <= m
+   if a != b:
+      say("BAD k15 <=")
+      bad = bad + 1
+   a = x > 9223372036854775807
+   b = x > m
+   if a != b:
+      say("BAD k15 >")
+      bad = bad + 1
+   a = x >= 9223372036854775807
+   b = x >= m
+   if a != b:
+      say("BAD k15 >=")
+      bad = bad + 1
+   a = x == 9223372036854775807
+   b = x == m
+   if a != b:
+      say("BAD k15 ==")
+      bad = bad + 1
+   a = x != 9223372036854775807
+   b = x != m
+   if a != b:
+      say("BAD k15 !=")
+      bad = bad + 1
+   return bad
+
+bad = 0
+bad = bad + k0(pass(0))
+bad = bad + k0(pass(1))
+bad = bad + k0(pass(0 - 1))
+bad = bad + k0(pass(1234567))
+bad = bad + k0(pass(0 - 98765432109))
+bad = bad + k0(pass(9223372036854775807))
+bad = bad + k0(pass(0 - 9223372036854775807))
+bad = bad + k0(pass(4611686018427387907))
+bad = bad + k1(pass(0))
+bad = bad + k1(pass(1))
+bad = bad + k1(pass(0 - 1))
+bad = bad + k1(pass(1234567))
+bad = bad + k1(pass(0 - 98765432109))
+bad = bad + k1(pass(9223372036854775807))
+bad = bad + k1(pass(0 - 9223372036854775807))
+bad = bad + k1(pass(4611686018427387907))
+bad = bad + k2(pass(0))
+bad = bad + k2(pass(1))
+bad = bad + k2(pass(0 - 1))
+bad = bad + k2(pass(1234567))
+bad = bad + k2(pass(0 - 98765432109))
+bad = bad + k2(pass(9223372036854775807))
+bad = bad + k2(pass(0 - 9223372036854775807))
+bad = bad + k2(pass(4611686018427387907))
+bad = bad + k3(pass(0))
+bad = bad + k3(pass(1))
+bad = bad + k3(pass(0 - 1))
+bad = bad + k3(pass(1234567))
+bad = bad + k3(pass(0 - 98765432109))
+bad = bad + k3(pass(9223372036854775807))
+bad = bad + k3(pass(0 - 9223372036854775807))
+bad = bad + k3(pass(4611686018427387907))
+bad = bad + k4(pass(0))
+bad = bad + k4(pass(1))
+bad = bad + k4(pass(0 - 1))
+bad = bad + k4(pass(1234567))
+bad = bad + k4(pass(0 - 98765432109))
+bad = bad + k4(pass(9223372036854775807))
+bad = bad + k4(pass(0 - 9223372036854775807))
+bad = bad + k4(pass(4611686018427387907))
+bad = bad + k5(pass(0))
+bad = bad + k5(pass(1))
+bad = bad + k5(pass(0 - 1))
+bad = bad + k5(pass(1234567))
+bad = bad + k5(pass(0 - 98765432109))
+bad = bad + k5(pass(9223372036854775807))
+bad = bad + k5(pass(0 - 9223372036854775807))
+bad = bad + k5(pass(4611686018427387907))
+bad = bad + k6(pass(0))
+bad = bad + k6(pass(1))
+bad = bad + k6(pass(0 - 1))
+bad = bad + k6(pass(1234567))
+bad = bad + k6(pass(0 - 98765432109))
+bad = bad + k6(pass(9223372036854775807))
+bad = bad + k6(pass(0 - 9223372036854775807))
+bad = bad + k6(pass(4611686018427387907))
+bad = bad + k7(pass(0))
+bad = bad + k7(pass(1))
+bad = bad + k7(pass(0 - 1))
+bad = bad + k7(pass(1234567))
+bad = bad + k7(pass(0 - 98765432109))
+bad = bad + k7(pass(9223372036854775807))
+bad = bad + k7(pass(0 - 9223372036854775807))
+bad = bad + k7(pass(4611686018427387907))
+bad = bad + k8(pass(0))
+bad = bad + k8(pass(1))
+bad = bad + k8(pass(0 - 1))
+bad = bad + k8(pass(1234567))
+bad = bad + k8(pass(0 - 98765432109))
+bad = bad + k8(pass(9223372036854775807))
+bad = bad + k8(pass(0 - 9223372036854775807))
+bad = bad + k8(pass(4611686018427387907))
+bad = bad + k9(pass(0))
+bad = bad + k9(pass(1))
+bad = bad + k9(pass(0 - 1))
+bad = bad + k9(pass(1234567))
+bad = bad + k9(pass(0 - 98765432109))
+bad = bad + k9(pass(9223372036854775807))
+bad = bad + k9(pass(0 - 9223372036854775807))
+bad = bad + k9(pass(4611686018427387907))
+bad = bad + k10(pass(0))
+bad = bad + k10(pass(1))
+bad = bad + k10(pass(0 - 1))
+bad = bad + k10(pass(1234567))
+bad = bad + k10(pass(0 - 98765432109))
+bad = bad + k10(pass(9223372036854775807))
+bad = bad + k10(pass(0 - 9223372036854775807))
+bad = bad + k10(pass(4611686018427387907))
+bad = bad + k11(pass(0))
+bad = bad + k11(pass(1))
+bad = bad + k11(pass(0 - 1))
+bad = bad + k11(pass(1234567))
+bad = bad + k11(pass(0 - 98765432109))
+bad = bad + k11(pass(9223372036854775807))
+bad = bad + k11(pass(0 - 9223372036854775807))
+bad = bad + k11(pass(4611686018427387907))
+bad = bad + k12(pass(0))
+bad = bad + k12(pass(1))
+bad = bad + k12(pass(0 - 1))
+bad = bad + k12(pass(1234567))
+bad = bad + k12(pass(0 - 98765432109))
+bad = bad + k12(pass(9223372036854775807))
+bad = bad + k12(pass(0 - 9223372036854775807))
+bad = bad + k12(pass(4611686018427387907))
+bad = bad + k13(pass(0))
+bad = bad + k13(pass(1))
+bad = bad + k13(pass(0 - 1))
+bad = bad + k13(pass(1234567))
+bad = bad + k13(pass(0 - 98765432109))
+bad = bad + k13(pass(9223372036854775807))
+bad = bad + k13(pass(0 - 9223372036854775807))
+bad = bad + k13(pass(4611686018427387907))
+bad = bad + k14(pass(0))
+bad = bad + k14(pass(1))
+bad = bad + k14(pass(0 - 1))
+bad = bad + k14(pass(1234567))
+bad = bad + k14(pass(0 - 98765432109))
+bad = bad + k14(pass(9223372036854775807))
+bad = bad + k14(pass(0 - 9223372036854775807))
+bad = bad + k14(pass(4611686018427387907))
+bad = bad + k15(pass(0))
+bad = bad + k15(pass(1))
+bad = bad + k15(pass(0 - 1))
+bad = bad + k15(pass(1234567))
+bad = bad + k15(pass(0 - 98765432109))
+bad = bad + k15(pass(9223372036854775807))
+bad = bad + k15(pass(0 - 9223372036854775807))
+bad = bad + k15(pass(4611686018427387907))
+if bad != 0:
+   return 1
+say("constants ok")
+return 0

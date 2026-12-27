@@ -1,7 +1,7 @@
 name: Pre-v2 four-machine check
 on:
   push:
-    branches: [ci/pre-v2-verify]
+    branches: [ci/pre-v2-verify, ci/arm64-perf]
   workflow_dispatch:
 
 permissions:
@@ -40,6 +40,14 @@ jobs:
         run: python3 tests/ci_pre_v2.py boot ${{ matrix.arch }} seeds boot
       - name: Behaviour, size-limit, arena and unchanged-program tests
         run: python3 tests/ci_pre_v2.py test ${{ matrix.arch }} boot/tools boot
+      - name: Time the nine benchmarks on real ARM64 hardware
+        if: matrix.arch == 'arm64'
+        run: |
+          mkdir -p bench/toolchain
+          cp boot/tools/inq_checker boot/tools/inq_lex boot/tools/inq_parse boot/tools/inq_arm64 bench/toolchain/
+          cd bench
+          sha256sum bench.c run.sh toolchain/* tests/* > SHA256SUMS
+          sh run.sh 7
       - name: Build the Windows and macOS test programs
         if: matrix.arch == 'arm64'
         run: python3 tests/ci_pre_v2.py cross boot/tools cross
