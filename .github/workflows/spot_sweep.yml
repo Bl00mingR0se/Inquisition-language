@@ -1,10 +1,11 @@
-name: spot sweep timing
+name: spot combo search
 on:
   push:
     branches: [ci/spot-sweep]
 jobs:
-  sweep:
+  search:
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
         env:
@@ -13,7 +14,4 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - run: lscpu | grep -E "Model name|^CPU\(s\)"
-      - name: First pass
-        run: sh sweep/run.sh
-      - name: Second pass, to see whether a change repeats
-        run: sh sweep/run.sh
+      - run: sh sweep/search.sh
