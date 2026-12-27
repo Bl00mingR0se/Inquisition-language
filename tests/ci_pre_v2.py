@@ -333,6 +333,10 @@ def cross(tools, out):
         os.makedirs(d, exist_ok=True)
         items = list(arena_cases.cases(system))
         items += [("plain " + n, s, None, None) for n, s in PLAIN.items()]
+        # the Windows and macOS backends do their own float typing: run it there too
+        for n in ("test_item6_float.inq", "test_float_suffix.inq"):
+            with open(os.path.join(HERE, n), encoding="utf-8") as f:
+                items.append((n, f.read(), None, None))
         manifest = []
         for n, (name, src, want, text) in enumerate(items):
             exe = os.path.join(d, f"p{n}{ext}")
