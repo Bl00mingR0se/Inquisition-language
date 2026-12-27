@@ -1871,7 +1871,7 @@ fun emit_cset(ar, oid):
 # Off with --no-opt. ob(ar): +0 registers in use here, +8 their names, +80 name lengths,
 # +160 candidates, +168 1 = keep every local in memory, +184 last constant read,
 # +512 register of each local (0 = memory), +1536 where this expression starts,
-# +192 1 = this function uses f64, +1816 1 = it may call, +1808 locals in d20..d31, +200 this statement drops its value,
+# +192 1 = this function uses f64, +1816 1 = it may call, +1824 cached ra_shadowed, +1808 locals in d20..d31, +200 this statement drops its value,
 # +208 the call being closed is that whole statement, +2048 the open loops' condition tokens.
 # In a function with floats, an f64 local whose register is x2k uses d(8+k) instead.
 fun ob(ar):
@@ -1965,6 +1965,38 @@ fun ra_syscall(ar, j, ntok):
                ok = 1
    if ok == 0:
       store64(ob(ar) + 168, 1)
+   return 0
+
+# 1 if any function in the program carries the name of an inline built-in. A call to
+# it can be spelled many ways, so then no locals go in d20..d31 anywhere.
+fun ra_shadowed(ar):
+   o = ob(ar)
+   if load64(o + 1824) == 0:
+      store64(o + 1824, 1)
+      ntok = load64(ar + 2134016 + 72)
+      j = 0
+      cyc j + 1 < ntok:
+         # only words (1 a name, 4 a keyword): other tokens keep a line number where
+         # a word keeps its place in the source
+         k1 = tok_k(ar, j)
+         k2 = tok_k(ar, j + 1)
+         if (k1 == 1 or k1 == 4) and (k2 == 1 or k2 == 4):
+            if match_kw(ar + tok_o(ar, j), tok_l(ar, j), "fun") == 1:
+               if ra_inline(ar + tok_o(ar, j + 1), tok_l(ar, j + 1)) == 1:
+                  store64(o + 1824, 2)
+         j = j + 1
+   if load64(o + 1824) == 2:
+      return 1
+   return 0
+
+# 1 if the code from a to b has a bl or blr
+fun ra_has_bl(ar, a, b):
+   q = a
+   cyc q < b:
+      w = ob_word(ar, q)
+      if (w & 4227858432) == 2483027968 or (w & 4294966303) == 3594452992:
+         return 1
+      q = q + 4
    return 0
 
 fun ra_tokens(ar, a, b, w):
@@ -2081,7 +2113,7 @@ fun ra_scan(ar, i, nir):
    store64(o + 0, got)
    got = 0
    more = load64(o + 192)
-   if load64(o + 1816) == 1:
+   if load64(o + 1816) == 1 or ra_shadowed(ar) == 1:
       more = 0
    cyc more == 1:
       more = 0
@@ -6305,6 +6337,11 @@ fun compile_ir(ar):
                be_to_float(ar, ty_fnret(ar))
                emit_fn_epilogue(ar)
                patch_frame(ar)
+               # d20..d31 do not survive a call: never write a program that would lose them
+               if load64(ob(ar) + 1808) > 0:
+                  if ra_has_bl(ar, fn_off, load64(st + 0)) == 1:
+                     say("EMIT_FAIL call_with_locals_in_d20_d31")
+                     syscall(93, 9)
                in_f = 0
                store64(st + 88, 0)
                store64(ty_base(ar) + 16, 0)

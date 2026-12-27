@@ -1,0 +1,58 @@
+# A function of the program may carry a built-in's name. A call to it is still a
+# call, so the caller's float locals must survive it.
+# Returns 0 and prints "names ok" when right.
+
+fun load8(p):
+   b0: f64 = f64(p) + 100.0
+   b1: f64 = 101.0
+   b2: f64 = 102.0
+   b3: f64 = 103.0
+   b4: f64 = 104.0
+   b5: f64 = 105.0
+   b6: f64 = 106.0
+   b7: f64 = 107.0
+   b8: f64 = 108.0
+   b9: f64 = 109.0
+   b10: f64 = 110.0
+   b11: f64 = 111.0
+   b12: f64 = 112.0
+   b13: f64 = 113.0
+   b14: f64 = 114.0
+   b15: f64 = 115.0
+   return int(b0 + b1 + b2 + b3 + b4 + b5 + b6 + b7 + b8 + b9 + b10 + b11 + b12 + b13 + b14 + b15)
+
+mod m:
+   fun load64(p):
+      return load8(p)
+
+fun sum(k):
+   a0: f64 = 1.0
+   a1: f64 = 2.0
+   a2: f64 = 3.0
+   a3: f64 = 4.0
+   a4: f64 = 5.0
+   a5: f64 = 6.0
+   a6: f64 = 7.0
+   a7: f64 = 8.0
+   a8: f64 = 9.0
+   a9: f64 = 10.0
+   a10: f64 = 11.0
+   a11: f64 = 12.0
+   a12: f64 = 13.0
+   a13: f64 = 14.0
+   a14: f64 = 15.0
+   a15: f64 = 16.0
+   x = load8(k)
+   y = m.load64(k)
+   if x != 1721 or y != 1721:
+      return 0 - 1
+   return int(a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15)
+
+fun go():
+   if sum(1) != 136:
+      say("names: wrong")
+      return 1
+   say("names ok")
+   return 0
+
+return go()
