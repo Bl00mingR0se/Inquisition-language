@@ -19,6 +19,8 @@
 - `( )`, `[ ]`, and `{ }` must be properly nested and closed.
 - Values inside `( )`, `[ ]`, and `{ }` are separated by `,` commas (missing or double commas halt immediately).
 - Comparisons use `==`; single `=` inside an `if` header is rejected.
+- Operators, loosest first: `or`; `and`; `not`; the comparisons; `|`; `^`; `&`; `<<` `>>`; `+` `-`; `*` `/` `%`; then unary `-`, `+` and `~`.
+- `-x` negates (the same as `0 - x` for integers, and flips the sign of a float), `+x` is `x`, and `~x` flips every bit of an integer.
 
 ## Error Philosophy
 - All check errors are collected in a single pass.

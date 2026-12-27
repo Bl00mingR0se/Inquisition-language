@@ -554,6 +554,8 @@ fun emit_exit_rax(ar):
    return 0
 
 fun op_prec(oid):
+   if oid == 20 or oid == 21:
+      return 11
    if oid == 13:
       return 1
    if oid == 12:
@@ -1661,7 +1663,38 @@ fun ty_logic(ar, at):
    ty_set(ar, 0)
    return 0
 
-# called before an operator's code; returns 1 when float code was emitted
+# unary minus (20) and bitwise not (21); the operand is in rax
+fun unary_op(ar, oid, at):
+   t = ty_cur(ar)
+   if oid == 21:
+      if ty_isf(t) == 1:
+         emit_err(ar, at, "'~' needs an integer", 0, 0)
+      emit1(ar, 72)                   # not rax
+      emit1(ar, 247)
+      emit1(ar, 208)
+   else:
+      if t == 1 or t == 4:
+         emit1(ar, 72)                # btc rax, 63 (flip the sign)
+         emit1(ar, 15)
+         emit1(ar, 186)
+         emit1(ar, 248)
+         emit1(ar, 63)
+         return 0
+      if t == 2:
+         emit1(ar, 15)                # btc eax, 31
+         emit1(ar, 186)
+         emit1(ar, 248)
+         emit1(ar, 31)
+         return 0
+      emit1(ar, 72)                   # neg rax
+      emit1(ar, 247)
+      emit1(ar, 216)
+   # an integer literal stays a literal, so it can still become a float
+   if t != 3:
+      ty_set(ar, 0)
+   return 0
+
+# called before an operator's code; returns 1 when the operator's code is already emitted
 fun ty_binop(ar, oid):
    slot = load64(ar + 2134016 + 40)
    info = load64(ty_base(ar) + 16384 + slot * 8)
@@ -1669,6 +1702,9 @@ fun ty_binop(ar, oid):
    if oid == 19:
       ty_logic(ar, at)
       return 0
+   if oid == 20 or oid == 21:
+      unary_op(ar, oid, at)
+      return 1
    lt = info % 8
    rt = ty_cur(ar)
    cmp = 0
@@ -2350,6 +2386,21 @@ fun operator_tok(ar, i, expect_val):
       store64(ty_base(ar) + 16384 + ot * 8, o * 8)
       store64(ar + 2134016 + 40, ot + 1)
       return 1
+   # where a value is expected, - + and ~ are unary: they bind tighter than any binary operator
+   if expect_val == 1 and ln == 1 and tok_k(ar, i) == 5:
+      u = load8(ar + o)
+      if u == 43:
+         return 1
+      if u == 45 or u == 126:
+         un = 20
+         if u == 126:
+            un = 21
+         ot = load64(ar + 2134016 + 40)
+         store64(ar + 15040512 + ot * 16, 1)
+         store64(ar + 15040512 + ot * 16 + 8, un)
+         store64(ty_base(ar) + 16384 + ot * 8, o * 8)
+         store64(ar + 2134016 + 40, ot + 1)
+         return 1
    oid = op_id_from_tok(ar, i)
    if oid == 0:
       if tok_is(ar, i, 46) == 1:

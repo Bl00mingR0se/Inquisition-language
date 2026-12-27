@@ -1,0 +1,109 @@
+# unary -, + and ~ (and not): integers, floats, f32, literals, precedence
+fun pass(v):
+   return v
+
+fun neg(v):
+   return -v
+
+fun two(a, b):
+   return a * 100 + b
+
+bad = 0
+x = 5
+if -x != 0 - 5:
+   say("BAD unary")
+   bad = bad + 1
+if 0 - x != 0 - 5:
+   say("BAD zero-minus")
+   bad = bad + 1
+if -(x + 2) != 0 - 7:
+   say("BAD group")
+   bad = bad + 1
+if 10 - -x != 15:
+   say("BAD minus-minus")
+   bad = bad + 1
+if 3 * -x != 0 - 15 or -x * 3 != 0 - 15:
+   say("BAD times")
+   bad = bad + 1
+if -x + 1 != 0 - 4 or 1 + -x != 0 - 4:
+   say("BAD plus")
+   bad = bad + 1
+a = -5
+b=-x
+if a != b or a + x != 0:
+   say("BAD literal")
+   bad = bad + 1
+if pass(-x) != 0 - 5 or neg(7) != 0 - 7 or neg(-7) != 7:
+   say("BAD call")
+   bad = bad + 1
+if two(1, -x) != 95 or two(-x, 1) != 0 - 499:
+   say("BAD comma")
+   bad = bad + 1
+if -pass(3) != 0 - 3 or -neg(3) != 3:
+   say("BAD minus-call")
+   bad = bad + 1
+if - -x != 5 or -(-x) != 5:
+   say("BAD double")
+   bad = bad + 1
+if (-x >> 1) != ((0 - x) >> 1):
+   say("BAD binds-tighter-than-shift")
+   bad = bad + 1
+if x -1 != 4 or x-1 != 4 or x > -1 != 1:
+   say("BAD spacing")
+   bad = bad + 1
+if -x > 0:
+   say("BAD condition")
+   bad = bad + 1
+if not (-x < 0 and -x > -10):
+   say("BAD and")
+   bad = bad + 1
+i = 0
+cyc -i > -3:
+   i = i + 1
+if i != 3:
+   say("BAD loop")
+   bad = bad + 1
+m = -9223372036854775807 - 1
+if -m != m or 0 - m != m:
+   say("BAD min")
+   bad = bad + 1
+y = 1.5
+if -y != 0.0 - 1.5 or -(y * 2.0) != -3.0 or int(-y) != -1:
+   say("BAD float")
+   bad = bad + 1
+if not (-y < 0.0):
+   say("BAD float-compare")
+   bad = bad + 1
+q: f32 = 2.5
+if int(-q) != -2 or -q != 0.0 - q:
+   say("BAD f32")
+   bad = bad + 1
+zero = 0.0
+if bits(-zero) == 0 or bits(0.0 - zero) != 0:
+   say("BAD negative-zero")
+   bad = bad + 1
+# unary plus changes nothing
+if +x != 5 or +(x) * 2 != 10 or 3 * +x != 15 or x - +1 != 4 or x + +1 != 6 or - +x != -5 or + -x != -5:
+   say("BAD unary-plus")
+   bad = bad + 1
+if +y != 1.5 or +1.5 != y or int(+q) != 2:
+   say("BAD unary-plus-float")
+   bad = bad + 1
+# bitwise not
+if ~x != -6 or ~0 != -1 or ~-1 != 0 or ~~x != x or -~x != 6 or ~-x != 4:
+   say("BAD not-bits")
+   bad = bad + 1
+if (~x & 15) != 10 or (~x | 1) != -5 or ~(x + 1) != -7 or ~pass(0) != -1 or two(~x, ~x) != -606:
+   say("BAD not-bits-mixed")
+   bad = bad + 1
+# a negated integer literal is still a literal, so it can become a float
+if y * -2 != -3.0 or -2 * y != -3.0:
+   say("BAD literal-to-float")
+   bad = bad + 1
+h: f32 = -0.5
+if int(h * 4.0) != -2 or int(-h * 4.0) != 2:
+   say("BAD f32-literal")
+   bad = bad + 1
+if bad == 0:
+   say("UNARY_OK")
+return bad
