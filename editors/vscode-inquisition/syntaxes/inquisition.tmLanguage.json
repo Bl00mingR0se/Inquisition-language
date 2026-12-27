@@ -59,15 +59,19 @@
       "patterns": [
         {
           "name": "constant.numeric.hex.inquisition",
-          "match": "\\b0[xX][0-9a-fA-F]+\\b"
+          "match": "\\b0[xX][0-9a-fA-F](_?[0-9a-fA-F])*\\b"
+        },
+        {
+          "name": "constant.numeric.binary.inquisition",
+          "match": "\\b0[bB][01](_?[01])*\\b"
         },
         {
           "name": "constant.numeric.float.inquisition",
-          "match": "\\b[0-9]+(\\.[0-9]*([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)"
+          "match": "\\b[0-9](_?[0-9])*(\\.([0-9](_?[0-9])*)?([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)"
         },
         {
           "name": "constant.numeric.integer.inquisition",
-          "match": "\\b[0-9]+\\b"
+          "match": "\\b[0-9](_?[0-9])*\\b"
         }
       ]
     },

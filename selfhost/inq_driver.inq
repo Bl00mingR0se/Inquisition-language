@@ -181,12 +181,32 @@ fun argv_ptr(cb, nr, target_idx):
       cur = cur + 1
    return 0
 
+# the stages compile in.inq; they read the user's file name from in.name for their messages
+fun save_name(path):
+   if path == 0:
+      syscall(35, 0 - 100, "in.name", 0)
+      return 0
+   n = 0
+   cyc load8(path + n) != 0:
+      n = n + 1
+   from = path
+   if n > 1000:
+      from = path + n - 1000
+      n = 1000
+   fd = syscall(56, 0 - 100, "in.name", 577, 420)
+   if fd >= 0:
+      syscall(64, fd, from, n)
+      syscall(57, fd)
+   return 0
+
 fun dispatch_one(arena, copy_buf, arg_path, stage_name, tool_path):
    if arg_path != 0:
       rc_cp = copy_file(copy_buf, arg_path, stage_name, 420)
       if rc_cp != 0:
          say("DRIVER_FAIL read_in")
          return rc_cp
+      if streq_c(stage_name, "in.inq") == 1:
+         save_name(arg_path)
    return run_stage(arena, tool_path)
 
 # ---- command line: options go anywhere; the other words are source and output ----
@@ -465,35 +485,37 @@ fun main_driver():
          syscall(215, arena - 16384, 49152)
          return rc_cp
 
+   save_name(arg_in)
+
    rc0 = run_stage(arena, "./inq_checker")
    if rc0 != 0:
-      syscall(64, 1, "DRIVER_FAIL check rc=", 21)
+      put_s("Build halted at the check stage (rc=")
       print_u64(nbuf, rc0)
-      say("")
+      put_s("): no program was written.\n")
       syscall(215, arena - 16384, 49152)
       return rc0
 
    rc1 = run_stage(arena, "./inq_lex")
    if rc1 != 0:
-      syscall(64, 1, "DRIVER_FAIL lex rc=", 19)
+      put_s("Build halted at the lex stage (rc=")
       print_u64(nbuf, rc1)
-      say("")
+      put_s("): no program was written.\n")
       syscall(215, arena - 16384, 49152)
       return rc1
 
    rc2 = run_stage(arena, "./inq_parse")
    if rc2 != 0:
-      syscall(64, 1, "DRIVER_FAIL parse rc=", 21)
+      put_s("Build halted at the parse stage (rc=")
       print_u64(nbuf, rc2)
-      say("")
+      put_s("): no program was written.\n")
       syscall(215, arena - 16384, 49152)
       return rc2
 
    rc3 = spawn(arena, emitter, emitter_argv(o, arena + 13568, emitter))
    if rc3 != 0:
-      syscall(64, 1, "DRIVER_FAIL emit rc=", 20)
+      put_s("Build halted at the emit stage (rc=")
       print_u64(nbuf, rc3)
-      say("")
+      put_s("): no program was written.\n")
       syscall(215, arena - 16384, 49152)
       return rc3
 

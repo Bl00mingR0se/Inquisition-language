@@ -334,6 +334,14 @@ fun parse_u64(ar, off, n):
                         acc = acc * 16 + (c - 87)
                i = i + 1
             return acc
+         if c1 == 98 or c1 == 66:
+            i = 2
+            cyc i < n:
+               c = load8(ar + off + i)
+               if c == 48 or c == 49:
+                  acc = acc * 2 + (c - 48)
+               i = i + 1
+            return acc
    i = 0
    cyc i < n:
       c = load8(ar + off + i)
@@ -907,19 +915,145 @@ fun line_of(ar, at):
          line = line + 1
       i = i + 1
    return line
+# ---- errors: "Inquisition halt! file:line:col — reason", the line, a ^ and a hint ----
+fun diag_put(s):
+   syscall(1, 1, s, text_len(s))
+   return 0
+
+fun diag_ch(buf, c):
+   store8(buf + 40, c)
+   syscall(1, 1, buf + 40, 1)
+   return 0
+
+# writes v in decimal and returns how many digits it took
+fun diag_num(buf, v):
+   n = 0
+   cyc v >= 10:
+      q = v / 10
+      store8(buf + 31 - n, 48 + v - q * 10)
+      v = q
+      n = n + 1
+   store8(buf + 31 - n, 48 + v)
+   syscall(1, 1, buf + 31 - n, n + 1)
+   return n + 1
+
+fun diag_line(src, at):
+   line = 1
+   i = 0
+   cyc i < at:
+      if load8(src + i) == 10:
+         line = line + 1
+      i = i + 1
+   return line
+
+fun diag_start(src, at):
+   s = 0
+   i = 0
+   cyc i < at:
+      if load8(src + i) == 10:
+         s = i + 1
+      i = i + 1
+   return s
+
+# the column of byte 'at', counting characters (not bytes)
+fun diag_col(src, at):
+   col = 1
+   i = diag_start(src, at)
+   cyc i < at:
+      if (load8(src + i) & 192) != 128:
+         col = col + 1
+      i = i + 1
+   return col
+
+fun diag_where(buf, src, at):
+   diag_num(buf, diag_line(src, at))
+   diag_put(":")
+   diag_num(buf, diag_col(src, at))
+   return 0
+
+# "Inquisition halt! file:line:col — ", with the file name the driver saved
+fun diag_head(buf, src, at):
+   diag_put("Inquisition halt! ")
+   n = 0
+   fd = syscall(257, 0 - 100, "in.name", 0, 0)
+   if fd >= 0:
+      n = syscall(0, fd, buf + 64, 1024)
+      syscall(3, fd)
+   if n > 0:
+      syscall(1, 1, buf + 64, n)
+   else:
+      diag_put("in.inq")
+   diag_put(":")
+   diag_where(buf, src, at)
+   diag_put(" — ")
+   return 0
+
+# the source line holding 'at', then a ^ under it (a long line shows the part around it)
+fun diag_show(buf, src, at):
+   s = diag_start(src, at)
+   from = s
+   if at - s > 60:
+      from = at - 40
+      cyc (load8(src + from) & 192) == 128:
+         from = from - 1
+   to = from
+   c = load8(src + to)
+   cyc c != 0 and c != 10 and c != 13 and to - from < 80:
+      to = to + 1
+      c = load8(src + to)
+   cyc (load8(src + to) & 192) == 128:
+      to = to - 1
+   diag_put("\n ")
+   width = diag_num(buf, diag_line(src, at))
+   diag_put(" | ")
+   if from > s:
+      diag_put("...")
+   syscall(1, 1, src + from, to - from)
+   c = load8(src + to)
+   if c != 0 and c != 10 and c != 13:
+      diag_put("...")
+   diag_put("\n ")
+   k = 0
+   cyc k < width:
+      diag_put(" ")
+      k = k + 1
+   diag_put(" | ")
+   if from > s:
+      diag_put("   ")
+   i = from
+   cyc i < at:
+      c = load8(src + i)
+      if c == 9:
+         diag_ch(buf, 9)
+      else:
+         if (c & 192) != 128:
+            diag_put(" ")
+      i = i + 1
+   diag_put("^\n")
+   return 0
+
+fun diag_hint(h):
+   diag_put("  Hint: ")
+   diag_put(h)
+   diag_put("\n")
+   return 0
+
 fun emit_err_head(ar, at, no, nl):
-   put_text("EMIT_FAIL line ")
-   print_u64(ar + 2136064, line_of(ar, at))
-   put_text(": ")
+   diag_head(ar + 2136064, ar, at)
    if nl > 0:
       put_text("'")
       syscall(1, 1, ar + no, nl)
       put_text("' ")
    return 0
 fun emit_err(ar, at, msg, no, nl):
+   return emit_err_hint(ar, at, msg, no, nl, 0)
+# print the reason, the line with a ^ and a hint, then halt the build
+fun emit_err_hint(ar, at, msg, no, nl, hint):
    emit_err_head(ar, at, no, nl)
    put_text(msg)
-   say("")
+   diag_show(ar + 2136064, ar, at)
+   if hint != 0:
+      diag_hint(hint)
    syscall(60, 9)
    return 0
 fun arity_err(ar, no, nl, want, got):
@@ -928,7 +1062,8 @@ fun arity_err(ar, no, nl, want, got):
    print_u64(ar + 2136064, want)
    put_text(" argument(s) but is given ")
    print_u64(ar + 2136064, got)
-   say("")
+   diag_show(ar + 2136064, ar, no)
+   diag_hint("Match the parameters on its 'fun' line.")
    syscall(60, 9)
    return 0
 fun tok_is(ar, i, ch):
@@ -1275,7 +1410,7 @@ fun check_call(ar, no, nl, nargs):
       if nargs == 0:
          emit_err(ar, no, "needs at least one argument", no, nl)
       return 0
-   emit_err(ar, no, "is not a function in this program", no, nl)
+   emit_err_hint(ar, no, "is not a function in this program", no, nl, "Check the spelling, or define it with 'fun'.")
    return 0
 fun check_no_colon(ar, a, b):
    if b > a:
@@ -1389,7 +1524,7 @@ fun unset_err(ar, no, nl):
    if load64(ar + 2134016 + 88) == 1:
       if is_top_var(ar, no, nl) == 1:
          emit_err(ar, no, "is a top-level variable, which functions cannot read yet; pass it in", no, nl)
-   emit_err(ar, no, "is read before it has a value", no, nl)
+   emit_err_hint(ar, no, "is read before it has a value", no, nl, "Give it a value first, for example x = 0.")
    return 0
 fun check_read(ar, li):
    lt = ar + 29507584
@@ -1878,7 +2013,7 @@ fun fl_parse(ar, o, n):
          if dot == 1:
             emit_err(ar, o, "is not a number: two decimal points", o, n)
          dot = 1
-      else:
+      if c != 46 and c != 95:
          if nd > 0 or c != 48:
             nd = nd + 1
             if nd > 800:
@@ -2462,7 +2597,7 @@ fun operator_tok(ar, i, expect_val):
          emit_err(ar, o, "field access ('.') is not supported by this compiler yet", 0, 0)
       emit_err(ar, o, "is unexpected here", o, ln)
    if expect_val == 1:
-      emit_err(ar, o, "needs a value before it", o, ln)
+      emit_err_hint(ar, o, "needs a value before it", o, ln, "An operator takes a value on each side.")
    binary_op(ar, oid)
    return 1
 fun comma_tok(ar, o, expect_val):
@@ -2509,7 +2644,7 @@ fun emit_expr(ar, start, end_pos):
       prev_open = 0
       if expect_val == 0:
          if is_value_start(ar, i) == 1:
-            emit_err(ar, o, "needs an operator before it", o, ln)
+            emit_err_hint(ar, o, "needs an operator before it", o, ln, "Is a ',' or an operator missing here?")
       handled_top = 0
       if k == 5 and ln == 1 and load8(ar + o) == 58:
          if i + 1 != end_pos:
@@ -2635,10 +2770,7 @@ fun emit_expr(ar, start, end_pos):
    return 0
 
 fun report_undefined(ar, no, nl):
-   say("EMIT_FAIL undefined_function:")
-   syscall(1, 1, ar + no, nl)
-   say("")
-   syscall(60, 9)
+   emit_err_hint(ar, no, "is not a function in this program", no, nl, "Check the spelling, or define it with 'fun'.")
    return 0
 
 fun patch_call_table(ar):

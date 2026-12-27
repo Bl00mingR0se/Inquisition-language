@@ -1,0 +1,33 @@
+# number forms: decimal, 0x hex, 0b binary, '_' between digits, floats with '_'
+bad = 0
+if 0b1010 != 10 or 0B11 != 3 or 0b0 != 0 or 0b1111_0000 != 240:
+   say("BAD binary")
+   bad = bad + 1
+if 16_384 != 16384 or 1_000_000 != 1000000 or 16_383 + 1 != 16_384:
+   say("BAD underscores")
+   bad = bad + 1
+if 0xFF != 255 or 0xFF_FF != 65535 or 0XAb != 171 or 0x0000000000000000FF != 255:
+   say("BAD hex")
+   bad = bad + 1
+if (16_383 & 0x3FFF) != 16_383 or (0b1010 | 0b0101) != 15 or (1 << 0b100) != 16:
+   say("BAD masks")
+   bad = bad + 1
+if 18_446_744_073_709_551_615 != -1 or 0xFFFF_FFFF_FFFF_FFFF != -1:
+   say("BAD largest")
+   bad = bad + 1
+if 0b1111111111111111111111111111111111111111111111111111111111111111 != -1:
+   say("BAD 64-bit binary")
+   bad = bad + 1
+f = 1_000.5
+if f != 1000.5 or 2.5e-3 != 0.0025 or 1_0e2 != 1000.0 or 1_000.000_5 != 1000.0005:
+   say("BAD float")
+   bad = bad + 1
+n = 0
+cyc n < 0b11:
+   n = n + 1
+if n != 3:
+   say("BAD loop")
+   bad = bad + 1
+if bad == 0:
+   say("NUMBERS_OK")
+return bad

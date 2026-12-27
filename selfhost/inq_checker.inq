@@ -1,10 +1,12 @@
 # Copyright 2026 Bl00mingR0se
 # SPDX-License-Identifier: Apache-2.0
 # Apache License 2.0
-# Inquisition Self-Host: Syntax & Structure Checker v2 (ARM64 copy of inq_checker_x64.inq) (full parity w/ src/checker.rs)
+# Inquisition Self-Host: Syntax & Structure Checker v3 (ARM64 copy of inq_checker_x64.inq)
 # Reads 'in.inq' -> checks tabs, 3-space indent, balanced ()[]{}, block ':' headers,
-#   unexpected ';', double '::', single '=' in if/elif/cyc, extra ',', missing indent after ':'
-# Pure .inq | ARM64 Linux syscalls | Zero libc | Includes 'elif' | Max 50 errors/file
+#   unexpected ';', double '::', single '=' in if/elif/cyc, extra or missing ',', stray
+#   characters and missing indent after ':'. Each error shows file:line:col, the line with a ^
+#   under the spot and how to fix it, and any error halts the build. Max 50 errors/file.
+# Pure .inq | ARM64 Linux syscalls | Zero libc
 
 # Work buffers sit between locked 16 KB pages: a buffer that overflows stops the compiler with
 # a fault instead of silently overwriting the next one. (16 KB suits 4 KB and 16 KB page kernels.)
@@ -19,31 +21,14 @@ fun arena_map():
       return 0
    ar = base + 16384
    bad = open_rw(ar, 16384)   # delimiter stack
-   bad = bad + open_rw(ar + 32768, 16384)   # delimiter lines
-   bad = bad + open_rw(ar + 65536, 16384)   # number buffer
+   bad = bad + open_rw(ar + 32768, 16384)   # where each delimiter opened
+   bad = bad + open_rw(ar + 65536, 16384)   # number and file name buffer
    bad = bad + open_rw(ar + 98304, 16384)   # indent stack
    if bad > 0:
       # pages larger than 16 KB: use one unguarded block
       if syscall(226, base, 147456, 3) < 0:
          return 0
    return ar
-
-fun out_u64(dbuf, v):
-   if v == 0:
-      store8(dbuf, 48)
-      syscall(64, 1, dbuf, 1)
-      return 0
-   n = 0
-   cyc v > 0:
-      q = v / 10
-      r = v - q * 10
-      store8(dbuf + n, 48 + r)
-      n = n + 1
-      v = q
-   cyc n > 0:
-      n = n - 1
-      syscall(64, 1, dbuf + n, 1)
-   return 0
 
 fun eq_s(a, alen, b, blen):
    if alen != blen:
@@ -120,44 +105,361 @@ fun code_end(src, p, le):
                q = 0
       i = i + 1
    return le
+
 # words and symbols from other languages: returns the advice, or 0
 fun foreign_word(src, ws, wn, header, alone):
    if header == 1:
       if eq_s(src + ws, wn, "def", 3) == 1:
-         return "use 'fun' to define a function"
+         return "Use 'fun' to define a function."
       if eq_s(src + ws, wn, "while", 5) == 1 or eq_s(src + ws, wn, "for", 3) == 1:
-         return "use 'cyc' for loops"
+         return "Use 'cyc' for loops."
    if alone == 1:
       if eq_s(src + ws, wn, "break", 5) == 1:
-         return "use 'stop' to leave a loop"
+         return "Use 'stop' to leave a loop."
       if eq_s(src + ws, wn, "continue", 8) == 1:
-         return "use 'skip' to start the next pass"
+         return "Use 'skip' to start the next pass."
    return 0
+
 fun foreign_symbol(src, i, p, le):
    c = load8(src + i)
    if c == 33:
       if i + 1 >= le:
-         return "use 'not', not '!'"
+         return "Use 'not' ('!=' compares for not equal)."
       if load8(src + i + 1) != 61:
-         return "use 'not', not '!'"
+         return "Use 'not' ('!=' compares for not equal)."
    if i > p:
       if c == 38 and load8(src + i - 1) == 38:
-         return "use 'and', not '&&'"
+         return "Use 'and'."
       if c == 124 and load8(src + i - 1) == 124:
-         return "use 'or', not '||'"
+         return "Use 'or'."
    return 0
+
+# a character no part of the language uses (outside strings and comments)
+fun is_stray(c):
+   if c >= 128:
+      if (c & 192) == 128:
+         return 0
+      return 1
+   if c == 36 or c == 63 or c == 64 or c == 92 or c == 96 or c == 127:
+      return 1
+   if c < 32 and c != 9 and c != 13:
+      return 1
+   return 0
+
+# the end of the word or number that starts at i
+fun word_end(src, i, le):
+   digit = 0
+   c = load8(src + i)
+   if c >= 48 and c <= 57:
+      digit = 1
+   j = i + 1
+   done = 0
+   cyc done == 0:
+      if j >= le:
+         done = 1
+      else:
+         c = load8(src + j)
+         if is_ident_ch(c) == 1 or (c == 46 and digit == 1):
+            j = j + 1
+         else:
+            done = 1
+   return j
+
+# and, or, not and mod are operators, not values
+fun is_op_word(src, ws, wn):
+   if eq_s(src + ws, wn, "and", 3) == 1 or eq_s(src + ws, wn, "or", 2) == 1:
+      return 1
+   if eq_s(src + ws, wn, "not", 3) == 1 or eq_s(src + ws, wn, "mod", 3) == 1:
+      return 1
+   return 0
+
 fun text_len(p):
    n = 0
    cyc load8(p + n) != 0:
       n = n + 1
    return n
-fun report_err(dbuf, errs, line, msg, mlen):
+
+# ---- errors: "Inquisition halt! file:line:col — reason", the line, a ^ and a hint ----
+fun diag_put(s):
+   syscall(64, 1, s, text_len(s))
+   return 0
+
+fun diag_ch(buf, c):
+   store8(buf + 40, c)
+   syscall(64, 1, buf + 40, 1)
+   return 0
+
+# writes v in decimal and returns how many digits it took
+fun diag_num(buf, v):
+   n = 0
+   cyc v >= 10:
+      q = v / 10
+      store8(buf + 31 - n, 48 + v - q * 10)
+      v = q
+      n = n + 1
+   store8(buf + 31 - n, 48 + v)
+   syscall(64, 1, buf + 31 - n, n + 1)
+   return n + 1
+
+fun diag_line(src, at):
+   line = 1
+   i = 0
+   cyc i < at:
+      if load8(src + i) == 10:
+         line = line + 1
+      i = i + 1
+   return line
+
+fun diag_start(src, at):
+   s = 0
+   i = 0
+   cyc i < at:
+      if load8(src + i) == 10:
+         s = i + 1
+      i = i + 1
+   return s
+
+# the column of byte 'at', counting characters (not bytes)
+fun diag_col(src, at):
+   col = 1
+   i = diag_start(src, at)
+   cyc i < at:
+      if (load8(src + i) & 192) != 128:
+         col = col + 1
+      i = i + 1
+   return col
+
+fun diag_where(buf, src, at):
+   diag_num(buf, diag_line(src, at))
+   diag_put(":")
+   diag_num(buf, diag_col(src, at))
+   return 0
+
+# "Inquisition halt! file:line:col — ", with the file name the driver saved
+fun diag_head(buf, src, at):
+   diag_put("Inquisition halt! ")
+   n = 0
+   fd = syscall(56, 0 - 100, "in.name", 0, 0)
+   if fd >= 0:
+      n = syscall(63, fd, buf + 64, 1024)
+      syscall(57, fd)
+   if n > 0:
+      syscall(64, 1, buf + 64, n)
+   else:
+      diag_put("in.inq")
+   diag_put(":")
+   diag_where(buf, src, at)
+   diag_put(" — ")
+   return 0
+
+# the source line holding 'at', then a ^ under it (a long line shows the part around it)
+fun diag_show(buf, src, at):
+   s = diag_start(src, at)
+   from = s
+   if at - s > 60:
+      from = at - 40
+      cyc (load8(src + from) & 192) == 128:
+         from = from - 1
+   to = from
+   c = load8(src + to)
+   cyc c != 0 and c != 10 and c != 13 and to - from < 80:
+      to = to + 1
+      c = load8(src + to)
+   cyc (load8(src + to) & 192) == 128:
+      to = to - 1
+   diag_put("\n ")
+   width = diag_num(buf, diag_line(src, at))
+   diag_put(" | ")
+   if from > s:
+      diag_put("...")
+   syscall(64, 1, src + from, to - from)
+   c = load8(src + to)
+   if c != 0 and c != 10 and c != 13:
+      diag_put("...")
+   diag_put("\n ")
+   k = 0
+   cyc k < width:
+      diag_put(" ")
+      k = k + 1
+   diag_put(" | ")
+   if from > s:
+      diag_put("   ")
+   i = from
+   cyc i < at:
+      c = load8(src + i)
+      if c == 9:
+         diag_ch(buf, 9)
+      else:
+         if (c & 192) != 128:
+            diag_put(" ")
+      i = i + 1
+   diag_put("^\n")
+   return 0
+
+fun diag_hint(h):
+   diag_put("  Hint: ")
+   diag_put(h)
+   diag_put("\n")
+   return 0
+
+fun report_err(dbuf, errs, src, at, msg, hint):
    if errs < 50:
-      syscall(64, 1, "CHECK_ERR L", 11)
-      out_u64(dbuf, line)
-      syscall(64, 1, ": ", 2)
-      syscall(64, 1, msg, mlen)
-      syscall(64, 1, "\n", 1)
+      diag_head(dbuf, src, at)
+      diag_put(msg)
+      diag_show(dbuf, src, at)
+      if hint != 0:
+         diag_hint(hint)
+   return errs + 1
+
+fun report_comma(dbuf, errs, src, at):
+   return report_err(dbuf, errs, src, at, "Missing ',' between values.", "Add a ',' before this item.")
+
+fun report_foreign(dbuf, errs, src, at, n, hint):
+   if errs < 50:
+      diag_head(dbuf, src, at)
+      diag_put("'")
+      syscall(64, 1, src + at, n)
+      diag_put("' is not Inquisition.")
+      diag_show(dbuf, src, at)
+      diag_hint(hint)
+   return errs + 1
+
+# a closing bracket that does not match; op is the open one (0: none is open)
+fun report_close(dbuf, errs, src, at, op, open_at):
+   if errs < 50:
+      c = load8(src + at)
+      diag_head(dbuf, src, at)
+      if op == 0:
+         diag_put("Extra '")
+         diag_ch(dbuf, c)
+         diag_put("' with no matching opener.")
+         diag_show(dbuf, src, at)
+         diag_hint("Remove this closing bracket or add its opener.")
+      else:
+         diag_put("Found '")
+         diag_ch(dbuf, c)
+         diag_put("' but '")
+         diag_ch(dbuf, op)
+         diag_put("' opened at ")
+         diag_where(dbuf, src, open_at)
+         diag_put(" wasn't closed.")
+         diag_show(dbuf, src, at)
+         diag_put("  Hint: Use '")
+         diag_ch(dbuf, closer_of(op))
+         diag_put("' here (or close '")
+         diag_ch(dbuf, op)
+         diag_put("' first).\n")
+   return errs + 1
+
+fun report_unclosed(dbuf, errs, src, at, op):
+   if errs < 50:
+      diag_head(dbuf, src, at)
+      diag_put("'")
+      diag_ch(dbuf, op)
+      diag_put("' was never closed.")
+      diag_show(dbuf, src, at)
+      diag_put("  Hint: Add a matching '")
+      diag_ch(dbuf, closer_of(op))
+      diag_put("' for this '")
+      diag_ch(dbuf, op)
+      diag_put("'.\n")
+   return errs + 1
+
+fun report_grid(dbuf, errs, src, at, sp):
+   if errs < 50:
+      diag_head(dbuf, src, at)
+      diag_put("Found ")
+      diag_num(dbuf, sp)
+      diag_put(" leading spaces (not a multiple of 3).")
+      diag_show(dbuf, src, at)
+      r = sp - sp / 3 * 3
+      diag_put("  Hint: Remove ")
+      diag_num(dbuf, r)
+      diag_put(" space(s) or add ")
+      diag_num(dbuf, 3 - r)
+      diag_put(" space(s) to match the 3-space grid.\n")
+   return errs + 1
+
+fun report_jump(dbuf, errs, src, at, level, sp):
+   if errs < 50:
+      diag_head(dbuf, src, at)
+      diag_put("Jumped from ")
+      diag_num(dbuf, level)
+      diag_put(" to ")
+      diag_num(dbuf, sp)
+      diag_put(" spaces.")
+      diag_show(dbuf, src, at)
+      diag_put("  Hint: Indent one level at a time (")
+      diag_num(dbuf, level + 3)
+      diag_put(" spaces).\n")
+   return errs + 1
+
+fun report_dedent(dbuf, errs, src, at, sp, istk, itop):
+   if errs < 50:
+      diag_head(dbuf, src, at)
+      diag_put("Dedent to ")
+      diag_num(dbuf, sp)
+      diag_put(" spaces doesn't match any open block.")
+      diag_show(dbuf, src, at)
+      diag_put("  Hint: Expected one of ")
+      k = 0
+      cyc k <= itop:
+         if k > 0:
+            diag_put(", ")
+         diag_num(dbuf, load64(istk + k * 8))
+         k = k + 1
+      diag_put(" spaces.\n")
+   return errs + 1
+
+# a ':' header at hdr_at with no indented block; at == hdr_at means the file ended
+fun report_block(dbuf, errs, src, at, hdr_at):
+   if errs < 50:
+      diag_head(dbuf, src, at)
+      diag_put("Expected a 3-space indented block after ':' on line ")
+      diag_num(dbuf, diag_line(src, hdr_at))
+      diag_put(".")
+      diag_show(dbuf, src, at)
+      if at == hdr_at:
+         diag_hint("Add the block below this line, 3 spaces deeper.")
+      else:
+         diag_hint("Add 3 spaces before this line.")
+   return errs + 1
+
+fun report_string(dbuf, errs, src, at):
+   if errs < 50:
+      diag_head(dbuf, src, at)
+      diag_put("Unclosed string literal.")
+      diag_show(dbuf, src, at)
+      diag_put("  Hint: Add a closing ")
+      diag_ch(dbuf, load8(src + at))
+      diag_put(" before the end of line ")
+      diag_num(dbuf, diag_line(src, at))
+      diag_put(".\n")
+   return errs + 1
+
+fun report_colon(dbuf, errs, src, at, ws, wn):
+   if errs < 50:
+      diag_head(dbuf, src, at)
+      diag_put("'")
+      syscall(64, 1, src + ws, wn)
+      diag_put("' statement is missing ':'.")
+      diag_show(dbuf, src, at)
+      diag_hint("Add ':' at the end of this line.")
+   return errs + 1
+
+fun report_stray(dbuf, errs, src, at):
+   if errs < 50:
+      n = 1
+      c = load8(src + at + n)
+      cyc (c & 192) == 128:
+         n = n + 1
+         c = load8(src + at + n)
+      diag_head(dbuf, src, at)
+      diag_put("Unexpected character '")
+      syscall(64, 1, src + at, n)
+      diag_put("'.")
+      diag_show(dbuf, src, at)
+      diag_hint("Check for a stray symbol or typo on this line.")
    return errs + 1
 
 arena = arena_map()
@@ -166,7 +468,7 @@ if arena <= 0:
    return 1
 
 dstk_c = arena
-dstk_l = arena + 32768
+dstk_p = arena + 32768
 dbuf = arena + 65536
 
 fd = syscall(56, 0 - 100, "in.inq", 0, 0)
@@ -204,16 +506,14 @@ if in_ptr <= 0:
 dtop = 0
 deep = 0
 errs = 0
-line_no = 0
 pos = 0
 expect_indent = 0
 istk = arena + 98304
 itop = 0
 store64(istk, 0)
-expect_line = 0
+expect_at = 0
 
 cyc pos < in_sz:
-   line_no = line_no + 1
    ls = pos
    cyc pos < in_sz and load8(in_ptr + pos) != 10:
       pos = pos + 1
@@ -226,41 +526,47 @@ cyc pos < in_sz:
 
    sp = 0
    p = ls
+   tab_at = 0
    tab_hit = 0
    cyc p < le and (load8(in_ptr + p) == 32 or load8(in_ptr + p) == 9):
-      if load8(in_ptr + p) == 9:
+      if load8(in_ptr + p) == 9 and tab_hit == 0:
          tab_hit = 1
+         tab_at = p
       sp = sp + 1
       p = p + 1
 
    if p < le and load8(in_ptr + p) != 35:
       # indentation: one level (3 spaces) deeper after ':', otherwise back to a level that is open
+      grid = sp - sp / 3 * 3
       if dtop == 0 and tab_hit == 0:
+         if grid != 0:
+            errs = report_grid(dbuf, errs, in_ptr, p, sp)
          top = load64(istk + itop * 8)
-         if expect_indent == 1:
+         if expect_indent != 0:
             if sp > top:
-               if sp != top + 3:
-                  errs = report_err(dbuf, errs, line_no, "indented more than one level (3 spaces)", 39)
+               if sp != top + 3 and grid == 0:
+                  errs = report_jump(dbuf, errs, in_ptr, p, top, sp)
                if itop < 1000:
                   itop = itop + 1
                   store64(istk + itop * 8, sp)
             else:
-               errs = report_err(dbuf, errs, line_no, "expected 3-space indented block after ':'", 41)
+               if expect_indent == 1:
+                  errs = report_block(dbuf, errs, in_ptr, p, expect_at)
          else:
             if sp > top:
-               errs = report_err(dbuf, errs, line_no, "unexpected indent", 17)
+               if grid == 0:
+                  errs = report_err(dbuf, errs, in_ptr, p, "Unexpected indent.", "Only a line ending in ':' starts a deeper block.")
             else:
+               old_top = itop
                cyc itop > 0 and load64(istk + itop * 8) > sp:
                   itop = itop - 1
-               if load64(istk + itop * 8) != sp:
-                  errs = report_err(dbuf, errs, line_no, "indent matches no outer block", 29)
+               if load64(istk + itop * 8) != sp and grid == 0:
+                  errs = report_dedent(dbuf, errs, in_ptr, p, sp, istk, old_top)
          expect_indent = 0
 
       if tab_hit == 1:
-         errs = report_err(dbuf, errs, line_no, "tab indentation forbidden", 25)
-      else:
-         if dtop == 0 and (sp - (sp / 3) * 3) != 0:
-            errs = report_err(dbuf, errs, line_no, "indent not multiple of 3", 24)
+         expect_indent = 0
+         errs = report_err(dbuf, errs, in_ptr, tab_at, "Tab character found in indentation.", "Inquisition uses 3 spaces per indent (no tabs).")
 
       kw_s = p
       kw_e = p
@@ -289,29 +595,30 @@ cyc pos < in_sz:
             alone = 1
          tip = foreign_word(in_ptr, kw_s, kw_e - kw_s, header, alone)
          if tip != 0:
-            errs = report_err(dbuf, errs, line_no, tip, text_len(tip))
-            if header == 1 and dtop == 0:
-               expect_indent = 1
+            errs = report_foreign(dbuf, errs, in_ptr, kw_s, kw_e - kw_s, tip)
       if header == 1 and dtop == 0:
          expect_indent = 1
-         expect_line = line_no
+         expect_at = last
       in_cond = 0
-      is_blk = 0
       if kw_e > kw_s:
          if is_block_kw(in_ptr + kw_s, kw_e - kw_s) == 1:
-            is_blk = 1
             if load8(in_ptr + last) != 58:
-               errs = report_err(dbuf, errs, line_no, "block header missing ':'", 24)
+               errs = report_colon(dbuf, errs, in_ptr, last + 1, kw_s, kw_e - kw_s)
+               if dtop == 0:
+                  expect_indent = 2
             else:
                if dtop == 0:
                   expect_indent = 1
-                  expect_line = line_no
+                  expect_at = last
          if is_cond_kw(in_ptr + kw_s, kw_e - kw_s) == 1:
             in_cond = 1
 
+      line_dtop = dtop
       in_str = 0
       qch = 0
+      q_at = 0
       prev_ch = 0
+      prev_val = 0   # 1: a name (it may be called), 2: another value, both end a value
       i = p
       cyc i < le:
          c = load8(in_ptr + i)
@@ -321,71 +628,109 @@ cyc pos < in_sz:
             else:
                if c == qch:
                   in_str = 0
+                  prev_val = 2
                i = i + 1
          else:
             if c == 35:
                i = le
             else:
-               if c == 34 or c == 39:
-                  in_str = 1
-                  qch = c
-                  prev_ch = c
-               else:
-                  tip = foreign_symbol(in_ptr, i, p, le)
-                  if tip != 0:
-                     errs = report_err(dbuf, errs, line_no, tip, text_len(tip))
-                  if c == 59:
-                     errs = report_err(dbuf, errs, line_no, "unexpected ';'", 14)
-                  if c == 58 and prev_ch == 58:
-                     errs = report_err(dbuf, errs, line_no, "double '::' found", 17)
-                  if c == 58 and in_cond == 1:
-                     in_cond = 0
-                  if c == 61 and in_cond == 1:
-                     nxt = 0
-                     if i + 1 < le:
-                        nxt = load8(in_ptr + i + 1)
-                     if nxt != 61 and prev_ch != 61 and prev_ch != 33 and prev_ch != 60 and prev_ch != 62:
-                        errs = report_err(dbuf, errs, line_no, "single '=' in condition (did you mean '=='?)", 44)
-                  if c == 44:
-                     if prev_ch == 44 or prev_ch == 40 or prev_ch == 91 or prev_ch == 123:
-                        errs = report_err(dbuf, errs, line_no, "extra or misplaced ','", 22)
-                  if c == 40 or c == 91 or c == 123:
-                     if dtop < 500:
-                        store64(dstk_c + dtop * 8, c)
-                        store64(dstk_l + dtop * 8, line_no)
-                        dtop = dtop + 1
-                     else:
-                        if deep == 0:
-                           errs = report_err(dbuf, errs, line_no, "nesting deeper than 500", 23)
-                           deep = 1
+               if is_ident_ch(c) == 1:
+                  j = word_end(in_ptr, i, le)
+                  if is_op_word(in_ptr, i, j - i) == 1:
+                     prev_val = 0
                   else:
-                     if c == 41 or c == 93 or c == 125:
-                        if dtop == 0:
-                           errs = report_err(dbuf, errs, line_no, "unexpected closing delimiter", 28)
-                        else:
-                           dtop = dtop - 1
-                           op = load64(dstk_c + dtop * 8)
-                           if closer_of(op) != c:
-                              errs = report_err(dbuf, errs, line_no, "mismatched closing delimiter", 28)
-                  if c != 32 and c != 9:
+                     if dtop > 0 and prev_val != 0:
+                        errs = report_comma(dbuf, errs, in_ptr, i)
+                     prev_val = 1
+                     if c >= 48 and c <= 57:
+                        prev_val = 2
+                  prev_ch = load8(in_ptr + j - 1)
+                  i = j
+               else:
+                  if c == 34 or c == 39:
+                     if dtop > 0 and prev_val != 0:
+                        errs = report_comma(dbuf, errs, in_ptr, i)
+                     in_str = 1
+                     qch = c
+                     q_at = i
                      prev_ch = c
-               i = i + 1
+                  else:
+                     tip = foreign_symbol(in_ptr, i, p, le)
+                     if tip != 0:
+                        n = 1
+                        if c != 33:
+                           n = 2
+                        errs = report_foreign(dbuf, errs, in_ptr, i + 1 - n, n, tip)
+                     else:
+                        if is_stray(c) == 1:
+                           errs = report_stray(dbuf, errs, in_ptr, i)
+                     if c == 59:
+                        errs = report_err(dbuf, errs, in_ptr, i, "Unexpected ';'.", "Inquisition ends statements with newlines — remove ';' or split lines.")
+                     if c == 58 and prev_ch == 58:
+                        errs = report_err(dbuf, errs, in_ptr, i, "Double '::' found.", "Remove the extra ':'.")
+                     if c == 58 and in_cond == 1:
+                        in_cond = 0
+                     if c == 61 and in_cond == 1:
+                        nxt = 0
+                        if i + 1 < le:
+                           nxt = load8(in_ptr + i + 1)
+                        if nxt != 61 and prev_ch != 61 and prev_ch != 33 and prev_ch != 60 and prev_ch != 62:
+                           errs = report_err(dbuf, errs, in_ptr, i, "Single '=' used inside a condition.", "Did you mean '==' to compare values?")
+                     if c == 44:
+                        if prev_ch == 44 or prev_ch == 40 or prev_ch == 91 or prev_ch == 123:
+                           errs = report_err(dbuf, errs, in_ptr, i, "Extra or misplaced ','.", "Remove this ',' or add the missing value before it.")
+                     if c == 40 or c == 91 or c == 123:
+                        # a name may be followed by '(' or '[' (a call), any other value may not
+                        if dtop > 0 and prev_val != 0 and (prev_val != 1 or c == 123):
+                           errs = report_comma(dbuf, errs, in_ptr, i)
+                        if dtop < 500:
+                           store64(dstk_c + dtop * 8, c)
+                           store64(dstk_p + dtop * 8, i)
+                           dtop = dtop + 1
+                        else:
+                           if deep == 0:
+                              errs = report_err(dbuf, errs, in_ptr, i, "Nesting deeper than 500.", 0)
+                              deep = 1
+                     else:
+                        if c == 41 or c == 93 or c == 125:
+                           if dtop == 0:
+                              errs = report_close(dbuf, errs, in_ptr, i, 0, 0)
+                           else:
+                              dtop = dtop - 1
+                              op = load64(dstk_c + dtop * 8)
+                              if closer_of(op) != c:
+                                 errs = report_close(dbuf, errs, in_ptr, i, op, load64(dstk_p + dtop * 8))
+                     if c != 32 and c != 9:
+                        prev_ch = c
+                        prev_val = 0
+                        if c == 41 or c == 93 or c == 125:
+                           prev_val = 2
+                  i = i + 1
       if in_str == 1:
-         errs = report_err(dbuf, errs, line_no, "unterminated string", 19)
+         errs = report_string(dbuf, errs, in_ptr, q_at)
+         if dtop > line_dtop:
+            dtop = line_dtop
 
 cyc dtop > 0:
    dtop = dtop - 1
-   ol = load64(dstk_l + dtop * 8)
-   errs = report_err(dbuf, errs, ol, "unclosed opening delimiter", 26)
+   errs = report_unclosed(dbuf, errs, in_ptr, load64(dstk_p + dtop * 8), load64(dstk_c + dtop * 8))
 
 if expect_indent == 1:
-   errs = report_err(dbuf, errs, expect_line, "expected 3-space indented block before EOF", 42)
+   errs = report_block(dbuf, errs, in_ptr, expect_at, expect_at)
+
+if errs > 50:
+   diag_put("  ...and ")
+   diag_num(dbuf, errs - 50)
+   diag_put(" more error(s).\n")
+if errs > 0:
+   diag_put("CHECK FAIL: ")
+   diag_num(dbuf, errs)
+   diag_put(" error(s) found. Fix and retry.\n")
 
 syscall(215, in_room, in_sz + 16384)
 syscall(215, arena - 16384, 147456)
 
 if errs > 0:
-   say("CHECK FAIL")
    return 1
 
 say("CHECK OK")

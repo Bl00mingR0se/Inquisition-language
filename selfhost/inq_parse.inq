@@ -210,18 +210,134 @@ fun text_len(p):
    cyc load8(p + n) != 0:
       n = n + 1
    return n
-fun perr(src, at, msg):
+# ---- errors: "Inquisition halt! file:line:col — reason", the line, a ^ and a hint ----
+fun diag_put(s):
+   syscall(64, 1, s, text_len(s))
+   return 0
+
+fun diag_ch(buf, c):
+   store8(buf + 40, c)
+   syscall(64, 1, buf + 40, 1)
+   return 0
+
+# writes v in decimal and returns how many digits it took
+fun diag_num(buf, v):
+   n = 0
+   cyc v >= 10:
+      q = v / 10
+      store8(buf + 31 - n, 48 + v - q * 10)
+      v = q
+      n = n + 1
+   store8(buf + 31 - n, 48 + v)
+   syscall(64, 1, buf + 31 - n, n + 1)
+   return n + 1
+
+fun diag_line(src, at):
    line = 1
    i = 0
    cyc i < at:
       if load8(src + i) == 10:
          line = line + 1
       i = i + 1
-   syscall(64, 1, "PARSE_FAIL line ", 16)
-   print_u64(src + 2097472, line)
-   syscall(64, 1, ": ", 2)
-   syscall(64, 1, msg, text_len(msg))
-   say("")
+   return line
+
+fun diag_start(src, at):
+   s = 0
+   i = 0
+   cyc i < at:
+      if load8(src + i) == 10:
+         s = i + 1
+      i = i + 1
+   return s
+
+# the column of byte 'at', counting characters (not bytes)
+fun diag_col(src, at):
+   col = 1
+   i = diag_start(src, at)
+   cyc i < at:
+      if (load8(src + i) & 192) != 128:
+         col = col + 1
+      i = i + 1
+   return col
+
+fun diag_where(buf, src, at):
+   diag_num(buf, diag_line(src, at))
+   diag_put(":")
+   diag_num(buf, diag_col(src, at))
+   return 0
+
+# "Inquisition halt! file:line:col — ", with the file name the driver saved
+fun diag_head(buf, src, at):
+   diag_put("Inquisition parse halt! ")
+   n = 0
+   fd = syscall(56, 0 - 100, "in.name", 0, 0)
+   if fd >= 0:
+      n = syscall(63, fd, buf + 64, 1024)
+      syscall(57, fd)
+   if n > 0:
+      syscall(64, 1, buf + 64, n)
+   else:
+      diag_put("in.inq")
+   diag_put(":")
+   diag_where(buf, src, at)
+   diag_put(" — ")
+   return 0
+
+# the source line holding 'at', then a ^ under it (a long line shows the part around it)
+fun diag_show(buf, src, at):
+   s = diag_start(src, at)
+   from = s
+   if at - s > 60:
+      from = at - 40
+      cyc (load8(src + from) & 192) == 128:
+         from = from - 1
+   to = from
+   c = load8(src + to)
+   cyc c != 0 and c != 10 and c != 13 and to - from < 80:
+      to = to + 1
+      c = load8(src + to)
+   cyc (load8(src + to) & 192) == 128:
+      to = to - 1
+   diag_put("\n ")
+   width = diag_num(buf, diag_line(src, at))
+   diag_put(" | ")
+   if from > s:
+      diag_put("...")
+   syscall(64, 1, src + from, to - from)
+   c = load8(src + to)
+   if c != 0 and c != 10 and c != 13:
+      diag_put("...")
+   diag_put("\n ")
+   k = 0
+   cyc k < width:
+      diag_put(" ")
+      k = k + 1
+   diag_put(" | ")
+   if from > s:
+      diag_put("   ")
+   i = from
+   cyc i < at:
+      c = load8(src + i)
+      if c == 9:
+         diag_ch(buf, 9)
+      else:
+         if (c & 192) != 128:
+            diag_put(" ")
+      i = i + 1
+   diag_put("^\n")
+   return 0
+
+fun diag_hint(h):
+   diag_put("  Hint: ")
+   diag_put(h)
+   diag_put("\n")
+   return 0
+
+fun perr(src, at, msg):
+   buf = src + 2097472
+   diag_head(buf, src, at)
+   diag_put(msg)
+   diag_show(buf, src, at)
    syscall(93, 9)
    return 0
 fun tok_word(src, tbase, i, kw):

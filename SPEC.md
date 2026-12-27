@@ -23,11 +23,20 @@
 - `-x` negates (the same as `0 - x` for integers, and flips the sign of a float), `+x` is `x`, and `~x` flips every bit of an integer.
 
 ## Error Philosophy
-- All check errors are collected in a single pass.
-- Every error prints `file:line:col`, a plain-English reason, and a concrete hint, then exits with status code `1` to halt builds early.
+- Any error halts the compiler: the build stops at the first stage that finds one, no program is written, and the exit code is not zero.
+- The checker collects every error it can find in one pass (up to 50) before halting.
+- Each halt names `file:line:col` and the reason, shows the line with a `^` under the spot, and gives a hint where there is one:
+
+```
+Inquisition halt! demo.inq:4:9 — Missing ',' between values.
+ 4 | y = f(1 2)
+   |         ^
+  Hint: Add a ',' before this item.
+```
 
 ## Numbers
 - Integers are signed 64-bit. Floats are `f64` and `f32` (IEEE 754).
+- Integers can be written in decimal, hex (`0xFF`) or binary (`0b1010`). `_` may stand between any two digits (`16_384`, `0xFF_FF`), in floats too (`1_000.5`).
 - A number with a point or an exponent (`1.5`, `2e-3`) is a float. It is `f64`, or `f32` when it meets an `f32`.
 - `name: f64 = value` (or `f32`, `int`) fixes a variable's type. Without it, the first assignment does.
 - Parameters and results: `fun area(r: f64) -> f64:`. A parameter without a type is an integer.

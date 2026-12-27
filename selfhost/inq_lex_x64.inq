@@ -88,46 +88,227 @@ fun exponent_end(buf, n, pos):
       p = p + 1
    return p
 
-# does the number at p (n bytes) fit in 64 bits? (decimal or 0x hex; the code
-# generator range-checks floats)
-fun num_fits(p, n):
+# 1 if c is a digit of this base (2, 10 or 16)
+fun num_digit(c, base):
+   if base == 16:
+      return is_hexdig(c)
+   if base == 2:
+      if c == 48 or c == 49:
+         return 1
+      return 0
+   return is_digit(c)
+
+# 1 if the 20 significant digits at p are over 18446744073709551615
+fun over_u64(p, n):
+   top = "18446744073709551615"
+   d = 0
+   k = 0
+   cyc k < n:
+      c = load8(p + k)
+      if c != 95 and (d > 0 or c != 48):
+         b = load8(top + d)
+         if c < b:
+            return 0
+         if c > b:
+            return 1
+         d = d + 1
+      k = k + 1
+   return 0
+
+# what is wrong with the number at p (n bytes), or 0: decimal, 0x hex or 0b binary, '_' only
+# between digits, integers at most 64 bits (the code generator range-checks floats)
+fun num_problem(p, n):
+   base = 10
+   first = 0
    if n >= 2:
       if load8(p) == 48:
          c1 = load8(p + 1)
          if c1 == 120 or c1 == 88:
-            if n == 2:
-               return 0
-            i = 2
-            cyc i < n - 1 and load8(p + i) == 48:
-               i = i + 1
-            if n - i > 16:
-               return 0
-            return 1
-   k = 0
+            base = 16
+            first = 2
+         if c1 == 98 or c1 == 66:
+            base = 2
+            first = 2
+   if first >= n:
+      return 1
+   is_float = 0
+   digits = 0
+   k = first
    cyc k < n:
       c = load8(p + k)
-      if c == 46 or c == 101 or c == 69:
-         return 1
+      if c == 95:
+         if k == first or k + 1 >= n:
+            return 2
+         if num_digit(load8(p + k - 1), base) == 0 or num_digit(load8(p + k + 1), base) == 0:
+            return 2
+      else:
+         if base == 10 and (c == 46 or c == 101 or c == 69 or c == 43 or c == 45):
+            is_float = 1
+         else:
+            if num_digit(c, base) == 0:
+               return 3
+            if digits > 0 or c != 48:
+               digits = digits + 1
       k = k + 1
-   i = 0
-   cyc i < n - 1 and load8(p + i) == 48:
-      i = i + 1
-   len = n - i
-   if len < 20:
-      return 1
-   if len > 20:
+   if is_float == 1:
       return 0
-   top = "18446744073709551615"
+   if base == 2 and digits > 64:
+      return 4
+   if base == 16 and digits > 16:
+      return 4
+   if base == 10:
+      if digits > 20:
+         return 4
+      if digits == 20 and over_u64(p, n) == 1:
+         return 4
+   return 0
+
+fun text_len(p):
+   n = 0
+   cyc load8(p + n) != 0:
+      n = n + 1
+   return n
+
+# ---- errors: "Inquisition halt! file:line:col — reason", the line, a ^ and a hint ----
+fun diag_put(s):
+   syscall(1, 1, s, text_len(s))
+   return 0
+
+fun diag_ch(buf, c):
+   store8(buf + 40, c)
+   syscall(1, 1, buf + 40, 1)
+   return 0
+
+# writes v in decimal and returns how many digits it took
+fun diag_num(buf, v):
+   n = 0
+   cyc v >= 10:
+      q = v / 10
+      store8(buf + 31 - n, 48 + v - q * 10)
+      v = q
+      n = n + 1
+   store8(buf + 31 - n, 48 + v)
+   syscall(1, 1, buf + 31 - n, n + 1)
+   return n + 1
+
+fun diag_line(src, at):
+   line = 1
+   i = 0
+   cyc i < at:
+      if load8(src + i) == 10:
+         line = line + 1
+      i = i + 1
+   return line
+
+fun diag_start(src, at):
+   s = 0
+   i = 0
+   cyc i < at:
+      if load8(src + i) == 10:
+         s = i + 1
+      i = i + 1
+   return s
+
+# the column of byte 'at', counting characters (not bytes)
+fun diag_col(src, at):
+   col = 1
+   i = diag_start(src, at)
+   cyc i < at:
+      if (load8(src + i) & 192) != 128:
+         col = col + 1
+      i = i + 1
+   return col
+
+fun diag_where(buf, src, at):
+   diag_num(buf, diag_line(src, at))
+   diag_put(":")
+   diag_num(buf, diag_col(src, at))
+   return 0
+
+# "Inquisition halt! file:line:col — ", with the file name the driver saved
+fun diag_head(buf, src, at):
+   diag_put("Inquisition halt! ")
+   n = 0
+   fd = syscall(257, 0 - 100, "in.name", 0, 0)
+   if fd >= 0:
+      n = syscall(0, fd, buf + 64, 1024)
+      syscall(3, fd)
+   if n > 0:
+      syscall(1, 1, buf + 64, n)
+   else:
+      diag_put("in.inq")
+   diag_put(":")
+   diag_where(buf, src, at)
+   diag_put(" — ")
+   return 0
+
+# the source line holding 'at', then a ^ under it (a long line shows the part around it)
+fun diag_show(buf, src, at):
+   s = diag_start(src, at)
+   from = s
+   if at - s > 60:
+      from = at - 40
+      cyc (load8(src + from) & 192) == 128:
+         from = from - 1
+   to = from
+   c = load8(src + to)
+   cyc c != 0 and c != 10 and c != 13 and to - from < 80:
+      to = to + 1
+      c = load8(src + to)
+   cyc (load8(src + to) & 192) == 128:
+      to = to - 1
+   diag_put("\n ")
+   width = diag_num(buf, diag_line(src, at))
+   diag_put(" | ")
+   if from > s:
+      diag_put("...")
+   syscall(1, 1, src + from, to - from)
+   c = load8(src + to)
+   if c != 0 and c != 10 and c != 13:
+      diag_put("...")
+   diag_put("\n ")
    k = 0
-   cyc k < 20:
-      a = load8(p + i + k)
-      b = load8(top + k)
-      if a < b:
-         return 1
-      if a > b:
-         return 0
+   cyc k < width:
+      diag_put(" ")
       k = k + 1
-   return 1
+   diag_put(" | ")
+   if from > s:
+      diag_put("   ")
+   i = from
+   cyc i < at:
+      c = load8(src + i)
+      if c == 9:
+         diag_ch(buf, 9)
+      else:
+         if (c & 192) != 128:
+            diag_put(" ")
+      i = i + 1
+   diag_put("^\n")
+   return 0
+
+fun diag_hint(h):
+   diag_put("  Hint: ")
+   diag_put(h)
+   diag_put("\n")
+   return 0
+
+fun lex_halt(buf, src, at, msg, hint):
+   diag_head(buf, src, at)
+   diag_put(msg)
+   diag_show(buf, src, at)
+   diag_hint(hint)
+   return 0
+
+fun halt_number(buf, src, at, why):
+   if why == 1:
+      lex_halt(buf, src, at, "Number has no digits after its prefix.", "Write it like 0xFF or 0b1010.")
+   if why == 2:
+      lex_halt(buf, src, at, "'_' may only stand between two digits.", "Write numbers like 16_384 or 0xFF_FF.")
+   if why == 3:
+      lex_halt(buf, src, at, "Bad digit in this number.", "0x takes 0-9 and a-f; 0b takes only 0 and 1.")
+   if why == 4:
+      lex_halt(buf, src, at, "Number is over 64 bits.", "The largest is 18446744073709551615 (0xFFFFFFFFFFFFFFFF).")
+   return 0
 
 fun match_kw(ptr, n, kw):
    i = 0
@@ -300,6 +481,7 @@ fun lex_file(arena):
    rec = arena + 2130240
    istk = arena + 2130944
    nbuf = arena + 2130432
+   ebuf = arena + 2132000
    store64(istk, 0)
    itop = 0
    tok_cnt = 0
@@ -313,6 +495,7 @@ fun lex_file(arena):
          spaces = spaces + 1
          pos = pos + 1
       if pos < nread and load8(arena + pos) == 9:
+         lex_halt(ebuf, arena, pos, "Tab character found in indentation.", "Inquisition uses 3 spaces per indent (no tabs).")
          syscall(3, fd_out)
          return 10
       # Skip empty or comment-only lines
@@ -324,6 +507,7 @@ fun lex_file(arena):
             line = line + 1
       else:
          if (spaces % 3) != 0:
+            lex_halt(ebuf, arena, pos, "Indentation is not a multiple of 3 spaces.", "Inquisition uses 3 spaces per indent.")
             syscall(3, fd_out)
             return 11
          cur = load64(istk + itop * 8)
@@ -331,6 +515,7 @@ fun lex_file(arena):
             itop = itop + 1
             if itop >= 64:
                say("LEX_FAIL indent_depth_63")
+               lex_halt(ebuf, arena, pos, "Blocks are nested more than 63 deep.", "Move the inner blocks into a function.")
                syscall(3, fd_out)
                return 12
             store64(istk + itop * 8, spaces)
@@ -371,9 +556,7 @@ fun lex_file(arena):
                               pos = pos + 1
                         # a string ends on its own line; a missing quote must not swallow the code below it
                         if load8(arena + pos) != q or pos >= nread:
-                           syscall(1, 1, "LEX_FAIL unterminated string on line ", 37)
-                           print_u64(nbuf, line)
-                           say("")
+                           lex_halt(ebuf, arena, start - 1, "Unclosed string literal.", "Add the closing quote before the end of the line.")
                            syscall(3, fd_out)
                            return 13
                         tlen = pos - start
@@ -394,18 +577,20 @@ fun lex_file(arena):
                         else:
                            if is_digit(c) == 1:
                               start = pos
-                              if c == 48 and pos + 1 < nread and (load8(arena + pos + 1) == 120 or load8(arena + pos + 1) == 88):
+                              c1 = 0
+                              if pos + 1 < nread:
+                                 c1 = load8(arena + pos + 1)
+                              if c == 48 and (c1 == 120 or c1 == 88 or c1 == 98 or c1 == 66):
                                  pos = pos + 2
-                                 cyc pos < nread and is_hexdig(load8(arena + pos)) == 1:
+                                 cyc pos < nread and is_alnum(load8(arena + pos)) == 1:
                                     pos = pos + 1
                               else:
-                                 cyc pos < nread and (is_digit(load8(arena + pos)) == 1 or load8(arena + pos) == 46):
+                                 cyc pos < nread and (is_digit(load8(arena + pos)) == 1 or load8(arena + pos) == 46 or load8(arena + pos) == 95):
                                     pos = pos + 1
                                  pos = exponent_end(arena, nread, pos)
-                              if num_fits(arena + start, pos - start) == 0:
-                                 syscall(1, 1, "LEX_FAIL number has no digits or is over 64 bits on line ", 57)
-                                 print_u64(nbuf, line)
-                                 say("")
+                              why = num_problem(arena + start, pos - start)
+                              if why != 0:
+                                 halt_number(ebuf, arena, start, why)
                                  syscall(3, fd_out)
                                  return 13
                               emit_tok(fd_out, rec, 2, start, pos - start)
