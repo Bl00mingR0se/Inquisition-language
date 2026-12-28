@@ -554,7 +554,7 @@ fun write_elf_hdr_so(buf, code_end, ro_off, ro_seg_end, note_off, relro_off, sh_
    put_u64(buf, 504, 8)
    return 576
 
-fun write_so_dynamic(buf, dyn_off, dynstr_va, dynstr_sz, dynsym_va, hash_va):
+fun write_so_dynamic(buf, dyn_off, dynstr_va, dynstr_sz, dynsym_va, hash_va, init_va):
    put_u64(buf, dyn_off + 0, 14)
    put_u64(buf, dyn_off + 8, 1)
    put_u64(buf, dyn_off + 16, 4)
@@ -573,9 +573,11 @@ fun write_so_dynamic(buf, dyn_off, dynstr_va, dynstr_sz, dynsym_va, hash_va):
    put_u64(buf, dyn_off + 120, 8)
    put_u64(buf, dyn_off + 128, 1879048187)
    put_u64(buf, dyn_off + 136, 1)
-   put_u64(buf, dyn_off + 144, 0)
-   put_u64(buf, dyn_off + 152, 0)
-   return 160
+   put_u64(buf, dyn_off + 144, 12)
+   put_u64(buf, dyn_off + 152, init_va)
+   put_u64(buf, dyn_off + 160, 0)
+   put_u64(buf, dyn_off + 168, 0)
+   return 176
 
 fun put_dyn(buf, off, tag, val):
    put_u64(buf, off, tag)
@@ -1632,13 +1634,61 @@ fun emit_ro_addr(ar, rd, ro_off):
    emit_movk16(ar, rd, 0)
    return 0
 
-fun emit_arm64_canary_load_x16(ar):
-   # x16 = 0x5A3C96E1F0B4D287 ^ x19 (ASLR-mixed stack guard)
-   emit_movz(ar, 16, 53895)
-   emit_movk16(ar, 16, 61620)
-   emit_movk32(ar, 16, 38625)
-   emit_movk48(ar, 16, 23100)
-   emit32(ar, 3390243344)
+# ---- signed return addresses ---------------------------------------------------
+# PAC does nothing on phones older than ARMv8.3, so each frame also carries
+# key ^ sp ^ return address, checked before the function returns. The key is random
+# per run and sits on its own page, read-only once filled. No register or
+# per-thread setup, so C callbacks, threads and libraries work unchanged.
+# 51728 and 51712 are blank words that become "adrp x16/x0, key page" at the end.
+fun emit_ret_sig_prologue(ar):
+   emit32(ar, 51728)
+   emit32(ar, 4181721616)                 # ldr x16, [x16]
+   emit32(ar, 3390243344)                 # eor x16, x16, x19
+   emit32(ar, 3390964240)                 # eor x16, x16, x30
+   emit32(ar, 3573751839)                 # nop
+   return 0
+
+fun emit_ret_sig_epilogue(ar):
+   emit32(ar, 4181723057)                 # ldr x17, [x29, #8]: the saved return address
+   emit32(ar, 51728)
+   emit32(ar, 4181721616)                 # ldr x16, [x16]
+   emit32(ar, 3390243344)                 # eor x16, x16, x19
+   emit32(ar, 3390112272)                 # eor x16, x16, x17
+   return 0
+
+# getrandom into the key page, then mprotect it read-only; either failing stops here
+fun emit_key_init(ar):
+   emit32(ar, 51712)
+   emit32(ar, 3531604225)                 # mov x1, #8
+   emit32(ar, 3531603970)                 # mov x2, #0
+   emit32(ar, 3531612872)                 # mov x8, #278 (getrandom)
+   emit32(ar, 3556769793)                 # svc #0
+   emit32(ar, 4043317279)                 # cmp x0, #8
+   emit32(ar, 1409286208)                 # b.eq +8
+   emit32(ar, 3559568736)                 # brk #0x55ab
+   emit32(ar, 51712)
+   emit32(ar, 3532128257)                 # mov x1, #16384
+   emit32(ar, 3531604002)                 # mov x2, #1 (PROT_READ)
+   emit32(ar, 3531611208)                 # mov x8, #226 (mprotect)
+   emit32(ar, 3556769793)                 # svc #0
+   emit32(ar, 3019898944)                 # cbz x0, +8
+   emit32(ar, 3559568736)                 # brk #0x55ab
+   return 0
+
+# Put the key page past the RELRO data, in the same writable segment (no file bytes),
+# and point every blank adrp at it. memsz_at is that segment's p_memsz in the header.
+fun place_key(ar, code_start, code_end, relro_off, relro_len, memsz_at):
+   elf = ar + 6602752
+   span = ((relro_len + 16383) / 16384) * 16384
+   key = relro_off + span
+   put_u64(elf, memsz_at, span + 16384)
+   pos = code_start
+   cyc pos < code_end:
+      w = load32_u(elf, pos)
+      if w == 51728 or w == 51712:
+         d = key / 4096 - pos / 4096
+         put_u32(elf, pos, 2415919104 + (d % 4) * 536870912 + ((d / 4) % 524288) * 32 + (w - 51712))
+      pos = pos + 4
    return 0
 
 fun note_frame_site(ar, canary_pos, add_pos):
@@ -1832,7 +1882,7 @@ fun lf_shrink(ar, fn_off):
    q = body
    found = 0
    cyc q < end and found == 0:
-      if load32_u(code, q) == 3533328624:
+      if load32_u(code, q) == 4181723057:
          found = 1
       else:
          q = q + 4
@@ -1885,8 +1935,8 @@ fun emit_fn_prologue(ar):
    p = emit32(ar, 3508552703)
    store64(st + 144, p)
    emit32(ar, 2432697331)
-   # stack-protector canary: str x16, [x19, #2048]
-   emit_arm64_canary_load_x16(ar)
+   # signed return address: str x16, [x19, #2048]
+   emit_ret_sig_prologue(ar)
    p = emit32(ar, 4177789552)
    store64(st + 152, p)
    ra_prologue(ar)
@@ -1894,8 +1944,8 @@ fun emit_fn_prologue(ar):
 
 fun emit_fn_epilogue(ar):
    ra_restore(ar)
-   # stack-protector canary verify: ldr x17, [x19, #2048]; cmp x16, x17; b.eq +8; brk #0x55aa
-   emit_arm64_canary_load_x16(ar)
+   # verify: ldr x17, [x19, #2048]; cmp x16, x17; b.eq +8; brk #0x55aa
+   emit_ret_sig_epilogue(ar)
    ldr_pos = emit32(ar, 4181983857)
    emit32(ar, 3943760415)
    emit32(ar, 1409286208)
@@ -6614,6 +6664,9 @@ fun compile_ir(ar):
    store64(st + 112, 0)
    top_pos = emit32(ar, 3508536319)
    emit32(ar, 2432697331)
+   # a library has no entry: its key is filled by DT_INIT instead
+   if load64(st + 128) == 0:
+      emit_key_init(ar)
 
    i = 0
    in_f = 0
@@ -6686,6 +6739,13 @@ fun compile_ir(ar):
    uw_region(ar, 0)
    emit_import_stubs(ar)
    emit_arena_helpers(ar)
+   # DT_INIT of a shared library: fill the return-signing key before any export runs
+   if load64(st + 128) == 1:
+      uw_region(ar, 0)
+      store64(st + 376, load64(st + 0))
+      emit32(ar, 3573752927)                 # bti c
+      emit_key_init(ar)
+      emit32(ar, 3596551104)                 # ret
    patch_call_table(ar)
    patch_ro_table(ar)
    return 0
@@ -6949,7 +7009,7 @@ fun main_arm64():
          rela_off = ((so_ro_end + 7) / 8) * 8
          so_ro_end = rela_off + so_imps * 24
          # NEEDED per library, SONAME HASH STRTAB STRSZ SYMTAB SYMENT RELA RELASZ RELAENT BIND_NOW FLAGS FLAGS_1 NULL
-         dyn_len = (so_libs + 13) * 16
+         dyn_len = (so_libs + 14) * 16
          got_len = so_imps * 8
       uw_off = ((so_ro_end + 7) / 8) * 8
       relro_off = ((uw_off + uw_len + 16383) / 16384) * 16384
@@ -7123,7 +7183,7 @@ fun main_arm64():
             put_u32(elf, hash_off + 8 + so_nbucket * 4 + si * 4, prev_idx)
          fi = fi + 1
       if so_imps == 0:
-         write_so_dynamic(elf, relro_off, dynstr_off, so_dynstr_len, dynsym_off, hash_off)
+         write_so_dynamic(elf, relro_off, dynstr_off, so_dynstr_len, dynsym_off, hash_off, load64(st + 376))
       else:
          dp = relro_off
          li = 0
@@ -7142,6 +7202,7 @@ fun main_arm64():
          dp = put_dyn(elf, dp, 24, 0)
          dp = put_dyn(elf, dp, 30, 8)
          dp = put_dyn(elf, dp, 1879048187, 1)
+         dp = put_dyn(elf, dp, 12, load64(st + 376))
          dp = put_dyn(elf, dp, 0, 0)
       str_off = relro_off + dyn_len + got_len
       sp = str_off
@@ -7268,6 +7329,7 @@ fun main_arm64():
       store64(so_info + 8, dyn_len)
       store64(so_info + 16, shnum)
       write_elf_hdr_so(elf, code_end, ro_off, so_ro_end, note_off, relro_off, sh_off, so_info)
+      place_key(ar, code_start, code_end, relro_off, load64(so_info), 272)
       total_sz = uw_apply(ar, elf, uw_off, total_sz)
       fd_so = syscall(56, 0 - 100, "out.so.part", 577, 493)
       if fd_so < 0:
@@ -7554,6 +7616,7 @@ fun main_arm64():
       put_u64(elf, sh_off + 752, 1)
       total_sz = sh_off + 768
       write_elf_hdr_imp(elf, code_end, ro_off, imp_ro_end, note_off, imp_relro_off, imp_relro_len, sh_off)
+      place_key(ar, code_start, code_end, imp_relro_off, imp_relro_len, 328)
       total_sz = uw_apply(ar, elf, uw_off, total_sz)
       fd_out = syscall(56, 0 - 100, "out.elf.part", 577, 493)
       if fd_out < 0:
@@ -7744,6 +7807,7 @@ fun main_arm64():
       put_u64(elf, sh_off + 560, 1)
       total_sz = sh_off + 576
       write_elf_hdr_bionic(elf, code_end, ro_off, ro_len, sh_off, relro_off)
+      place_key(ar, code_start, code_end, relro_off, dyn_len, 328)
    else:
       write_dyn_bind_now(elf, relro_off)
       str_off = relro_off + dyn_len
@@ -7960,10 +8024,12 @@ fun main_arm64():
          put_u64(elf, sh_off2 + 560, 4)
          total_sz = sh_off2 + 576
          write_elf_hdr_pie(elf, code_end, ro_off, ro_len, sh_off2, relro_off)
+         place_key(ar, code_start, code_end, relro_off, 64, 216)
          put_u16(elf, 60, 9)
       else:
          total_sz = sh_off + 384
          write_elf_hdr_pie(elf, code_end, ro_off, ro_len, sh_off, relro_off)
+         place_key(ar, code_start, code_end, relro_off, 64, 216)
 
    total_sz = uw_apply(ar, elf, uw_off, total_sz)
    fd_out = syscall(56, 0 - 100, "out.elf.part", 577, 493)
