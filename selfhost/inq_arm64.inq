@@ -2874,6 +2874,7 @@ fun ob_fbinop(ar, oid):
 fun ob_const(ar, pos, lo):
    v = 0
    n = 0
+   ones = 0   # what a movn base already holds in the halfwords movk replaced
    q = pos - 4
    go = 1
    cyc go == 1:
@@ -2885,29 +2886,41 @@ fun ob_const(ar, pos, lo):
          if m == 3531603968:
             store64(ob(ar) + 184, v + imm)
             return n + 1
+         if m == 2457862144:
+            store64(ob(ar) + 184, v - ones - imm - 1)
+            return n + 1
          if m == 4070572032:
             v = v + imm * 65536
+            ones = ones + 65535 * 65536
             go = 1
          if m == 4072669184:
             v = v + imm * 65536 * 65536
+            ones = ones + 65535 * 65536 * 65536
             go = 1
          if m == 4074766336:
             v = v + imm * 65536 * 65536 * 65536
+            ones = ones + 65535 * 65536 * 65536 * 65536
             go = 1
          n = n + 1
          q = q - 4
    return 0
 
 fun ob_emit_const(ar, rd, v):
-   emit_movz(ar, rd, v & 65535)
+   # a negative value starts from all ones (movn), so 0xffff halfwords cost nothing
+   fill = 0
+   if v < 0:
+      fill = 65535
+      emit32(ar, 2457862144 + (65535 - (v & 65535)) * 32 + rd)
+   else:
+      emit_movz(ar, rd, v & 65535)
    c = (v >> 16) & 65535
-   if c != 0:
+   if c != fill:
       emit_movk16(ar, rd, c)
    c = (v >> 32) & 65535
-   if c != 0:
+   if c != fill:
       emit_movk32(ar, rd, c)
    c = (v >> 48) & 65535
-   if c != 0:
+   if c != fill:
       emit_movk48(ar, rd, c)
    return 0
 
