@@ -2426,6 +2426,8 @@ fun ra_inline(p, n):
       return 1
    if match_kw(p, n, "f32") == 1 or match_kw(p, n, "as_f32") == 1:
       return 1
+   if match_kw(p, n, "bits") == 1:
+      return 1
    if match_kw(p, n, "load8") == 1 or match_kw(p, n, "load64") == 1:
       return 1
    if match_kw(p, n, "store8") == 1 or match_kw(p, n, "store64") == 1:
@@ -2497,7 +2499,10 @@ fun ra_tokens(ar, a, b, w):
             if tok_is(ar, j + 1, 40) == 1:
                other = 1
                if ra_inline(ar + tok_o(ar, j), tok_l(ar, j)) == 0:
-                  store64(ob(ar) + 1816, 1)
+                  # a call inside a loop keeps the scratch banks off; any other
+                  # call saves and reloads them around itself
+                  if w > 1:
+                     store64(ob(ar) + 1816, 1)
                if match_kw(ar + tok_o(ar, j), tok_l(ar, j), "syscall") == 1:
                   ra_syscall(ar, j, ntok)
          if match_kw(ar + tok_o(ar, j), tok_l(ar, j), "f64") == 1 or match_kw(ar + tok_o(ar, j), tok_l(ar, j), "as_f64") == 1:
@@ -2511,6 +2516,48 @@ fun ra_tokens(ar, a, b, w):
          if ty_is_float_text(ar, tok_o(ar, j), tok_l(ar, j)) == 1:
             store64(ob(ar) + 192, 1)
       j = j + 1
+   return 0
+
+# The calling convention (AAPCS64) leaves x11..x15 and d20..d31 to the caller:
+# store the locals living there before a call (load = 0), fetch them back after it
+fun ra_around_call(ar, load):
+   cnt = load64(ar + 2134016 + 24)
+   li = 0
+   cyc li < cnt:
+      r = reg_of(ar, li)
+      if r >= 11 and r <= 15:
+         if load == 1:
+            emit32(ar, 4181721696 + li * 1024 + r)      # ldr x, [x19, #slot]
+         else:
+            emit32(ar, 4177527392 + li * 1024 + r)      # str x, [x19, #slot]
+      if r >= 32:
+         if load == 1:
+            emit32(ar, 4248830560 + li * 1024 + r - 12) # ldr d, [x19, #slot]
+         else:
+            emit32(ar, 4244636256 + li * 1024 + r - 12) # str d, [x19, #slot]
+      li = li + 1
+   return 0
+
+fun ra_calls(ar, a, b):
+   n = 0
+   q = a
+   cyc q < b:
+      w = ob_word(ar, q)
+      if (w & 4227858432) == 2483027968 or (w & 4294966303) == 3594452992:
+         n = n + 1
+      q = q + 4
+   # a call to a later function is still a blank word: it is on the fix-up list
+   k = load64(ar + 38584320) - 1
+   cyc k >= 0 and load64(ar + 38584328 + k * 24) >= a:
+      if load64(ar + 38584328 + k * 24) < b:
+         n = n + 1
+      k = k - 1
+   return n
+
+# close a region opened with ra_around_call(ar, 0) and count the calls it covers
+fun ra_after_call(ar, from):
+   store64(ob(ar) + 2016, load64(ob(ar) + 2016) + ra_calls(ar, from, load64(ar + 2134016 + 0)))
+   ra_around_call(ar, 1)
    return 0
 
 fun ra_weight(d):
@@ -2531,6 +2578,7 @@ fun ra_scan(ar, i, nir):
    store64(o + 1808, 0)
    store64(o + 1816, 0)
    store64(o + 1912, 0)
+   store64(o + 2016, 0)
    if opt_on(ar) == 0:
       return 0
    irb = ar + 2392064
@@ -4051,8 +4099,11 @@ fun plan_program_end(ar):
 # bl to a runtime helper (arena_*), or with id 0 to the end of the program
 fun arena_call(ar, id):
    # bl to a helper; a zero name length marks it for patch_call_table
+   from = load64(ar + 2134016 + 0)
+   ra_around_call(ar, 0)
    cpos = emit32(ar, 3573751839)
    record_call_patch(ar, cpos, id, 0)
+   ra_after_call(ar, from)
    return 0
 
 fun emit_arena_builtin(ar, name_off, name_len):
@@ -4331,11 +4382,14 @@ fun emit_user_call(ar, name_off, name_len, nargs):
    else:
       emit_pop_args(ar, nargs)
    target = find_fn(ar, name_off, name_len)
+   from = load64(ar + 2134016 + 0)
+   ra_around_call(ar, 0)
    if target >= 0:
       emit_bl(ar, target)
    else:
       cpos = emit32(ar, 3573751839)
       record_call_patch(ar, cpos, name_off, name_len)
+   ra_after_call(ar, from)
    if nargs > 8:
       emit_drop_stack(ar, area + 16 * nargs)
    return 0
@@ -4528,7 +4582,10 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
          n = nargs - 1
          area = emit_stack_args(ar, n)
          emit32(ar, 4181722096 + ((area + 16 * n) / 8) * 1024)   # ldr x16, [sp, ...] : the address
+         from = load64(ar + 2134016 + 0)
+         ra_around_call(ar, 0)
          emit32(ar, 3594453504)                                  # blr x16
+         ra_after_call(ar, from)
          emit_drop_stack(ar, area + 16 * (n + 1))
          return 0
       k = nargs - 1
@@ -4536,7 +4593,10 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
          emit32(ar, 4165011424 + (k - 1))
          k = k - 1
       emit32(ar, 4165011424 + 16)
+      from = load64(ar + 2134016 + 0)
+      ra_around_call(ar, 0)
       emit32(ar, 3594453504)
+      ra_after_call(ar, from)
       return 0
    if match_kw(ar + name_off, name_len, "syscall") == 1:
       if nargs > 7:
@@ -5477,8 +5537,11 @@ fun ty_marshal(ar, no, nl, na, base):
    if area > 0:
       emit32(ar, 3506439167 + area * 1024)         # sub sp, sp, #area
    ty_marshal_walk(ar, na, base, area)
+   from = load64(ar + 2134016 + 0)
+   ra_around_call(ar, 0)
    cpos = emit32(ar, 3573751839)                   # bl, patched to the import
    record_call_patch(ar, cpos, no, nl)
+   ra_after_call(ar, from)
    emit_drop_stack(ar, area + 16 * na)
    return 0
 
@@ -7028,8 +7091,8 @@ fun compile_ir(ar):
                patch_frame(ar)
                lf_shrink(ar, fn_off)
                # d20..d31 do not survive a call: never write a program that would lose them
-               if load64(ob(ar) + 1808) > 0:
-                  if ra_has_bl(ar, fn_off, load64(st + 0)) == 1:
+               if load64(ob(ar) + 1808) > 0 or load64(ob(ar) + 1912) > 0:
+                  if ra_calls(ar, fn_off, load64(st + 0)) != load64(ob(ar) + 2016):
                      say("EMIT_FAIL call_with_locals_in_d20_d31")
                      syscall(93, 9)
                in_f = 0
