@@ -2126,7 +2126,7 @@ fun lf_pending(ar, fn_off):
 
 fun lf_shrink(ar, fn_off):
    st = ar + 2134016
-   if opt_on(ar) == 0 or ra_dsaved(ar) != 0 or load64(ob(ar) + 1808) != 0:
+   if opt_on(ar) == 0 or ra_dsaved(ar) != 0 or load64(ob(ar) + 1808) != 0 or load64(ob(ar) + 1912) != 0:
       return 0
    # a call to a later function, a function's address and a text literal are blank
    # words until the end of the program: a function holding one keeps its frame.
@@ -2374,7 +2374,7 @@ fun freg_of(ar, li):
    r = reg_of(ar, li)
    if r >= 32:
       return r - 12
-   if r == 0 or r > 27 or load64(ob(ar) + 192) == 0:
+   if r < 20 or r > 27 or load64(ob(ar) + 192) == 0:
       return 0
    if ty_local(ar, li) != 1:
       return 0
@@ -2429,6 +2429,16 @@ fun ra_inline(p, n):
    if match_kw(p, n, "load8") == 1 or match_kw(p, n, "load64") == 1:
       return 1
    if match_kw(p, n, "store8") == 1 or match_kw(p, n, "store64") == 1:
+      return 1
+   if match_kw(p, n, "load16") == 1 or match_kw(p, n, "load32") == 1:
+      return 1
+   if match_kw(p, n, "loads8") == 1 or match_kw(p, n, "loads16") == 1 or match_kw(p, n, "loads32") == 1:
+      return 1
+   if match_kw(p, n, "store16") == 1 or match_kw(p, n, "store32") == 1:
+      return 1
+   if match_kw(p, n, "fload32") == 1 or match_kw(p, n, "fload64") == 1:
+      return 1
+   if match_kw(p, n, "fstore32") == 1 or match_kw(p, n, "fstore64") == 1:
       return 1
    return 0
 
@@ -2520,6 +2530,7 @@ fun ra_scan(ar, i, nir):
    store64(o + 192, 0)
    store64(o + 1808, 0)
    store64(o + 1816, 0)
+   store64(o + 1912, 0)
    if opt_on(ar) == 0:
       return 0
    irb = ar + 2392064
@@ -2610,6 +2621,29 @@ fun ra_scan(ar, i, nir):
          got = got + 1
          more = 1
    store64(o + 1808, got)
+   # a function that calls nothing has x11..x15 free for its next busiest locals.
+   # x9 and x10 stay scratch.
+   got = 0
+   more = 1
+   if load64(o + 1816) == 1 or ra_shadowed(ar) == 1:
+      more = 0
+   cyc more == 1:
+      more = 0
+      best = 0 - 1
+      top = 2
+      k = 0
+      cyc k < n:
+         if load64(cand + k * 24 + 16) > top:
+            top = load64(cand + k * 24 + 16)
+            best = k
+         k = k + 1
+      if best >= 0 and got < 5:
+         store64(o + 1920 + got * 8, load64(cand + best * 24))
+         store64(o + 1968 + got * 8, load64(cand + best * 24 + 8))
+         store64(cand + best * 24 + 16, 0)
+         got = got + 1
+         more = 1
+   store64(o + 1912, got)
    return 0
 
 fun ra_reg_for(ar, off, ln):
@@ -2624,6 +2658,11 @@ fun ra_reg_for(ar, off, ln):
    cyc i < load64(o + 1808):
       if streq_src(ar, load64(o + 1600 + i * 8), load64(o + 1704 + i * 8), off, ln) == 1:
          return 32 + i
+      i = i + 1
+   i = 0
+   cyc i < load64(o + 1912):
+      if streq_src(ar, load64(o + 1920 + i * 8), load64(o + 1968 + i * 8), off, ln) == 1:
+         return 11 + i
       i = i + 1
    return 0
 
@@ -2650,6 +2689,10 @@ fun ra_prologue(ar):
    j = 0
    cyc j < load64(ob(ar) + 1808):
       emit32(ar, 2657551328 + 20 + j)
+      j = j + 1
+   j = 0
+   cyc j < load64(ob(ar) + 1912):
+      emit32(ar, 2854159328 + 11 + j)             # mov x1j, xzr
       j = j + 1
    return 0
 
@@ -2904,6 +2947,9 @@ fun ob_next_temp(ar, a, b):
          if u > t:
             t = u
       q = q + 4
+   # x11..x15 hold locals in this function
+   if load64(ob(ar) + 1912) > 0 and t > 10:
+      return 32
    return t
 
 fun ob_ult(a, b):
@@ -3144,6 +3190,29 @@ fun opt_binop(ar, oid):
    ob_binop_reg(ar, oid, rn, rm)
    return 1
 
+# ((v & 0xffffffff) ^ 0x80000000) - 0x80000000, a 32-bit int kept in 64 bits, is sxtw
+fun ob_fold_sext32(ar):
+   st = ar + 2134016
+   pos = load64(st + 0)
+   lo = load64(ob(ar) + 1536)
+   at = pos - 28
+   if opt_on(ar) == 0 or at < lo:
+      return 0
+   w = ob_word(ar, at)
+   if (w & 4294966303) != 2453699584:          # and x0, xN, #0xffffffff
+      return 0
+   if ob_word(ar, at + 4) != 3531603969 or ob_word(ar, at + 8) != 4071620609:
+      return 0
+   if ob_word(ar, at + 12) != 3389063168 or ob_word(ar, at + 16) != 3531603969:
+      return 0
+   if ob_word(ar, at + 20) != 4071620609 or ob_word(ar, pos - 4) != 3405840384:
+      return 0
+   if ob_lands(ar, lo, pos) == 1:
+      return 0
+   store64(st + 0, at)
+   emit32(ar, 2470476800 + (w & 992))          # sxtw x0, wN
+   return 0
+
 # 1 when w's only effect is to write x0, so it may write another register instead
 fun ob_writes_x0(w):
    if (w & 31) != 0:
@@ -3350,6 +3419,8 @@ fun emit_binop(ar, oid):
       emit_cset(ar, 6)
       return 0
    if opt_binop(ar, oid) == 1:
+      if oid == 2:
+         ob_fold_sext32(ar)
       return 0
    # Right operand is in x0, left operand was pushed to stack
    emit32(ar, 4165011425)
@@ -5060,6 +5131,17 @@ fun be_f2i(ar, t):
    return 0
 
 fun be_zext32(ar):
+   # an f32 result and a 32-bit load have already cleared the top half
+   pos = load64(ar + 2134016 + 0)
+   if opt_on(ar) == 1 and pos - 8 >= load64(ob(ar) + 1536):
+      w = ob_word(ar, pos - 4)
+      done = 0
+      if w == 505806848 or w == 704644064:
+         done = 1
+      if (w & 4290773023) == 3107979264 or (w & 4292873247) == 3093301248:
+         done = 1
+      if done == 1 and ob_lands(ar, load64(ob(ar) + 1536), pos) == 0:
+         return 0
    emit32(ar, 704644064)           # mov w0, w0
    return 0
 
@@ -5096,7 +5178,12 @@ fun be_operand(ar, jt, t, xr, fr):
             emit32(ar, 2657550336 + 32 * xr + fr)  # fmov d, x
    else:
       if t == 2:
-         emit32(ar, 505872384 + 32 * xr + fr)      # fmov s, w
+         at = load64(ar + 2134016 + 0)
+         if opt_on(ar) == 1 and xr == 0 and at - 4 >= load64(ob(ar) + 1536) and ob_word(ar, at - 4) == 505806848 and ob_lands(ar, load64(ob(ar) + 1536), at) == 0:
+            store64(ar + 2134016 + 0, at - 4)
+            emit32(ar, 505430016 + fr)             # fmov s, s0
+         else:
+            emit32(ar, 505872384 + 32 * xr + fr)   # fmov s, w
       if t == 3:
          emit32(ar, 2653028352 + 32 * xr + fr)     # scvtf s, x
    return 0
@@ -5113,7 +5200,12 @@ fun ob_sbinop(ar, oid, lt, rt):
    t = ob_next_dtemp(ar, push, pos)
    if t >= 32:
       return 0
-   put_u32(ar + 6602752, push, 2657550336 + t)      # fmov dt, x0
+   # a left operand that was just an f32 result stays in the float registers
+   if push - 4 >= load64(ob(ar) + 1536) and ob_word(ar, push - 4) == 505806848:
+      put_u32(ar + 6602752, push - 4, 3573751839)
+      put_u32(ar + 6602752, push, 509624320 + t)    # fmov dt, d0
+   else:
+      put_u32(ar + 6602752, push, 2657550336 + t)   # fmov dt, x0
    be_operand(ar, 2, rt, 0, 1)
    if oid >= 6 and oid <= 11:
       emit32(ar, 505421824 + 65536 + t * 32)         # fcmp st, s1
