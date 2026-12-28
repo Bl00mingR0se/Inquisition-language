@@ -1800,9 +1800,29 @@ fun lf_word(mp, w):
       out = out + (d - ra) * 1024
    return out
 
+fun lf_pending(ar, fn_off):
+   n = load64(ar + 38584320)
+   if n > 0:
+      if load64(ar + 38584328 + (n - 1) * 24) >= fn_off:
+         return 1
+   n = load64(ar + 30064640)
+   if n > 0:
+      if load64(ar + 30064648 + (n - 1) * 24) >= fn_off:
+         return 1
+   n = load64(ar + 2134016 + 56)
+   if n > 0:
+      if load64(ar + 36470784 + (n - 1) * 16) >= fn_off:
+         return 1
+   return 0
+
 fun lf_shrink(ar, fn_off):
    st = ar + 2134016
    if opt_on(ar) == 0 or ra_dsaved(ar) != 0 or load64(ob(ar) + 1808) != 0:
+      return 0
+   # a call to a later function, a function's address and a text literal are blank
+   # words until the end of the program: a function holding one keeps its frame.
+   # Each list grows in code order, so its last entry tells.
+   if lf_pending(ar, fn_off) == 1:
       return 0
    code = ar + 6602752
    saved = ra_saved(ar)
@@ -1821,22 +1841,22 @@ fun lf_shrink(ar, fn_off):
    fin = q - saved * 4
    if fin < body or (fin - body) / 4 > 64:
       return 0
-   # [0] registers given out, [1..7] what each stands for, then the new words
-   mp = ar + 2140160 + 2064
+   # [0] registers given out, [1..7] what each stands for
+   mp = ob(ar) + 1840
    store64(mp, 0)
+   # first see that every word may stay, then write them: a new word always lands
+   # before the one it is made from
    n = 0
    q = body
    cyc q < fin:
-      w = lf_word(mp, load32_u(code, q))
-      if w < 0:
+      if lf_word(mp, load32_u(code, q)) < 0:
          return 0
-      store64(mp + 64 + n * 8, w)
       n = n + 1
       q = q + 4
    put_u32(code, fn_off, 3573752927)
    i = 0
    cyc i < n:
-      put_u32(code, fn_off + 4 + i * 4, load64(mp + 64 + i * 8))
+      put_u32(code, fn_off + 4 + i * 4, lf_word(mp, load32_u(code, body + i * 4)))
       i = i + 1
    put_u32(code, fn_off + 4 + n * 4, 3596551104)
    store64(st + 0, fn_off + 8 + n * 4)
