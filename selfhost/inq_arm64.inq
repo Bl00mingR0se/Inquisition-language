@@ -2822,6 +2822,16 @@ fun opt_binop(ar, oid):
       if kind == 3:
          emit32(ar, w + 1)
          rm = 1
+   # left + a * b and left - a * b are one instruction: madd, msub
+   if (oid == 1 or oid == 2) and rm == 0 and ob_lands(ar, lo, pos) == 0:
+      m = ob_word(ar, pos - 4)
+      if (m & 4292934687) == 2600500224:
+         fused = 2600468480
+         if oid == 2:
+            fused = 2600501248
+         store64(st + 0, pos - 4)
+         emit32(ar, fused + (m & 2032608) + rn * 1024)
+         return 1
    ob_binop_reg(ar, oid, rn, rm)
    return 1
 
