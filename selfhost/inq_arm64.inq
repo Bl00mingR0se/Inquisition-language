@@ -1675,10 +1675,250 @@ fun emit_key_init(ar):
    emit32(ar, 3559568736)                 # brk #0x55ab
    return 0
 
+# ---- drop the check where the return address cannot be overwritten -------------
+# Every function is emitted signed. This pass then removes the signing from a function
+# when neither it nor anything it calls can write memory outside its own frame: no
+# store through any other register, no svc, no blr, no jump out of the function.
+# Anything it does not recognise counts as a write. Libraries, and programs that name
+# syscall, extern, thread_start or thread_join, keep every check: there another thread
+# or a signal handler could do the writing.
+fun sig_other_writers(ar):
+   # a library: its host may have threads
+   if load64(ar + 2134016 + 128) != 0:
+      return 1
+   ntok = load64(ar + 2134016 + 72)
+   j = 0
+   cyc j < ntok:
+      k = tok_k(ar, j)
+      if k == 1 or k == 4:
+         p = ar + tok_o(ar, j)
+         n = tok_l(ar, j)
+         if match_kw(p, n, "syscall") == 1 or match_kw(p, n, "extern") == 1:
+            return 1
+         if match_kw(p, n, "thread_start") == 1 or match_kw(p, n, "thread_join") == 1:
+            return 1
+      j = j + 1
+   return 0
+
+# the function table: +0 start, +8 1 = may write outside its own frame
+fun sig_tab(ar):
+   return ar + 29556736
+
+# keeps the starts sorted and unique; -1 when the table is full
+fun sig_add(ar, n, start):
+   t = sig_tab(ar)
+   lo = 0
+   hi = n
+   cyc lo < hi:
+      mid = (lo + hi) / 2
+      if load64(t + mid * 16) < start:
+         lo = mid + 1
+      else:
+         hi = mid
+   if lo < n and load64(t + lo * 16) == start:
+      return n
+   if n >= 4000:
+      return 0 - 1
+   i = n
+   cyc i > lo:
+      store64(t + i * 16, load64(t + i * 16 - 16))
+      i = i - 1
+   store64(t + lo * 16, start)
+   return n + 1
+
+fun sig_find(ar, n, start):
+   t = sig_tab(ar)
+   lo = 0
+   hi = n
+   cyc lo < hi:
+      mid = (lo + hi) / 2
+      if load64(t + mid * 16) < start:
+         lo = mid + 1
+      else:
+         hi = mid
+   if lo < n and load64(t + lo * 16) == start:
+      return lo
+   return 0 - 1
+
+# where the branch at q goes; bits is the width of its offset, at bit `low`
+fun sig_target(q, w, low, bits):
+   off = (w >> low) & ((1 << bits) - 1)
+   if off >= (1 << (bits - 1)):
+      off = off - (1 << bits)
+   return q + off * 4
+
+# 1 when the load or store word w cannot change anything outside this frame
+fun sig_memory_ok(w):
+   rn = (w >> 5) & 31
+   own = 0
+   if rn == 19 or rn == 31:
+      own = 1
+   vec = (w >> 26) & 1
+   opc = (w >> 22) & 3
+   store = 0
+   if opc == 0 or (vec == 1 and opc == 2):
+      store = 1
+   # [rn, #imm]
+   if (w & 989855744) == 956301312:
+      if store == 1 and own == 0:
+         return 0
+      return 1
+   # unscaled, pre / post index, register offset (bit 21 also marks the atomics)
+   if (w & 989855744) == 939524096:
+      if (w & 2097152) != 0 and (w & 3072) != 2048:
+         return 0
+      if store == 1:
+         if rn != 31 or (w & 2097152) != 0:
+            return 0
+      return 1
+   # pairs
+   if (w & 973078528) == 671088640:
+      if (w & 4194304) == 0 and own == 0:
+         return 0
+      return 1
+   # literal loads
+   if (w & 989855744) == 402653184:
+      return 1
+   return 0
+
+# 0 when the word at q of a function starting at a and ending before b writes nothing
+# outside its frame and stays inside it, apart from calls (those are followed later)
+fun sig_word_dirty(code, q, a, b):
+   w = load32_u(code, q)
+   # blank words for "adrp x16, key page"
+   if w == 51728:
+      return 0
+   if (w & 167772160) == 134217728:
+      return 1 - sig_memory_ok(w)
+   # data processing, on general or float registers
+   if (w & 469762048) == 268435456 or (w & 234881024) == 167772160 or (w & 234881024) == 234881024:
+      return 0
+   if (w & 469762048) != 335544320:
+      return 1
+   to = 0 - 1
+   if (w & 4227858432) == 2483027968:          # bl
+      return 0
+   if (w & 4227858432) == 335544320:           # b
+      to = sig_target(q, w, 0, 26)
+   if (w & 4278190096) == 1409286144:          # b.cond
+      to = sig_target(q, w, 5, 19)
+   if (w & 2113929216) == 872415232:           # cbz, cbnz
+      to = sig_target(q, w, 5, 19)
+   if (w & 2113929216) == 905969664:           # tbz, tbnz
+      to = sig_target(q, w, 5, 14)
+   if to != 0 - 1:
+      if to < a or to >= b:
+         return 1
+      return 0
+   # ret, brk, hints
+   if w == 3596551104 or (w & 4292870175) == 3558866944 or (w & 4294963231) == 3573751839:
+      return 0
+   return 1
+
+# nothing falls from this function into the next one
+fun sig_ends(code, a, b):
+   q = b - 4
+   cyc q > a and load32_u(code, q) == 3573751839:
+      q = q - 4
+   w = load32_u(code, q)
+   if w == 3596551104 or (w & 4292870175) == 3558866944 or (w & 4227858432) == 335544320:
+      return 1
+   return 0
+
+fun sig_strip(code, a, b):
+   q = a
+   cyc q + 36 <= b:
+      w = load32_u(code, q)
+      # prologue: adrp, ldr, eor, eor, nop, str
+      if w == 51728 and load32_u(code, q + 8) == 3390243344 and load32_u(code, q + 12) == 3390964240:
+         k = 0
+         cyc k < 6:
+            put_u32(code, q + k * 4, 3573751839)
+            k = k + 1
+      # epilogue: ldr x17, adrp, ldr, eor, eor, ldr, cmp, b.eq, brk
+      if w == 4181723057 and load32_u(code, q + 4) == 51728 and load32_u(code, q + 16) == 3390112272:
+         k = 0
+         cyc k < 9:
+            put_u32(code, q + k * 4, 3573751839)
+            k = k + 1
+      q = q + 4
+   return 0
+
+fun sig_elide(ar, code_start, code_end):
+   if opt_on(ar) == 0 or sig_other_writers(ar) == 1:
+      return 0
+   code = ar + 6602752
+   n = sig_add(ar, 0, code_start)
+   q = code_start
+   cyc q < code_end:
+      w = load32_u(code, q)
+      s = 0 - 1
+      if w == 3573752927:
+         s = q
+      if (w & 4227858432) == 2483027968:
+         s = sig_target(q, w, 0, 26)
+      if s >= code_start and s < code_end:
+         n = sig_add(ar, n, s)
+         if n < 0:
+            return 0
+      q = q + 4
+   t = sig_tab(ar)
+   i = 0
+   cyc i < n:
+      a = load64(t + i * 16)
+      b = code_end
+      if i + 1 < n:
+         b = load64(t + i * 16 + 16)
+      dirty = 1 - sig_ends(code, a, b)
+      q = a
+      cyc q < b and dirty == 0:
+         dirty = sig_word_dirty(code, q, a, b)
+         q = q + 4
+      store64(t + i * 16 + 8, dirty)
+      i = i + 1
+   # a caller of a function that writes is no safer than that function
+   more = 1
+   cyc more == 1:
+      more = 0
+      i = 0
+      cyc i < n:
+         if load64(t + i * 16 + 8) == 0:
+            a = load64(t + i * 16)
+            b = code_end
+            if i + 1 < n:
+               b = load64(t + i * 16 + 16)
+            q = a
+            cyc q < b:
+               w = load32_u(code, q)
+               if (w & 4227858432) == 2483027968:
+                  c = sig_find(ar, n, sig_target(q, w, 0, 26))
+                  bad = 0
+                  if c < 0:
+                     bad = 1
+                  else:
+                     bad = load64(t + c * 16 + 8)
+                  if bad != 0:
+                     store64(t + i * 16 + 8, 1)
+                     more = 1
+               q = q + 4
+         i = i + 1
+   i = 0
+   cyc i < n:
+      if load64(t + i * 16 + 8) == 0:
+         a = load64(t + i * 16)
+         b = code_end
+         if i + 1 < n:
+            b = load64(t + i * 16 + 16)
+         sig_strip(code, a, b)
+      i = i + 1
+   return 0
+
 # Put the key page past the RELRO data, in the same writable segment (no file bytes),
 # and point every blank adrp at it. memsz_at is that segment's p_memsz in the header.
 fun place_key(ar, code_start, code_end, relro_off, relro_len, memsz_at):
    elf = ar + 6602752
+   if memsz_at != 272:
+      sig_elide(ar, code_start, code_end)
    span = ((relro_len + 16383) / 16384) * 16384
    key = relro_off + span
    put_u64(elf, memsz_at, span + 16384)
