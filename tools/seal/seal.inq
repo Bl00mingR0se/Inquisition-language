@@ -1,0 +1,398 @@
+# Copyright 2026 Bl00mingR0se
+# SPDX-License-Identifier: Apache-2.0
+# Sealed toolchain: joined onto inq_driver by build_sealed.sh. It starts only when
+# seal.manifest carries a good RSA signature and every file it lists still matches.
+# Big numbers: 28-bit limbs, lowest first, one limb per 8 bytes, so that a product
+# plus two carries stays inside a signed 64-bit integer. Montgomery multiplication.
+
+fun bn_get(p, i):
+   return load64(p + i * 8)
+
+fun bn_put(p, i, v):
+   store64(p + i * 8, v)
+   return 0
+
+fun bn_ge(r, n, L):
+   i = L
+   cyc i >= 0:
+      a = bn_get(r, i)
+      b = 0
+      if i < L:
+         b = bn_get(n, i)
+      if a > b:
+         return 1
+      if a < b:
+         return 0
+      i = i - 1
+   return 1
+
+fun bn_sub(r, n, L):
+   borrow = 0
+   i = 0
+   cyc i <= L:
+      v = bn_get(r, i) - borrow
+      if i < L:
+         v = v - bn_get(n, i)
+      borrow = 0
+      if v < 0:
+         v = v + 268435456
+         borrow = 1
+      bn_put(r, i, v)
+      i = i + 1
+   return 0
+
+fun bn_copy(d, s, L):
+   i = 0
+   cyc i < L:
+      bn_put(d, i, bn_get(s, i))
+      i = i + 1
+   return 0
+
+# r = a * b / 2^(28 L) mod n, for a, b below n; t is scratch of L + 2 limbs
+fun bn_mont(r, a, b, n, L, ninv, t):
+   i = 0
+   cyc i < L + 2:
+      bn_put(t, i, 0)
+      i = i + 1
+   i = 0
+   cyc i < L:
+      bi = load64(b + i * 8)
+      c = 0
+      j = 0
+      cyc j < L:
+         v = load64(t + j * 8) + load64(a + j * 8) * bi + c
+         store64(t + j * 8, v & 268435455)
+         c = v >> 28
+         j = j + 1
+      v = load64(t + L * 8) + c
+      store64(t + L * 8, v & 268435455)
+      store64(t + L * 8 + 8, v >> 28)
+      m = (load64(t) * ninv) & 268435455
+      v = load64(t) + m * load64(n)
+      c = v >> 28
+      j = 1
+      cyc j < L:
+         v = load64(t + j * 8) + m * load64(n + j * 8) + c
+         store64(t + j * 8 - 8, v & 268435455)
+         c = v >> 28
+         j = j + 1
+      v = load64(t + L * 8) + c
+      store64(t + L * 8 - 8, v & 268435455)
+      store64(t + L * 8, load64(t + L * 8 + 8) + (v >> 28))
+      i = i + 1
+   if bn_ge(t, n, L) == 1:
+      bn_sub(t, n, L)
+   bn_copy(r, t, L)
+   bn_put(r, L, 0)
+   return 0
+
+# r = 2^(56 L) mod n, by doubling 1
+fun bn_r2(r, n, L):
+   i = 0
+   cyc i <= L:
+      bn_put(r, i, 0)
+      i = i + 1
+   bn_put(r, 0, 1)
+   k = 0
+   cyc k < 56 * L:
+      carry = 0
+      i = 0
+      cyc i <= L:
+         v = load64(r + i * 8) * 2 + carry
+         store64(r + i * 8, v & 268435455)
+         carry = v >> 28
+         i = i + 1
+      if bn_ge(r, n, L) == 1:
+         bn_sub(r, n, L)
+      k = k + 1
+   return 0
+
+# -1 / n0 mod 2^28, for odd n0
+fun bn_ninv(n0):
+   inv = 1
+   i = 0
+   cyc i < 5:
+      inv = (inv * ((2 - n0 * inv) & 268435455)) & 268435455
+      i = i + 1
+   return (268435456 - inv) & 268435455
+
+fun hex_val(c):
+   if c >= 48 and c <= 57:
+      return c - 48
+   if c >= 97 and c <= 102:
+      return c - 87
+   return 0 - 1
+
+fun cstr_len(s):
+   n = 0
+   cyc load8(s + n) != 0:
+      n = n + 1
+   return n
+
+# big-endian bytes into limbs
+fun bn_from_bytes(d, src, k, L):
+   acc = 0
+   bits = 0
+   o = 0
+   i = k - 1
+   cyc i >= 0:
+      acc = acc | (load8(src + i) << bits)
+      bits = bits + 8
+      if bits >= 28:
+         bn_put(d, o, acc & 268435455)
+         o = o + 1
+         acc = acc >> 28
+         bits = bits - 28
+      i = i - 1
+   cyc o <= L:
+      bn_put(d, o, acc & 268435455)
+      acc = acc >> 28
+      o = o + 1
+   return 0
+
+# byte number i from the low end
+fun bn_byte(p, i):
+   bit = i * 8
+   q = bit / 28
+   sh = bit % 28
+   v = bn_get(p, q) >> sh
+   if sh > 20:
+      v = v | (bn_get(p, q + 1) << (28 - sh))
+   return v & 255
+
+fun read_whole(path, buf, cap):
+   fd = syscall(56, 0 - 100, path, 0, 0)
+   if fd < 0:
+      return 0 - 1
+   total = 0
+   more = 1
+   cyc more == 1:
+      got = syscall(63, fd, buf + total, cap - total)
+      if got < 0:
+         syscall(57, fd)
+         return 0 - 1
+      total = total + got
+      if got == 0 or total == cap:
+         more = 0
+   syscall(57, fd)
+   if total == cap:
+      return 0 - 1
+   return total
+
+# SHA-256 of a whole file into 32 bytes at out; 1 on success
+fun seal_hash_file(w, path, out):
+   buf = w + 1048576
+   n = read_whole(path, buf, 8388608)
+   if n < 0:
+      return 0
+   kt = w + 65536
+   ht = w + 66048
+   wt = w + 66112
+   tail = w + 66624
+   sha_init_k(kt)
+   sha_init_h(ht)
+   off = 0
+   cyc off + 64 <= n:
+      sha_compress(ht, kt, wt, buf + off)
+      off = off + 64
+   rest = n - off
+   i = 0
+   cyc i < 128:
+      store8(tail + i, 0)
+      i = i + 1
+   i = 0
+   cyc i < rest:
+      store8(tail + i, load8(buf + off + i))
+      i = i + 1
+   store8(tail + rest, 128)
+   end = 64
+   if rest >= 56:
+      end = 128
+   bits = n * 8
+   i = 0
+   cyc i < 8:
+      store8(tail + end - 1 - i, (bits >> (8 * i)) & 255)
+      i = i + 1
+   sha_compress(ht, kt, wt, tail)
+   if end == 128:
+      sha_compress(ht, kt, wt, tail + 64)
+   i = 0
+   cyc i < 32:
+      store8(out + i, (load32_tab(ht, i / 4) >> (24 - 8 * (i % 4))) & 255)
+      i = i + 1
+   return 1
+
+# RSA PKCS#1 v1.5 with SHA-256, exponent 65537; strict, whole block compared
+fun seal_sig_ok(w, digest):
+   hex = seal_n_hex()
+   hl = cstr_len(hex)
+   k = hl / 2
+   if hl % 2 != 0 or (k != 256 and k != 384 and k != 512):
+      return 0
+   L = (k * 8 + 27) / 28
+   nb = w + 70000
+   sb = w + 71000
+   n = w + 80000
+   s = w + 85000
+   x = w + 90000
+   r = w + 95000
+   i = 0
+   cyc i < k:
+      hi = hex_val(load8(hex + i * 2))
+      lo = hex_val(load8(hex + i * 2 + 1))
+      if hi < 0 or lo < 0:
+         return 0
+      store8(nb + i, hi * 16 + lo)
+      i = i + 1
+   if read_whole("seal.sig", sb, 600) != k:
+      return 0
+   bn_from_bytes(n, nb, k, L)
+   bn_from_bytes(s, sb, k, L)
+   bn_put(s, L, 0)
+   if bn_ge(s, n, L) == 1:
+      return 0
+   if (bn_get(n, 0) & 1) == 0:
+      return 0
+   ninv = bn_ninv(bn_get(n, 0))
+   r2 = w + 40000
+   t = w + 45000
+   bn_r2(r2, n, L)
+   bn_mont(x, s, r2, n, L, ninv, t)
+   i = 0
+   cyc i < 16:
+      bn_mont(x, x, x, n, L, ninv, t)
+      i = i + 1
+   # by s itself, not by its Montgomery form: that removes the factor again
+   bn_mont(r, x, s, n, L, ninv, t)
+   # expected: 00 01 ff..ff 00 <DigestInfo for SHA-256> <digest>
+   pre = "3031300d060960864801650304020105000420"
+   bad = 0
+   i = 0
+   cyc i < k:
+      got = bn_byte(r, k - 1 - i)
+      want = 255
+      if i == 0:
+         want = 0
+      if i == 1:
+         want = 1
+      if i == k - 52:
+         want = 0
+      if i >= k - 51 and i < k - 32:
+         j = i - (k - 51)
+         want = hex_val(load8(pre + j * 2)) * 16 + hex_val(load8(pre + j * 2 + 1))
+      if i >= k - 32:
+         want = load8(digest + i - (k - 32))
+      if got != want:
+         bad = 1
+      i = i + 1
+   return 1 - bad
+
+fun same_name(a, al, lit):
+   if cstr_len(lit) != al:
+      return 0
+   i = 0
+   cyc i < al:
+      if load8(a + i) != load8(lit + i):
+         return 0
+      i = i + 1
+   return 1
+
+# does "<64 hex>  <name>" at line match the file at path?
+fun seal_line_matches(w, line, path):
+   d = w + 67000
+   if seal_hash_file(w, path, d) == 0:
+      return 0
+   i = 0
+   cyc i < 32:
+      v = hex_val(load8(line + i * 2)) * 16 + hex_val(load8(line + i * 2 + 1))
+      if v != load8(d + i):
+         return 0
+      i = i + 1
+   return 1
+
+# Walk the manifest. With want == 0 check every line and demand the required names;
+# otherwise check only the line for that name. 1 means good.
+fun seal_walk(w, want, wl):
+   man = w + 100000
+   mn = read_whole("seal.manifest", man, 16000)
+   if mn <= 0:
+      return 0
+   name = w + 68000
+   seen = 0
+   p = 0
+   cyc p < mn:
+      e = p
+      cyc e < mn and load8(man + e) != 10:
+         e = e + 1
+      nl = e - p - 66
+      if nl <= 0 or nl > 200:
+         return 0
+      i = 0
+      cyc i < nl:
+         store8(name + i, load8(man + p + 66 + i))
+         i = i + 1
+      store8(name + nl, 0)
+      if want == 0:
+         path = name
+         if same_name(name, nl, "inq_driver") == 1:
+            path = "/proc/self/exe"
+            seen = seen | 1
+         if same_name(name, nl, "inq_checker") == 1:
+            seen = seen | 2
+         if same_name(name, nl, "inq_lex") == 1:
+            seen = seen | 4
+         if same_name(name, nl, "inq_parse") == 1:
+            seen = seen | 8
+         if same_name(name, nl, "inq_arm64") == 1:
+            seen = seen | 16
+         if same_name(name, nl, "evlc-verify.sh") == 1:
+            seen = seen | 32
+         if seal_line_matches(w, man + p, path) == 0:
+            return 0
+      else:
+         if nl == wl:
+            same = 1
+            i = 0
+            cyc i < nl:
+               if load8(name + i) != load8(want + i):
+                  same = 0
+               i = i + 1
+            if same == 1:
+               return seal_line_matches(w, man + p, name)
+      p = e + 1
+   if want == 0 and seen == 63:
+      return 1
+   return 0
+
+fun seal_map():
+   w = syscall(222, 0, 9437184, 3, 34, 0 - 1, 0)
+   if w <= 0:
+      return 0
+   return w
+
+# the whole seal, at startup
+fun seal_ok():
+   w = seal_map()
+   if w == 0:
+      return 0
+   man = w + 100000
+   mn = read_whole("seal.manifest", man, 16000)
+   good = 0
+   if mn > 0:
+      d = w + 67100
+      if seal_hash_file(w, "seal.manifest", d) == 1:
+         if seal_sig_ok(w, d) == 1:
+            good = seal_walk(w, 0, 0)
+   syscall(215, w, 9437184)
+   return good
+
+# every program the driver starts must still be in the manifest, unchanged
+fun seal_may_run(path):
+   if load8(path) != 46 or load8(path + 1) != 47:
+      return 0
+   w = seal_map()
+   if w == 0:
+      return 0
+   good = seal_walk(w, path + 2, cstr_len(path + 2))
+   syscall(215, w, 9437184)
+   return good
