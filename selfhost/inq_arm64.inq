@@ -1704,6 +1704,155 @@ fun patch_frame(ar):
       i = i + 1
    return 0
 
+# ---- leaf functions with no frame ----------------------------------------------
+# A function that is one straight line with no call, no store through a pointer and
+# at most seven locals is rewritten in place: its locals move to x11..x17 and the
+# frame, the canary and PAC go, since nothing of it is ever in memory. Anything the
+# table below does not name leaves the function as it was.
+fun lf_reg(mp, r):
+   # x9 and x10 are the code generator's own scratch; x11..x17 are never in its text
+   # here, or the function is refused
+   if r <= 10 or r == 31:
+      return r
+   if r < 20 or r > 28:
+      return 0 - 1
+   return lf_key(mp, r)
+
+# the register standing for key (20..28 a register local, 1000 + n a slot in memory)
+fun lf_key(mp, key):
+   n = load64(mp)
+   i = 0
+   cyc i < n:
+      if load64(mp + 8 + i * 8) == key:
+         return 11 + i
+      i = i + 1
+   if n >= 7:
+      return 0 - 1
+   store64(mp + 8 + n * 8, key)
+   store64(mp, n + 1)
+   return 11 + n
+
+# w with its registers renamed, or -1 when it may not be in a function without a frame
+fun lf_word(mp, w):
+   rd = w & 31
+   rn = (w >> 5) & 31
+   rm = (w >> 16) & 31
+   # str / ldr x, [x19, #n]: a local kept in memory
+   if (w & 4290773984) == 4177527392 or (w & 4290773984) == 4181721696:
+      t = lf_reg(mp, rd)
+      l = lf_key(mp, 1000 + ((w >> 10) & 4095))
+      if t < 0 or l < 0:
+         return 0 - 1
+      if (w & 4290773984) == 4177527392:
+         return 2852127712 + t * 65536 + l
+      return 2852127712 + l * 65536 + t
+   if w == 3573751839:
+      return w
+   # which fields are registers: 1 rd, 2 rn, 4 rm, 8 ra
+   f = 0
+   if (w & 520093696) == 167772160:
+      f = 7
+   if (w & 522190848) == 184549376:
+      f = 7
+   if (w & 520093696) == 285212672:
+      if rn != 31 and (rd != 31 or (w & 536870912) != 0):
+         f = 3
+   if (w & 528482304) == 310378496:
+      f = 1
+   if (w & 528482304) == 318767104:
+      f = 3
+   if (w & 520093696) == 452984832:
+      f = 15
+   if (w & 1608515584) == 448790528:
+      f = 7
+   if (w & 534773760) == 444596224:
+      f = 7
+   # and / orr / eor with a constant (register 31 as the result would be sp)
+   if (w & 528482304) == 301989888 and rd != 31:
+      f = 3
+   # loads only: [rn, #imm] and [rn, rm]
+   if (w & 1056964608) == 956301312 and ((w >> 22) & 3) != 0 and rn != 31:
+      f = 3
+   if (w & 1059064832) == 941623296 and ((w >> 22) & 3) != 0 and rn != 31:
+      f = 7
+   if f == 0:
+      return 0 - 1
+   out = w
+   d = lf_reg(mp, rd)
+   if d < 0:
+      return 0 - 1
+   out = out - rd + d
+   if (f & 2) != 0:
+      d = lf_reg(mp, rn)
+      if d < 0:
+         return 0 - 1
+      out = out + (d - rn) * 32
+   if (f & 4) != 0:
+      d = lf_reg(mp, rm)
+      if d < 0:
+         return 0 - 1
+      out = out + (d - rm) * 65536
+   if (f & 8) != 0:
+      ra = (w >> 10) & 31
+      d = lf_reg(mp, ra)
+      if d < 0:
+         return 0 - 1
+      out = out + (d - ra) * 1024
+   return out
+
+fun lf_shrink(ar, fn_off):
+   st = ar + 2134016
+   if opt_on(ar) == 0 or ra_dsaved(ar) != 0 or load64(ob(ar) + 1808) != 0:
+      return 0
+   code = ar + 6602752
+   saved = ra_saved(ar)
+   body = load64(st + 152) + 4 + saved * 4
+   end = load64(st + 0)
+   # the first return path begins with the saved registers, then the canary
+   q = body
+   found = 0
+   cyc q < end and found == 0:
+      if load32_u(code, q) == 3533328624:
+         found = 1
+      else:
+         q = q + 4
+   if found == 0:
+      return 0
+   fin = q - saved * 4
+   if fin < body or (fin - body) / 4 > 64:
+      return 0
+   # [0] registers given out, [1..7] what each stands for, then the new words
+   mp = ar + 2140160 + 2064
+   store64(mp, 0)
+   n = 0
+   q = body
+   cyc q < fin:
+      w = lf_word(mp, load32_u(code, q))
+      if w < 0:
+         return 0
+      store64(mp + 64 + n * 8, w)
+      n = n + 1
+      q = q + 4
+   put_u32(code, fn_off, 3573752927)
+   i = 0
+   cyc i < n:
+      put_u32(code, fn_off + 4 + i * 4, load64(mp + 64 + i * 8))
+      i = i + 1
+   put_u32(code, fn_off + 4 + n * 4, 3596551104)
+   store64(st + 0, fn_off + 8 + n * 4)
+   # unwind tables: no frame here (kind 0), and no epilogue to describe
+   m = load64(st + 336)
+   if m != 0:
+      r = load64(m)
+      if r > 0:
+         if load64(m + 64 + (r - 1) * 16) == fn_off:
+            store64(m + 64 + (r - 1) * 16 + 8, 0)
+      r = load64(m + 8)
+      cyc r > 0 and load64(m + 1048640 + (r - 1) * 8 + 0) >= fn_off:
+         r = r - 1
+      store64(m + 8, r)
+   return 1
+
 fun emit_fn_prologue(ar):
    st = ar + 2134016
    store64(st + 136, 0)
@@ -6368,6 +6517,7 @@ fun compile_ir(ar):
                be_to_float(ar, ty_fnret(ar))
                emit_fn_epilogue(ar)
                patch_frame(ar)
+               lf_shrink(ar, fn_off)
                # d20..d31 do not survive a call: never write a program that would lose them
                if load64(ob(ar) + 1808) > 0:
                   if ra_has_bl(ar, fn_off, load64(st + 0)) == 1:
