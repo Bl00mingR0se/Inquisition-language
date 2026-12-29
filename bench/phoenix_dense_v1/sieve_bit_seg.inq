@@ -1,0 +1,95 @@
+fun go():
+   n = 20000000
+   lim = 4472
+   mem = syscall(222, 0, 40960, 3, 34, 0 - 1, 0)
+   small = mem
+   primes = mem + 512
+   seg = mem + 8192
+   seg_bytes = 32768
+   seg_span = 524288
+   p = 3
+   cyc p * p <= lim:
+      k = (p - 3) >> 1
+      if ((load8(small + (k >> 3)) >> (k & 7)) & 1) == 0:
+         m = p * p
+         step = p + p
+         cyc m <= lim:
+            mk = (m - 3) >> 1
+            bo = small + (mk >> 3)
+            store8(bo, load8(bo) | (1 << (mk & 7)))
+            m = m + step
+      p = p + 2
+   np = 0
+   p = 3
+   cyc p <= lim:
+      k = (p - 3) >> 1
+      if ((load8(small + (k >> 3)) >> (k & 7)) & 1) == 0:
+         store64(primes + (np << 3), p)
+         np = np + 1
+      p = p + 2
+   cnt = 1
+   all1 = 0 - 1
+   lo = 3
+   cyc lo <= n:
+      hi = lo + seg_span - 2
+      if hi > n:
+         hi = n
+      if (hi & 1) == 0:
+         hi = hi - 1
+      o = 0
+      cyc o < seg_bytes:
+         store64(seg + o, 0)
+         o = o + 8
+      pi = 0
+      done = 0
+      cyc pi < np and done == 0:
+         p = load64(primes + (pi << 3))
+         psq = p * p
+         if psq > hi:
+            done = 1
+         else:
+            start = psq
+            if start < lo:
+               rem = lo % p
+               if rem == 0:
+                  start = lo
+               else:
+                  start = lo + (p - rem)
+               if (start & 1) == 0:
+                  start = start + p
+            m = start
+            step = p + p
+            cyc m <= hi:
+               idx = (m - lo) >> 1
+               bo = seg + (idx >> 3)
+               store8(bo, load8(bo) | (1 << (idx & 7)))
+               m = m + step
+         pi = pi + 1
+      num_odds = ((hi - lo) >> 1) + 1
+      full_bytes = num_odds >> 3
+      qbytes = full_bytes & (all1 - 7)
+      o = 0
+      cyc o < qbytes:
+         w = load64(seg + o) ^ all1
+         cyc w != 0:
+            w = w & (w - 1)
+            cnt = cnt + 1
+         o = o + 8
+      b = qbytes
+      cyc b < full_bytes:
+         w = load8(seg + b) ^ 255
+         cyc w != 0:
+            w = w & (w - 1)
+            cnt = cnt + 1
+         b = b + 1
+      rem_bits = num_odds & 7
+      if rem_bits > 0:
+         bv = load8(seg + full_bytes)
+         bit = 0
+         cyc bit < rem_bits:
+            if ((bv >> bit) & 1) == 0:
+               cnt = cnt + 1
+            bit = bit + 1
+      lo = lo + seg_span
+   return cnt % 256
+return go()
