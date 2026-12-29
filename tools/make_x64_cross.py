@@ -34,18 +34,18 @@ NUMBERS = {
 
 def convert(name, text):
     def number(match):
-        arm = int(match.group(1))
+        arm = int(match.group(2))
         if arm not in NUMBERS:
             sys.exit(f"{name}: syscall {arm} has no x86-64 number in tools/make_x64_cross.py; add it "
                      "after checking that its arguments and flags are the same there")
-        return f"syscall({NUMBERS[arm]})"
+        return str(NUMBERS[arm])
 
     out = [f"# Made from {name}.inq by tools/make_x64_cross.py for an x86-64 Linux host. Do not edit.\n"]
     for line in text.splitlines(keepends=True):
         if not line.lstrip().startswith("#"):
             if re.search(r"syscall\(\s*[^0-9\s]", line):
                 sys.exit(f"{name}: a syscall number that is not written as a number: {line.strip()}")
-            line = re.sub(r"syscall\(\s*(\d+)", number, line)
+            line = re.sub(r"(syscall\(\s*)(\d+)", lambda m: m.group(1) + number(m), line)
         out.append(line)
     return "".join(out)
 
