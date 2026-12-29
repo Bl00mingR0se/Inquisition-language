@@ -163,7 +163,7 @@ fun emit_b(ar, pos, target):
    patch32(ar, pos, 335544320 + imm26)
    return 0
 
-# jump if x0 == 0, anywhere: cbnz x0, +8 ; b <patched later>. Returns the b's position.
+# jump if x0 == 0, anywhere: cbnz x0, +8 ; b &lt;patched later&gt;. Returns the b's position.
 fun emit_jz_far(ar):
    emit32(ar, 3036676160)
    return emit32(ar, 335544320)
@@ -820,7 +820,7 @@ fun helper_new(ar):
    raw32(ar, 3506439177)     # sub x9, x0, #0x1
    raw32(ar, 3535806474)     # mov x10, #0x10000000000
    raw32(ar, 3943301439)     # cmp x9, x10
-   raw32(ar, 1409287202)     # b.cs 90  <zero>
+   raw32(ar, 1409287202)     # b.cs 90  &lt;zero&gt;
    raw32(ar, 2436893707)     # add x11, x0, #0x3, lsl #12
    raw32(ar, 2436889963)     # add x11, x11, #0xfff
    raw32(ar, 2456995179)     # and x11, x11, #0xffffffffffffc000
@@ -832,7 +832,7 @@ fun helper_new(ar):
    raw32(ar, 3531603973)     # mov x5, #0x0
    raw32(ar, 3531610288)     # mov x16, #0xc5
    raw32(ar, 3556773889)     # svc #0x80
-   raw32(ar, 1409286818)     # b.cs 90  <zero>
+   raw32(ar, 1409286818)     # b.cs 90  &lt;zero&gt;
    raw32(ar, 2852127724)     # mov x12, x0
    raw32(ar, 2436897805)     # add x13, x0, #0x7, lsl #12
    raw32(ar, 2436890029)     # add x13, x13, #0xfff
@@ -842,13 +842,13 @@ fun helper_new(ar):
    raw32(ar, 3531604066)     # mov x2, #0x3
    raw32(ar, 3531606352)     # mov x16, #0x4a
    raw32(ar, 3556773889)     # svc #0x80
-   raw32(ar, 1409286563)     # b.cc 98  <trim>
+   raw32(ar, 1409286563)     # b.cc 98  &lt;trim&gt;
    raw32(ar, 2852914144)     # mov x0, x12
    raw32(ar, 2436903265)     # add x1, x11, #0xc, lsl #12
    raw32(ar, 3531604066)     # mov x2, #0x3
    raw32(ar, 3531606352)     # mov x16, #0x4a
    raw32(ar, 3556773889)     # svc #0x80
-   raw32(ar, 1409286371)     # b.cc 98  <trim>
+   raw32(ar, 1409286371)     # b.cc 98  &lt;trim&gt;
    raw32(ar, 2852914144)     # mov x0, x12
    raw32(ar, 2436903265)     # add x1, x11, #0xc, lsl #12
    raw32(ar, 3531606320)     # mov x16, #0x49
@@ -857,7 +857,7 @@ fun helper_new(ar):
    raw32(ar, 3596551104)     # ret
    raw32(ar, 3406561697)     # sub x1, x13, x12
    raw32(ar, 4047507489)     # subs x1, x1, #0x4, lsl #12
-   raw32(ar, 1409286272)     # b.eq b0  <tail>
+   raw32(ar, 1409286272)     # b.eq b0  &lt;tail&gt;
    raw32(ar, 2852914144)     # mov x0, x12
    raw32(ar, 3531606320)     # mov x16, #0x49
    raw32(ar, 3556773889)     # svc #0x80
@@ -873,12 +873,12 @@ fun helper_new(ar):
 
 fun helper_free(ar):
    raw32(ar, 4064293919)     # tst x0, #0x3fff
-   raw32(ar, 1409286625)     # b.ne 40  <bad>
-   raw32(ar, 3019899328)     # cbz x0, 40  <bad>
+   raw32(ar, 1409286625)     # b.ne 40  &lt;bad&gt;
+   raw32(ar, 3019899328)     # cbz x0, 40  &lt;bad&gt;
    raw32(ar, 3506439209)     # sub x9, x1, #0x1
    raw32(ar, 3535806474)     # mov x10, #0x10000000000
    raw32(ar, 3943301439)     # cmp x9, x10
-   raw32(ar, 1409286466)     # b.cs 40  <bad>
+   raw32(ar, 1409286466)     # b.cs 40  &lt;bad&gt;
    raw32(ar, 2436893729)     # add x1, x1, #0x3, lsl #12
    raw32(ar, 2436889633)     # add x1, x1, #0xfff
    raw32(ar, 2456994849)     # and x1, x1, #0xffffffffffffc000
@@ -886,7 +886,7 @@ fun helper_free(ar):
    raw32(ar, 3510636544)     # sub x0, x0, #0x4, lsl #12
    raw32(ar, 3531606320)     # mov x16, #0x49
    raw32(ar, 3556773889)     # svc #0x80
-   raw32(ar, 1409286210)     # b.cs 40  <bad>
+   raw32(ar, 1409286210)     # b.cs 40  &lt;bad&gt;
    raw32(ar, 3596551104)     # ret
    raw32(ar, 2457862144)     # mov x0, #0xffffffffffffffff
    raw32(ar, 3596551104)     # ret
@@ -894,12 +894,12 @@ fun helper_free(ar):
 
 fun helper_protect(ar):
    raw32(ar, 4064293919)     # tst x0, #0x3fff
-   raw32(ar, 1409287137)     # b.ne 80  <bad>
-   raw32(ar, 3019899840)     # cbz x0, 80  <bad>
+   raw32(ar, 1409287137)     # b.ne 80  &lt;bad&gt;
+   raw32(ar, 3019899840)     # cbz x0, 80  &lt;bad&gt;
    raw32(ar, 3506439209)     # sub x9, x1, #0x1
    raw32(ar, 3535806474)     # mov x10, #0x10000000000
    raw32(ar, 3943301439)     # cmp x9, x10
-   raw32(ar, 1409286978)     # b.cs 80  <bad>
+   raw32(ar, 1409286978)     # b.cs 80  &lt;bad&gt;
    raw32(ar, 2436893739)     # add x11, x1, #0x3, lsl #12
    raw32(ar, 2436889963)     # add x11, x11, #0xfff
    raw32(ar, 2456995179)     # and x11, x11, #0xffffffffffffc000
@@ -908,8 +908,8 @@ fun helper_protect(ar):
    raw32(ar, 2852848609)     # mov x1, x11
    raw32(ar, 3531606352)     # mov x16, #0x4a
    raw32(ar, 3556773889)     # svc #0x80
-   raw32(ar, 1409286690)     # b.cs 80  <bad>
-   raw32(ar, 907018733)      # tbz w13, #2, 7c  <done>
+   raw32(ar, 1409286690)     # b.cs 80  &lt;bad&gt;
+   raw32(ar, 907018733)      # tbz w13, #2, 7c  &lt;done&gt;
    raw32(ar, 2332754315)     # add x11, x12, x11
    raw32(ar, 2852914153)     # mov x9, x12
    raw32(ar, 3574299433)     # dc cvau, x9
@@ -2065,14 +2065,346 @@ fun be_fbinop(ar, oid, jt, lt, rt):
       emit32(ar, 2657484800)       # fmov x0, d0
    return 0
 
-# ---- extern imports exist only for AArch64 Linux and Android so far ----
-fun ty_import_call(ar, no, nl, na, base):
+# ---- Mach-O ARM64 extern imports (LC_LOAD_DYLIB + LC_DYLD_INFO_ONLY non-lazy bind) ----
+fun imp_find_lib(ar, loff, llen):
+   lcnt = load64(ar + 30150664)
+   ltab = ar + 30150672
+   k = 0
+   cyc k < lcnt:
+      if streq_src(ar, load64(ltab + k * 24), load64(ltab + k * 24 + 8), loff, llen) == 1:
+         return k
+      k = k + 1
+   return 0 - 1
+
+fun load_externs_from_tokens(ar):
+   store64(ar + 30146560, 0)
+   store64(ar + 30150664, 0)
+   st = ar + 2134016
+   nt = load64(st + 72)
+   i = 0
+   cyc i + 3 < nt:
+      if tok_k(ar, i) == 1 and match_kw(ar + tok_o(ar, i), tok_l(ar, i), "extern") == 1:
+         if tok_k(ar, i + 1) == 3 and tok_k(ar, i + 2) == 4 and match_kw(ar + tok_o(ar, i + 2), tok_l(ar, i + 2), "fun") == 1 and tok_k(ar, i + 3) == 1:
+            l_off = tok_o(ar, i + 1)
+            l_len = tok_l(ar, i + 1)
+            s_off = tok_o(ar, i + 3)
+            s_len = tok_l(ar, i + 3)
+            lidx = imp_find_lib(ar, l_off, l_len)
+            if lidx < 0:
+               lcnt = load64(ar + 30150664)
+               if lcnt < 16:
+                  ltab = ar + 30150672 + lcnt * 24
+                  store64(ltab + 0, l_off)
+                  store64(ltab + 8, l_len)
+                  store64(ltab + 16, 0)
+                  lidx = lcnt
+                  store64(ar + 30150664, lcnt + 1)
+               else:
+                  say("EMIT_FAIL lib_cap_16")
+                  syscall(93, 9)
+            icnt = load64(ar + 30146560)
+            if icnt >= 64:
+               say("EMIT_FAIL import_cap_64")
+               syscall(93, 9)
+            if icnt < 64 and lidx >= 0:
+               itab = ar + 30146568 + icnt * 48
+               store64(itab + 0, l_off)
+               store64(itab + 8, l_len)
+               store64(itab + 16, s_off)
+               store64(itab + 24, s_len)
+               store64(itab + 32, 0)
+               store64(itab + 40, lidx)
+               store64(ar + 30146560, icnt + 1)
+               ty_extern_sig(ar, i + 4, icnt)
+            i = i + 3
+      i = i + 1
+   return load64(ar + 30146560)
+
+fun emit_import_stubs(ar):
+   icnt = load64(ar + 30146560)
+   if icnt <= 0:
+      return 0
+   st = ar + 2134016
+   i = 0
+   cyc i < icnt:
+      itab = ar + 30146568 + i * 48
+      stub_pos = load64(st + 0)
+      store64(itab + 32, stub_pos)
+      add_fn(ar, load64(itab + 16), load64(itab + 24), stub_pos)
+      # Placeholder 3-instruction GOT stub: ADRP x16, #0; LDR x16, [x16, #0]; BR x16
+      emit32(ar, 2415919120)
+      emit32(ar, 4181721616)
+      emit32(ar, 3592356352)
+      i = i + 1
    return 0
+
+fun patch_import_stubs(ar, text_sz):
+   icnt = load64(ar + 30146560)
+   i = 0
+   cyc i < icnt:
+      itab = ar + 30146568 + i * 48
+      stub_pos = load64(itab + 32)
+      slot_off = text_sz + i * 8
+      pc_page = (stub_pos / 4096) * 4096
+      gt_page = (slot_off / 4096) * 4096
+      pdisp = (gt_page - pc_page) / 4096
+      if pdisp < 0:
+         pdisp = pdisp + 2097152
+      immlo = pdisp % 4
+      immhi = (pdisp / 4) % 524288
+      patch32(ar, stub_pos, 2415919120 + (immlo * 536870912) + (immhi * 32))
+      glo = slot_off % 4096
+      patch32(ar, stub_pos + 4, 4181721616 + ((glo / 8) * 1024))
+      i = i + 1
+   return 0
+
+fun write_uleb128(buf, pos, val):
+   v = val
+   done = 0
+   cyc done == 0:
+      b = v % 128
+      v = v / 128
+      if v > 0:
+         store8(buf + pos, b + 128)
+      else:
+         store8(buf + pos, b)
+         done = 1
+      pos = pos + 1
+   return pos
+
+fun write_mac_bind_info(ar, buf, start_off):
+   icnt = load64(ar + 30146560)
+   pos = start_off
+   i = 0
+   cyc i < icnt:
+      itab = ar + 30146568 + i * 48
+      soff = load64(itab + 16)
+      slen = load64(itab + 24)
+      ord = load64(itab + 40) + 1
+      if ord <= 15:
+         store8(buf + pos, 16 + ord)
+         pos = pos + 1
+      else:
+         # BIND_OPCODE_SET_DYLIB_ORDINAL_ULEB (0x20)
+         store8(buf + pos, 32)
+         pos = pos + 1
+         pos = write_uleb128(buf, pos, ord)
+      # BIND_OPCODE_SET_SYMBOL_TRAILING_FLAGS_IMM | 0, '_' + sym + NUL
+      store8(buf + pos, 64)
+      pos = pos + 1
+      store8(buf + pos, 95)
+      pos = pos + 1
+      k = 0
+      cyc k < slen:
+         store8(buf + pos, load8(ar + soff + k))
+         pos = pos + 1
+         k = k + 1
+      store8(buf + pos, 0)
+      pos = pos + 1
+      # BIND_OPCODE_SET_TYPE_IMM | BIND_TYPE_POINTER (1)
+      store8(buf + pos, 81)
+      pos = pos + 1
+      # BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB | 2 (__DATA), offset i * 8
+      store8(buf + pos, 114)
+      pos = pos + 1
+      pos = write_uleb128(buf, pos, i * 8)
+      # BIND_OPCODE_DO_BIND
+      store8(buf + pos, 144)
+      pos = pos + 1
+      i = i + 1
+   # BIND_OPCODE_DONE
+   store8(buf + pos, 0)
+   pos = pos + 1
+   # pad to 8-byte boundary with BIND_OPCODE_DONE (0)
+   cyc (pos - start_off) % 8 != 0:
+      store8(buf + pos, 0)
+      pos = pos + 1
+   return pos - start_off
+
+fun ty_type_word(ar, t):
+   if tok_k(ar, t) != 1:
+      return 0
+   p = ar + tok_o(ar, t)
+   n = tok_l(ar, t)
+   if match_kw(p, n, "f64") == 1:
+      return 1
+   if match_kw(p, n, "f32") == 1:
+      return 2
+   if match_kw(p, n, "i32") == 1:
+      return 5
+   if match_kw(p, n, "u32") == 1:
+      return 6
+   return 0
+
+fun ty_extern_type(ar, t):
+   if t >= load64(ar + 2134016 + 72) or tok_k(ar, t) != 1:
+      emit_err(ar, tok_o(ar, t - 1), "expected a type name", 0, 0)
+   p = ar + tok_o(ar, t)
+   n = tok_l(ar, t)
+   if match_kw(p, n, "float") == 1 or match_kw(p, n, "double") == 1:
+      emit_err(ar, tok_o(ar, t), "unknown type: write f64 or f32", 0, 0)
+   if ty_type_word(ar, t) == 0 and match_kw(p, n, "int") == 0:
+      emit_err(ar, tok_o(ar, t), "unknown type in a C declaration", tok_o(ar, t), tok_l(ar, t))
+   return ty_type_word(ar, t)
+
+fun ty_ext_at(ar, icnt):
+   return ty_base(ar) + 352256 + icnt * 80
+
+fun ty_extern_sig(ar, t, icnt):
+   s = ty_ext_at(ar, icnt)
+   k = 0
+   cyc k < 10:
+      store64(s + k * 8, 0)
+      k = k + 1
+   nt = load64(ar + 2134016 + 72)
+   if t >= nt:
+      return 0
+   if tok_is(ar, t, 40) == 0:
+      return 0
+   t = t + 1
+   n = 0
+   done = 0
+   cyc done == 0 and t < nt:
+      if tok_is(ar, t, 41) == 1 or tok_k(ar, t) == 6:
+         done = 1
+      else:
+         if tok_is(ar, t, 46) == 1:
+            if t + 3 >= nt or tok_is(ar, t + 1, 46) == 0 or tok_is(ar, t + 2, 46) == 0 or tok_is(ar, t + 3, 41) == 0:
+               emit_err(ar, tok_o(ar, t), "expected '...)' at the end of the parameters", 0, 0)
+            t = t + 3
+         else:
+            if tok_k(ar, t) != 1:
+               emit_err(ar, tok_o(ar, t), "expected a parameter name", 0, 0)
+            kind = 0
+            if t + 1 < nt:
+               if tok_is(ar, t + 1, 58) == 1:
+                  kind = ty_extern_type(ar, t + 2)
+                  t = t + 2
+            if n < 64:
+               store8(s + 8 + n, kind)
+            if kind == 1 or kind == 2:
+               store8(s + 2, 1)
+            n = n + 1
+            t = t + 1
+            if t < nt:
+               if tok_is(ar, t, 44) == 1:
+                  t = t + 1
+               else:
+                  if tok_is(ar, t, 41) == 0:
+                     emit_err(ar, tok_o(ar, t), "expected ',' or ')' after a parameter", 0, 0)
+   if done == 0 or tok_is(ar, t, 41) == 0:
+      emit_err(ar, tok_o(ar, t - 1), "expected ')' after the parameters", 0, 0)
+   store8(s + 1, n)
+   if t + 2 < nt:
+      if tok_is(ar, t + 1, 45) == 1 and tok_is(ar, t + 2, 62) == 1:
+         store8(s, ty_extern_type(ar, t + 3))
+         t = t + 3
+   if t + 1 < nt:
+      if tok_k(ar, t + 1) != 6 and tok_k(ar, t + 1) != 9:
+         emit_err(ar, tok_o(ar, t + 1), "unexpected text after the C function declaration", 0, 0)
+   return 0
+
+fun ty_import_index(ar, no, nl):
+   i = 0
+   cyc i < load64(ar + 30146560):
+      itab = ar + 30146568 + i * 48
+      if streq_src(ar, load64(itab + 16), load64(itab + 24), no, nl) == 1:
+         return i
+      i = i + 1
+   return 0 - 1
 
 fun ty_extern_arg(ar, no, nl, idx, at):
+   m = ty_import_index(ar, no, nl)
+   if m < 0:
+      return 0
+   s = ty_ext_at(ar, m)
+   if idx < load8(s + 1) and idx < 64:
+      ty_coerce(ar, load8(s + 8 + idx), at)
+   else:
+      t = ty_cur(ar)
+      if t == 2:
+         be_s2d(ar)
+         ty_set(ar, 1)
+      if t == 4 or t == 7:
+         ty_set(ar, 1)
+      if t == 3:
+         ty_set(ar, 0)
    return 0
 
+fun ty_import_call(ar, no, nl, na, base):
+   if builtin_args(ar, no, nl) != 0 - 1:
+      return 0
+   m = ty_import_index(ar, no, nl)
+   if m < 0:
+      return 0
+   check_call(ar, no, nl, na)
+   flt = 0
+   i = 0
+   cyc i < na:
+      if ty_isf(ty_arg_type(ar, base + i)) == 1:
+         flt = 1
+      i = i + 1
+   if flt == 1:
+      ty_marshal(ar, no, nl, na, base)
+   else:
+      emit_call_finish(ar, no, nl, na)
+   r = load8(ty_ext_at(ar, m))
+   if r == 1 or r == 2:
+      be_from_float(ar, r)
+      ty_set(ar, r)
+   else:
+      if r == 5:
+         be_sext32(ar)
+      if r == 6:
+         be_zext32(ar)
+      ty_set(ar, 0)
+   return 1
+
+fun ty_marshal(ar, no, nl, na, base):
+   if na > 64:
+      emit_err(ar, no, "passes at most 64 arguments", no, nl)
+   s = ty_marshal_walk(ar, na, base, 0 - 1)
+   area = (s * 8 + 15) / 16 * 16
+   if area > 0:
+      emit32(ar, 3506439167 + area * 1024)
+   ty_marshal_walk(ar, na, base, area)
+   cpos = emit32(ar, 3573751839)
+   record_call_patch(ar, cpos, no, nl)
+   emit_drop_stack(ar, area + 16 * na)
+   return 0
+
+fun ty_marshal_walk(ar, na, base, area):
+   ni = 0
+   nf = 0
+   s = 0
+   i = 0
+   cyc i < na:
+      t = ty_arg_type(ar, base + i)
+      off = (area + 16 * (na - 1 - i)) / 8
+      if ty_isf(t) == 1 and nf < 8:
+         if area >= 0:
+            emit32(ar, 4248830944 + nf + off * 1024)
+         nf = nf + 1
+      else:
+         if ty_isf(t) == 0 and ni < 8:
+            if area >= 0:
+               emit32(ar, 4181722080 + ni + off * 1024)
+            ni = ni + 1
+         else:
+            if area >= 0:
+               emit32(ar, 4181722089 + off * 1024)
+               emit32(ar, 4177527785 + s * 1024)
+            s = s + 1
+      i = i + 1
+   return s
+
 fun ty_fnaddr_import(ar, no, nl):
+   m = ty_import_index(ar, no, nl)
+   if m < 0:
+      return 0
+   s = ty_ext_at(ar, m)
+   if load8(s + 2) == 1 or load8(s) == 1 or load8(s) == 2:
+      emit_err(ar, no, "fnaddr() of a C function with float parameters or result is not supported", no, nl)
    return 0
 
 fun emit_say_stmt(ar, ta, tb):
@@ -2532,6 +2864,129 @@ fun write_macho_hdr(buf, code_len, ro_len, text_sz):
    # Cmd 8: LC_DYLD_INFO_ONLY (48 bytes @ 464, prevents macOS 15 dyld NULL deref)
    put_u32(buf, 464, 2147483682)
    put_u32(buf, 468, 48)
+   return 4096
+
+fun write_macho_hdr_imp(ar, buf, code_len, ro_len, text_sz, imp_n, bind_sz):
+   i = 0
+   cyc i < 4096:
+      store8(buf + i, 0)
+      i = i + 1
+   put_u32(buf, 0, 4277009103)
+   put_u32(buf, 4, 16777228)
+   put_u32(buf, 8, 0)
+   put_u32(buf, 12, 2)
+   put_u32(buf, 24, 2097285)
+   put_u32(buf, 28, 0)
+   # Cmd 1: __PAGEZERO (72 bytes @ 32)
+   put_u32(buf, 32, 25)
+   put_u32(buf, 36, 72)
+   put_cstr16(buf, 40, "__PAGEZERO")
+   put_u64_hilo(buf, 64, 0, 1)
+   # Cmd 2: __TEXT (72 bytes @ 104) + __text section_64 (80 bytes @ 176)
+   put_u32(buf, 104, 25)
+   put_u32(buf, 108, 152)
+   put_cstr16(buf, 112, "__TEXT")
+   put_u64_hilo(buf, 128, 0, 1)
+   put_u64(buf, 136, text_sz)
+   put_u64(buf, 144, 0)
+   put_u64(buf, 152, text_sz)
+   put_u32(buf, 160, 5)
+   put_u32(buf, 164, 5)
+   put_u32(buf, 168, 1)
+   put_cstr16(buf, 176, "__text")
+   put_cstr16(buf, 192, "__TEXT")
+   put_u64_hilo(buf, 208, 4096, 1)
+   put_u64(buf, 216, code_len + ro_len)
+   put_u32(buf, 224, 4096)
+   put_u32(buf, 228, 2)
+   put_u32(buf, 240, 2147484672)
+   # Cmd 3: __DATA (72 bytes @ 256) + __got section_64 (80 bytes @ 328)
+   put_u32(buf, 256, 25)
+   put_u32(buf, 260, 152)
+   put_cstr16(buf, 264, "__DATA")
+   put_u64_hilo(buf, 280, text_sz, 1)
+   put_u64(buf, 288, 16384)
+   put_u64(buf, 296, text_sz)
+   put_u64(buf, 304, 16384)
+   put_u32(buf, 312, 3)
+   put_u32(buf, 316, 3)
+   put_u32(buf, 320, 1)
+   put_cstr16(buf, 328, "__got")
+   put_cstr16(buf, 344, "__DATA")
+   put_u64_hilo(buf, 360, text_sz, 1)
+   put_u64(buf, 368, imp_n * 8)
+   put_u32(buf, 376, text_sz)
+   put_u32(buf, 380, 3)
+   put_u32(buf, 392, 6)
+   # Cmd 4: __LINKEDIT (72 bytes @ 408)
+   put_u32(buf, 408, 25)
+   put_u32(buf, 412, 72)
+   put_cstr16(buf, 416, "__LINKEDIT")
+   put_u64_hilo(buf, 432, text_sz + 16384, 1)
+   put_u64(buf, 440, align_up(bind_sz, 16384))
+   put_u64(buf, 448, text_sz + 16384)
+   put_u64(buf, 456, bind_sz)
+   put_u32(buf, 464, 1)
+   put_u32(buf, 468, 1)
+   # Cmd 5: LC_MAIN (24 bytes @ 480)
+   put_u32(buf, 480, 2147483688)
+   put_u32(buf, 484, 24)
+   put_u64(buf, 488, 4096)
+   # Cmd 6: LC_BUILD_VERSION (24 bytes @ 504)
+   put_u32(buf, 504, 50)
+   put_u32(buf, 508, 24)
+   put_u32(buf, 512, 1)
+   put_u32(buf, 516, 720896)
+   put_u32(buf, 520, 720896)
+   # Cmd 7: LC_LOAD_DYLINKER (32 bytes @ 528)
+   put_u32(buf, 528, 14)
+   put_u32(buf, 532, 32)
+   put_u32(buf, 536, 12)
+   put_cstr(buf, 540, "/usr/lib/dyld")
+   # Dynamic LC_LOAD_DYLIB commands for every unique library in ltab (ordinals 1..lcnt)
+   off = 560
+   lcnt = load64(ar + 30150664)
+   ltab = ar + 30150672
+   li = 0
+   cyc li < lcnt:
+      loff = load64(ltab + li * 24)
+      llen = load64(ltab + li * 24 + 8)
+      add_pref = 1
+      if llen > 0:
+         b0 = load8(ar + loff)
+         if b0 == 47 or b0 == 64:
+            add_pref = 0
+      plen = llen
+      if add_pref == 1:
+         plen = llen + 9
+      cmdsz = align_up(24 + plen + 1, 8)
+      if off + cmdsz + 48 > 4096:
+         say("EMIT_FAIL macho_hdr_overflow")
+         syscall(93, 9)
+      put_u32(buf, off, 12)
+      put_u32(buf, off + 4, cmdsz)
+      put_u32(buf, off + 8, 24)
+      put_u32(buf, off + 16, 65536)
+      put_u32(buf, off + 20, 65536)
+      dst = off + 24
+      if add_pref == 1:
+         put_cstr(buf, dst, "/usr/lib/")
+         dst = dst + 9
+      k = 0
+      cyc k < llen:
+         store8(buf + dst + k, load8(ar + loff + k))
+         k = k + 1
+      store8(buf + dst + llen, 0)
+      off = off + cmdsz
+      li = li + 1
+   # Last cmd: LC_DYLD_INFO_ONLY (48 bytes)
+   put_u32(buf, off, 2147483682)
+   put_u32(buf, off + 4, 48)
+   put_u32(buf, off + 16, text_sz + 16384)
+   put_u32(buf, off + 20, bind_sz)
+   off = off + 48
+   put_u32(buf, 16, 8 + lcnt)
+   put_u32(buf, 20, off - 32)
    return 4096
 
 fun push_defer(ar, ta, tb):
@@ -3033,6 +3488,9 @@ fun compile_ir(ar):
    store64(st + 88, 0)
    store64(st + 104, 0)
    store64(ar + 38502400, 0)
+   imp_n = load_externs_from_tokens(ar)
+   if imp_n > 0:
+      emit_import_stubs(ar)
 
    # Emit all function definitions first (pass 1 = FUN bodies)
    i = 0
@@ -3229,10 +3687,14 @@ fun compile_ir(ar):
                      emit32(ar, 3556773889)
                   else:
                      if op == 12:
-                        if tok_k(ar, ta) == 1 and match_kw(ar + tok_o(ar, ta), tok_l(ar, ta), "say") == 1:
-                           emit_say_stmt(ar, ta, tb)
-                        else:
-                           emit_expr(ar, ta, tb)
+                        extern_skip = 0
+                        if ta + 3 < tb and tok_k(ar, ta) == 1 and match_kw(ar + tok_o(ar, ta), tok_l(ar, ta), "extern") == 1 and tok_k(ar, ta + 1) == 3 and tok_k(ar, ta + 2) == 4:
+                           extern_skip = 1
+                        if extern_skip == 0:
+                           if tok_k(ar, ta) == 1 and match_kw(ar + tok_o(ar, ta), tok_l(ar, ta), "say") == 1:
+                              emit_say_stmt(ar, ta, tb)
+                           else:
+                              emit_expr(ar, ta, tb)
                      else:
                         if op == 13:
                            emit_expr(ar, ta, tb)
@@ -3381,13 +3843,25 @@ fun main_arm64():
    cyc zpad < text_sz:
       store8(macho + zpad, 0)
       zpad = zpad + 1
-   write_macho_hdr(macho, code_end - 4096, ro_len, text_sz)
+   imp_n = load64(ar + 30146560)
+   file_sz = text_sz
+   if imp_n > 0:
+      patch_import_stubs(ar, text_sz)
+      dz = text_sz
+      cyc dz < text_sz + 16384:
+         store8(macho + dz, 0)
+         dz = dz + 1
+      bind_sz = write_mac_bind_info(ar, macho, text_sz + 16384)
+      write_macho_hdr_imp(ar, macho, code_end - 4096, ro_len, text_sz, imp_n, bind_sz)
+      file_sz = text_sz + 16384 + bind_sz
+   else:
+      write_macho_hdr(macho, code_end - 4096, ro_len, text_sz)
 
    fd_out = syscall(56, 0 - 100, "out.macho.part", 577, 493)
    if fd_out < 0:
       syscall(215, ar - 16384, 46071808)
       return 8
-   if syscall(64, fd_out, macho, text_sz) != text_sz:
+   if syscall(64, fd_out, macho, file_sz) != file_sz:
       syscall(215, ar - 16384, 46071808)
       return 8
    syscall(57, fd_out)
