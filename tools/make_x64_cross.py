@@ -34,6 +34,8 @@ NUMBERS = {
     226: 10,   # mprotect
 }
 X64_NUMBERS = set(NUMBERS.values())
+X64_TO_ARM64 = {v: k for k, v in NUMBERS.items()}
+X64_TO_X64 = {v: v for v in X64_NUMBERS}
 
 
 def convert(name, text, allow_x64_input=False):
