@@ -1,0 +1,12 @@
+fun go():
+   n = 8388608
+   s = 0
+   k = 0
+   cyc k < 8:
+      i = 0
+      cyc i < n:
+         s = s + (i * 3 + 1)
+         i = i + 1
+      k = k + 1
+   return (s / 1000003) % 256
+return go()
