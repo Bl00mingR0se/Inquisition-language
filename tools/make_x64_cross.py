@@ -100,7 +100,7 @@ def derive_output_name(src_path: Path, target_arch: str) -> str:
             base = stem[:-len("_x64")]
             if base.endswith("_arm64"):
                 return f"{base}.inq"
-            return f"{base}_arm64.inq"
+            return f"{base}.inq"
         if stem.endswith("_arm64"):
             return f"{stem}.inq"
         return f"{stem}_arm64.inq"
@@ -125,6 +125,8 @@ def convert_syscalls(src_path: Path, text: str, table: dict[int, int], src_arch:
     out = [f"# Made from {src_label} by make_cross_emitters.py for {dst_desc}. Do not edit.\n"]
 
     for line in text.splitlines(keepends=True):
+        if line.startswith("# Made from "):
+            continue
         if not line.lstrip().startswith("#"):
             if SYSCALL_NON_NUM_RE.search(line):
                 sys.exit(f"{src_path.name}: non-numeric syscall number: {line.strip()}")
@@ -214,7 +216,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(sys.argv[1:] if argv is None else argv)
 
-    env_dir = os.environ.get("INQ_DIR")
+    out_dir = args.out_dir or base_dir
     base_dir = args.dir or (Path(env_dir) if env_dir else DEFAULT_ROOT)
     out_dir = args.out_dir or (base_dir / "emitters")
 
