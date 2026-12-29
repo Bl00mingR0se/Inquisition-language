@@ -71,13 +71,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - name: Rebuild selfhost parser + arm64 emitter from branch
+      - name: Rebuild selfhost toolchain from branch
         run: |
           set -eu
           TC="${{ steps.tc.outputs.tc }}"
-          cp selfhost/inq_parse.inq "$TC/in.inq"
-          (cd "$TC" && ./inq-arm64-checker && ./inq-arm64-lex && ./inq-arm64-parse && ./inq-arm64-emit)
-          cp "$TC/out.elf" "$TC/inq-arm64-parse" && chmod +x "$TC/inq-arm64-parse"
+          for pair in "inq_check.inq:inq-arm64-checker" "inq_checker.inq:inq-arm64-checker" "inq_lex.inq:inq-arm64-lex" "inq_parse.inq:inq-arm64-parse" "inq_arm64.inq:inq-arm64-emit"; do
+            src="selfhost/${pair%%:*}"
+            dst="${pair##*:}"
+            if [ -f "$src" ]; then
+              echo "=== building $dst from $src ==="
+              cp "$src" "$TC/in.inq"
+              (cd "$TC" && ./inq-arm64-checker && ./inq-arm64-lex && ./inq-arm64-parse && ./inq-arm64-emit)
+              cp "$TC/out.elf" "$TC/$dst" && chmod +x "$TC/$dst"
+            fi
+          done
 
           cp selfhost/inq_arm64.inq "$TC/in.inq"
           (cd "$TC" && ./inq-arm64-checker && ./inq-arm64-lex && ./inq-arm64-parse && ./inq-arm64-emit)
