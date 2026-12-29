@@ -38,7 +38,7 @@ def convert(name, text):
         if arm not in NUMBERS:
             sys.exit(f"{name}: syscall {arm} has no x86-64 number in tools/make_x64_cross.py; add it "
                      "after checking that its arguments and flags are the same there")
-        return f"syscall({NUMBERS[arm]}"
+        return f"syscall({NUMBERS[arm]})"
 
     out = [f"# Made from {name}.inq by tools/make_x64_cross.py for an x86-64 Linux host. Do not edit.\n"]
     for line in text.splitlines(keepends=True):
