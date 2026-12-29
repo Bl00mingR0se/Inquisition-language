@@ -14,7 +14,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SOURCES = ("inq_win64", "inq_mac_arm64")
+SOURCES = ("inq_win64_x64", "inq_mac_arm64_x64")
 
 # ARM64 number: x86-64 number. The arguments are the same for every one of these,
 # and so are the flag values the two emitters pass (openat 0 and 577, mmap 34).
