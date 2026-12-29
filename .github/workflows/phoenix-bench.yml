@@ -21,6 +21,10 @@ concurrency:
   group: phoenix-bench-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   phoenix-bench-arm64:
     runs-on: ubuntu-24.04-arm
@@ -35,41 +39,24 @@ jobs:
           nproc
           lscpu | head -n 20 || true
 
-      - name: Bootstrap toolchain from selfhost release or repo binaries
+      - name: Bootstrap toolchain from selfhost ARM64 artifact
         id: tc
-        run: |
-          set -eu
-          mkdir -p "$RUNNER_TEMP/inq_tc"
-          if [ -f "bin/inq-arm64-emit" ]; then
-            cp bin/inq-arm64-* "$RUNNER_TEMP/inq_tc/"
-          else
-            gh release download --repo "${{ github.repository }}" --pattern "*arm64*" --dir "$RUNNER_TEMP/rel" || true
-            ls -la "$RUNNER_TEMP/rel" || true
-            for f in "$RUNNER_TEMP"/rel/inq-arm64-*; do
-              [ -f "$f" ] && cp "$f" "$RUNNER_TEMP/inq_tc/"
-            done
-            for f in "$RUNNER_TEMP"/rel/*.tar.gz "$RUNNER_TEMP"/rel/*.tgz; do
-              [ -f "$f" ] && tar -xzf "$f" -C "$RUNNER_TEMP/inq_tc"
-            done
-            for f in "$RUNNER_TEMP"/rel/*.zip; do
-              [ -f "$f" ] && unzip -qo "$f" -d "$RUNNER_TEMP/inq_tc"
-            done
-            # Flatten if extracted into a subfolder
-            for b in inq-arm64-checker inq-arm64-lex inq-arm64-parse inq-arm64-emit; do
-              found="$(find "$RUNNER_TEMP/inq_tc" -name "$b" -type f | head -n 1 || true)"
-              if [ -n "$found" ] && [ "$found" != "$RUNNER_TEMP/inq_tc/$b" ]; then
-                cp "$found" "$RUNNER_TEMP/inq_tc/$b"
-              fi
-            done
-          fi
-          chmod +x "$RUNNER_TEMP/inq_tc"/inq-arm64-* || true
-          ls -la "$RUNNER_TEMP/inq_tc"
-          for b in inq-arm64-checker inq-arm64-lex inq-arm64-parse inq-arm64-emit; do
-            test -x "$RUNNER_TEMP/inq_tc/$b" || { echo "Missing $b in bootstrap toolchain"; exit 1; }
-          done
-          echo "tc=$RUNNER_TEMP/inq_tc" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/inq_tc" "$RUNNER_TEMP/rel"
+          RID="$(gh run list -R "${{ github.repository }}" --branch phoenix-prototype --workflow "Self-Host ARM64 + x86-64 (Zero-Cargo Fixed-Point)" --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          echo "Using Self-Host run: $RID"
+          gh run download "$RID" -R "${{ github.repository }}" -n inquisition-selfhost-arm64 -D "$RUNNER_TEMP/rel"
+          for b in inq-arm64-checker inq-arm64-lex inq-arm64-parse inq-arm64-emit; do
+            found="$(find "$RUNNER_TEMP/rel" -name "$b" -type f | head -n 1 || true)"
+            test -n "$found" || { echo "Missing $b in artifact"; ls -laR "$RUNNER_TEMP/rel"; exit 1; }
+            cp "$found" "$RUNNER_TEMP/inq_tc/$b"
+            chmod +x "$RUNNER_TEMP/inq_tc/$b"
+          done
+          ls -la "$RUNNER_TEMP/inq_tc"
+          echo "tc=$RUNNER_TEMP/inq_tc" >> "$GITHUB_OUTPUT"
 
       - name: Rebuild selfhost toolchain from branch
         run: |
