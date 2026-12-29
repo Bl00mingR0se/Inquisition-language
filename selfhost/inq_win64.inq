@@ -1,3 +1,5 @@
+# Made from inq_win64_x64.inq by make_cross_emitters.py for an ARM64 Linux host. Do not edit.
+# Made from inq_win64.inq by tools/make_x64_cross.py for an x86-64 Linux host. Do not edit.
 # Copyright 2026 Bl00mingR0se
 # SPDX-License-Identifier: Apache-2.0
 # Inquisition Self-Host Backend: inq_x64.inq (64-bit Linux x86-64 ELF64)
@@ -3343,6 +3345,7 @@ fun write_pe(ar):
       put_u32(pe, 276, idt_sz)
       put_u32(pe, 480, new_ro_sz)
       put_u32(pe, 488, new_ro_raw)
+      put_u32(pe, 508, 3221225536)
       file_sz = rdata_off + new_ro_raw
    return file_sz
 
