@@ -28,6 +28,7 @@ fun arena_map():
    bad = bad + open_rw(ar + 15040512, 131072)   # operator stack
    bad = bad + open_rw(ar + 16105472, 13107200)   # tokens
    bad = bad + open_rw(ar + 29507584, 98304)   # locals
+   bad = bad + open_rw(ar + 30146560, 557056)   # imports
    bad = bad + open_rw(ar + 31096832, 212992)   # frame sites
    bad = bad + open_rw(ar + 31670272, 16384)   # branch list
    bad = bad + open_rw(ar + 31703040, 114688)   # defer depths
