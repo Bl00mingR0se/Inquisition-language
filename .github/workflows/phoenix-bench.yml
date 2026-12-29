@@ -45,6 +45,9 @@ jobs:
           else
             gh release download --repo "${{ github.repository }}" --pattern "*arm64*" --dir "$RUNNER_TEMP/rel" || true
             ls -la "$RUNNER_TEMP/rel" || true
+            for f in "$RUNNER_TEMP"/rel/inq-arm64-*; do
+              [ -f "$f" ] && cp "$f" "$RUNNER_TEMP/inq_tc/"
+            done
             for f in "$RUNNER_TEMP"/rel/*.tar.gz "$RUNNER_TEMP"/rel/*.tgz; do
               [ -f "$f" ] && tar -xzf "$f" -C "$RUNNER_TEMP/inq_tc"
             done
