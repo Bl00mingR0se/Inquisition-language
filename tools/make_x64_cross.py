@@ -216,9 +216,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(sys.argv[1:] if argv is None else argv)
 
-    out_dir = args.out_dir or base_dir
+    env_dir = os.environ.get("INQ_DIR")
     base_dir = args.dir or (Path(env_dir) if env_dir else DEFAULT_ROOT)
-    out_dir = args.out_dir or (base_dir / "emitters")
+    out_dir = args.out_dir or base_dir
 
     arm64_inputs = (
         args.arm64
