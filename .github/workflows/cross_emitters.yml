@@ -1,0 +1,43 @@
+name: Cross Emitters
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/arm64-dregs]
+    paths:
+      - "selfhost/inq_win64.inq"
+      - "selfhost/inq_win64_x64.inq"
+      - "selfhost/inq_mac_arm64.inq"
+      - "selfhost/inq_mac_arm64_x64.inq"
+      - "tools/make_x64_cross.py"
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Generate 4 cross emitters
+        run: |
+          python3 tools/make_x64_cross.py --dir selfhost --out-dir /tmp/emitters
+          cp /tmp/emitters/inq_win64_arm64.inq     selfhost/inq_win64.inq
+          cp /tmp/emitters/inq_win64_x64.inq       selfhost/inq_win64_x64.inq
+          cp /tmp/emitters/inq_mac_arm64.inq       selfhost/inq_mac_arm64.inq
+          cp /tmp/emitters/inq_mac_arm64_x64.inq   selfhost/inq_mac_arm64_x64.inq
+
+      - name: Commit if changed
+        run: |
+          if [ -n "$(git status --porcelain selfhost/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add selfhost/inq_win64.inq selfhost/inq_win64_x64.inq selfhost/inq_mac_arm64.inq selfhost/inq_mac_arm64_x64.inq
+            git commit -m "Regenerate cross emitters [skip ci]"
+            git push
+          fi
