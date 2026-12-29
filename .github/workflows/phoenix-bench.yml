@@ -49,12 +49,13 @@ jobs:
           RID="$(gh run list -R "${{ github.repository }}" --branch phoenix-prototype --workflow "Self-Host ARM64 + x86-64 (Zero-Cargo Fixed-Point)" --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
           echo "Using Self-Host run: $RID"
           gh run download "$RID" -R "${{ github.repository }}" -n inquisition-selfhost-arm64 -D "$RUNNER_TEMP/rel"
-          for b in inq-arm64-checker inq-arm64-lex inq-arm64-parse inq-arm64-emit; do
-            found="$(find "$RUNNER_TEMP/rel" -name "$b" -type f | head -n 1 || true)"
-            test -n "$found" || { echo "Missing $b in artifact"; ls -laR "$RUNNER_TEMP/rel"; exit 1; }
-            cp "$found" "$RUNNER_TEMP/inq_tc/$b"
-            chmod +x "$RUNNER_TEMP/inq_tc/$b"
-          done
+          cp "$RUNNER_TEMP/rel/inq_arm64_s3" "$RUNNER_TEMP/inq_tc/inq-arm64-emit"
+          cp "$RUNNER_TEMP/rel/inq_parse_s2" "$RUNNER_TEMP/inq_tc/inq-arm64-parse"
+          cp "$RUNNER_TEMP/rel/inq_lex_s2" "$RUNNER_TEMP/inq_tc/inq-arm64-lex"
+          cp "$RUNNER_TEMP/rel/inq_driver_s2" "$RUNNER_TEMP/inq_tc/inq-arm64-driver"
+          gh release download --repo "${{ github.repository }}" --pattern "inq-arm64-checker" --dir "$RUNNER_TEMP/rel_chk"
+          cp "$RUNNER_TEMP/rel_chk/inq-arm64-checker" "$RUNNER_TEMP/inq_tc/inq-arm64-checker"
+          chmod +x "$RUNNER_TEMP/inq_tc"/inq-arm64-*
           ls -la "$RUNNER_TEMP/inq_tc"
           echo "tc=$RUNNER_TEMP/inq_tc" >> "$GITHUB_OUTPUT"
 
