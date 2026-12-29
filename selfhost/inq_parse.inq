@@ -376,6 +376,10 @@ fun annot_type(src, tbase, a, b):
       return 5
    if match_kw(p, n, "u32") == 1:
       return 6
+   if match_kw(p, n, "f64x2") == 1:
+      return 8
+   if match_kw(p, n, "f32x4") == 1:
+      return 9
    return 0
 
 fun same_tok(src, tbase, a, b):
@@ -401,6 +405,8 @@ fun check_type_word(src, tbase, ntok, t, ga):
    if match_kw(p, n, "int") == 1 or match_kw(p, n, "f64") == 1 or match_kw(p, n, "f32") == 1:
       return 0
    if match_kw(p, n, "i32") == 1 or match_kw(p, n, "u32") == 1:
+      return 0
+   if match_kw(p, n, "f64x2") == 1 or match_kw(p, n, "f32x4") == 1:
       return 0
    if match_kw(p, n, "float") == 1 or match_kw(p, n, "double") == 1:
       perr(src, tok_off(tbase, t), "unknown type: write f64 or f32")
