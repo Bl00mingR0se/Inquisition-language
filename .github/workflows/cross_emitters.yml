@@ -27,7 +27,7 @@ jobs:
       - name: Generate 4 cross emitters
         run: |
           python3 tools/make_x64_cross.py --dir selfhost --out-dir /tmp/emitters
-          cp /tmp/emitters/inq_win64_arm64.inq     selfhost/inq_win64.inq
+          cp /tmp/emitters/inq_win64.inq     selfhost/inq_win64.inq
           cp /tmp/emitters/inq_win64_x64.inq       selfhost/inq_win64_x64.inq
           cp /tmp/emitters/inq_mac_arm64.inq       selfhost/inq_mac_arm64.inq
           cp /tmp/emitters/inq_mac_arm64_x64.inq   selfhost/inq_mac_arm64_x64.inq
