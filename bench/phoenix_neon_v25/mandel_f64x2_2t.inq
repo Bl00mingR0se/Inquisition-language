@@ -1,0 +1,52 @@
+fun worker(s):
+   id = load64(s + 8)
+   v_f64x2_splat(0.0, 0)
+   v_f64x2_splat(4.0, 1)
+   total = 0
+   py = id
+   cyc py < 300:
+      civ: f64 = f64(py) / 150.0 - 1.0
+      v_f64x2_splat(civ, 2)
+      px = 0
+      cyc px < 400:
+         cr0: f64 = f64(px) / 200.0 - 1.5
+         cr1: f64 = f64(px + 1) / 200.0 - 1.5
+         v_f64x2_set(cr0, cr1, 3)
+         v_f64x2_splat(0.0, 4)
+         v_f64x2_splat(0.0, 5)
+         v_f64x2_splat(0.0, 6)
+         v_f64x2_splat(0.0, 7)
+         v_f64x2_splat(0.0, 13)
+         v_f64x2_cmple(12, 0, 0)
+         n = 0
+         cyc n < 200:
+            v_iadd2(13, 13, 12)
+            v_f64x2_mul(8, 4, 5)
+            v_f64x2_add(8, 8, 8)
+            v_f64x2_sub(9, 6, 7)
+            v_f64x2_add(4, 9, 3)
+            v_f64x2_add(5, 8, 2)
+            v_f64x2_mul(6, 4, 4)
+            v_f64x2_mul(7, 5, 5)
+            v_f64x2_add(10, 6, 7)
+            v_f64x2_cmple(11, 10, 1)
+            v_and(12, 12, 11)
+            if v_any(12) == 0:
+               stop
+            n = n + 1
+         total = total + (0 - v_f64x2_lane(13, 0)) + (0 - v_f64x2_lane(13, 1))
+         px = px + 2
+      py = py + 2
+   return total
+
+fun go():
+   page = syscall(222, 0, 4096, 3, 34, 0 - 1, 0)
+   s0 = page + 64
+   s1 = page + 128
+   store64(s0 + 8, 0)
+   store64(s1 + 8, 1)
+   h0 = thread_start(fnaddr(worker), s0)
+   h1 = thread_start(fnaddr(worker), s1)
+   total = thread_join(h0) + thread_join(h1)
+   return total % 251
+return go()
