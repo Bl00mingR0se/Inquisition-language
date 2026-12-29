@@ -1,0 +1,27 @@
+fun go():
+   total = 0
+   py = 0
+   cyc py < 300:
+      ci: f32 = f32(py) / 150.0f - 1.0f
+      px = 0
+      cyc px < 400:
+         cr: f32 = f32(px) / 200.0f - 1.5f
+         x: f32 = 0.0f
+         y: f32 = 0.0f
+         xx: f32 = 0.0f
+         yy: f32 = 0.0f
+         n = 0
+         cyc n < 200:
+            ny: f32 = 2.0f * x * y + ci
+            x = xx - yy + cr
+            y = ny
+            xx = x * x
+            yy = y * y
+            n = n + 1
+            if xx + yy > 4.0f:
+               stop
+         total = total + n
+         px = px + 1
+      py = py + 1
+   return total % 251
+return go()

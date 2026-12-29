@@ -2310,6 +2310,8 @@ fun opt_leaf(w):
       return 1
    if ob_fmovreg(w) > 0:
       return 1
+   if ob_smovreg(w) > 0:
+      return 1
    return 0
 
 fun opt_log2(k):
@@ -2366,24 +2368,28 @@ fun reg_of(ar, li):
       return 0
    r = load8(ob(ar) + 512 + li)
    if r >= 32:
-      if ty_local(ar, li) != 1:
+      lt = ty_local(ar, li)
+      if lt != 1 and lt != 2:
          return 0
    return r
 
-# the d register of an f64 local, or 0
+# the d/s register of an f64 or f32 local, or 0
 fun freg_of(ar, li):
    r = reg_of(ar, li)
    if r >= 32:
       return r - 12
    if r < 20 or r > 27 or load64(ob(ar) + 192) == 0:
       return 0
-   if ty_local(ar, li) != 1:
+   lt = ty_local(ar, li)
+   if lt != 1 and lt != 2:
       return 0
    return r - 12
 
 fun emit_local_load(ar, rt, li):
    d = freg_of(ar, li)
    if d > 0:
+      if ty_local(ar, li) == 2:
+         return emit32(ar, 505806848 + d * 32 + rt)           # fmov wt, s
       return emit32(ar, 2657484800 + d * 32 + rt)             # fmov xt, d
    r = reg_of(ar, li)
    if r == 0:
@@ -2393,6 +2399,8 @@ fun emit_local_load(ar, rt, li):
 fun emit_local_store(ar, rt, li):
    d = freg_of(ar, li)
    if d > 0:
+      if ty_local(ar, li) == 2:
+         return emit32(ar, 505872384 + rt * 32 + d)           # fmov s, wt
       return emit32(ar, 2657550336 + rt * 32 + d)             # fmov d, xt
    r = reg_of(ar, li)
    if r == 0:
@@ -2615,10 +2623,12 @@ fun ra_scan(ar, i, nir):
          if op == 2 or op == 20 or op == 22:
             ra_note(ar, ta, tb, w)
          if op == 2:
-            if ty_plain(tc / 256) == 1:
+            tp = ty_plain(tc / 256)
+            if tp == 1 or tp == 2:
                store64(o + 192, 1)
          if op == 20:
-            if ty_plain(tc) == 1:
+            tp = ty_plain(tc)
+            if tp == 1 or tp == 2:
                store64(o + 192, 1)
          if op == 9 or op == 11 or op == 12 or op == 13:
             ra_tokens(ar, ta, tb, w)
@@ -2795,6 +2805,14 @@ fun ob_movreg(w):
 # N for "fmov x0, dN" of a float local, else 0
 fun ob_fmovreg(w):
    if (w & 4294966303) == 2657484800:
+      r = (w >> 5) & 31
+      if (r >= 8 and r <= 15) or r >= 20:
+         return r
+   return 0
+
+# N for "fmov w0, sN" of an f32 local, else 0
+fun ob_smovreg(w):
+   if (w & 4294966303) == 505806848:
       r = (w >> 5) & 31
       if (r >= 8 and r <= 15) or r >= 20:
          return r
@@ -3082,8 +3100,309 @@ fun ob_magic(ar, rn, d, is_mod):
    emit32(ar, 2600501248 + 2 * 65536 + rn * 1024 + 3 * 32)     # msub x0, x3, x2, xn
    return 0
 
-# signed division or remainder by 2^n, rounding toward zero
+# ---- sound non-negative interval analysis [0, max_val] per function ----
+# Table at ar + 29687808: [0] count (max 64), [8 + k*24] = (name_off, name_len, max_val)
+# max_val: -2 = unset, -1 = unknown/possibly negative, >= 0 = guaranteed 0 <= local <= max_val
+fun nn_tab(ar):
+   return ar + 29687808
+
+fun nn_reset(ar):
+   store64(nn_tab(ar), 0)
+   return 0
+
+fun nn_find(ar, no, nl):
+   t = nn_tab(ar)
+   n = load64(t)
+   k = 0
+   cyc k < n:
+      e = t + 8 + k * 24
+      if streq_src(ar, load64(e), load64(e + 8), no, nl) == 1:
+         return k
+      k = k + 1
+   return 0 - 1
+
+fun nn_get_val(ar, no, nl):
+   k = nn_find(ar, no, nl)
+   if k < 0:
+      return 0 - 1
+   return load64(nn_tab(ar) + 8 + k * 24 + 16)
+
+fun nn_ensure(ar, no, nl):
+   k = nn_find(ar, no, nl)
+   if k >= 0:
+      return k
+   t = nn_tab(ar)
+   n = load64(t)
+   if n >= 64:
+      return 0 - 1
+   e = t + 8 + n * 24
+   store64(e, no)
+   store64(e + 8, nl)
+   store64(e + 16, 0 - 2)
+   store64(t, n + 1)
+   return n
+
+fun nn_merge(ar, no, nl, val):
+   k = nn_ensure(ar, no, nl)
+   if k < 0:
+      return 0
+   p = nn_tab(ar) + 8 + k * 24 + 16
+   cur = load64(p)
+   if cur == 0 - 1:
+      return 0
+   if val < 0:
+      store64(p, 0 - 1)
+      return 1
+   if cur == 0 - 2 or val > cur:
+      store64(p, val)
+      return 1
+   return 0
+
+fun nn_tok_u64(ar, i):
+   if tok_k(ar, i) != 2:
+      return 0 - 1
+   o = tok_o(ar, i)
+   n = tok_l(ar, i)
+   if n <= 0 or n > 19:
+      return 0 - 1
+   is_hex = 0
+   if n >= 2 and load8(ar + o) == 48:
+      c1 = load8(ar + o + 1)
+      if c1 == 120 or c1 == 88:
+         is_hex = 1
+   j = 0
+   cyc j < n:
+      c = load8(ar + o + j)
+      if c == 46:
+         return 0 - 1
+      if is_hex == 0 and (c == 102 or c == 70 or c == 101 or c == 69):
+         return 0 - 1
+      j = j + 1
+   v = parse_u64(ar, o, n)
+   if v < 0:
+      return 0 - 1
+   return v
+
+# Find matching ')' for '(' at a; returns index or -1
+fun nn_match_paren(ar, a, b):
+   d = 0
+   j = a
+   cyc j < b:
+      if tok_is(ar, j, 40) == 1:
+         d = d + 1
+      else:
+         if tok_is(ar, j, 41) == 1:
+            d = d - 1
+            if d == 0:
+               return j
+      j = j + 1
+   return 0 - 1
+
+# Overflow-safe non-negative add/mul (returns -1 on overflow or negative)
+fun nn_add(a, b):
+   if a < 0 or b < 0:
+      return 0 - 1
+   if a > 9223372036854775807 - b:
+      return 0 - 1
+   return a + b
+
+fun nn_mul(a, b):
+   if a < 0 or b < 0:
+      return 0 - 1
+   if a == 0 or b == 0:
+      return 0
+   if a > 9223372036854775807 / b:
+      return 0 - 1
+   return a * b
+
+# 1 if [a, b) is a single parenthesized expression or single token
+fun nn_is_factor(ar, a, b):
+   if b == a + 1:
+      return 1
+   if b > a + 2 and tok_is(ar, a, 40) == 1:
+      if nn_match_paren(ar, a, b) == b - 1:
+         return 1
+   return 0
+
+# Recursive interval evaluator for [a, b) (returns max_val >= 0, or -1 if unknown/signed)
+fun nn_eval(ar, a, b, depth):
+   if a >= b or depth > 12:
+      return 0 - 1
+   if b == a + 1:
+      if tok_k(ar, a) == 2:
+         return nn_tok_u64(ar, a)
+      if tok_k(ar, a) == 1:
+         return nn_get_val(ar, tok_o(ar, a), tok_l(ar, a))
+      return 0 - 1
+   if tok_is(ar, a, 40) == 1 and nn_match_paren(ar, a, b) == b - 1:
+      return nn_eval(ar, a + 1, b - 1, depth + 1)
+   # Split at lowest-precedence top-level operator: '&' (38), then '+' (43), then '*' (42) / '/' (47) / '%' (37)
+   pos_and = 0 - 1
+   pos_add = 0 - 1
+   pos_mul = 0 - 1
+   op_mul = 0
+   d = 0
+   j = a
+   cyc j < b:
+      if tok_is(ar, j, 40) == 1:
+         d = d + 1
+      else:
+         if tok_is(ar, j, 41) == 1:
+            d = d - 1
+         else:
+            if d == 0:
+               if tok_is(ar, j, 38) == 1:
+                  pos_and = j
+               else:
+                  if tok_is(ar, j, 43) == 1:
+                     pos_add = j
+                  else:
+                     if tok_is(ar, j, 42) == 1 or tok_is(ar, j, 47) == 1 or tok_is(ar, j, 37) == 1:
+                        pos_mul = j
+                        if tok_is(ar, j, 42) == 1:
+                           op_mul = 1
+                        else:
+                           if tok_is(ar, j, 47) == 1:
+                              op_mul = 2
+                           else:
+                              op_mul = 3
+      j = j + 1
+   if pos_and > a and pos_and + 1 < b:
+      r = nn_eval(ar, pos_and + 1, b, depth + 1)
+      l = nn_eval(ar, a, pos_and, depth + 1)
+      if r >= 0 and l >= 0:
+         if l < r:
+            return l
+         return r
+      if r >= 0:
+         return r
+      if l >= 0:
+         return l
+      return 0 - 1
+   if pos_add > a and pos_add + 1 < b:
+      l = nn_eval(ar, a, pos_add, depth + 1)
+      r = nn_eval(ar, pos_add + 1, b, depth + 1)
+      return nn_add(l, r)
+   if pos_mul > a and pos_mul + 1 < b:
+      l = nn_eval(ar, a, pos_mul, depth + 1)
+      r = nn_eval(ar, pos_mul + 1, b, depth + 1)
+      if op_mul == 1:
+         return nn_mul(l, r)
+      if l >= 0 and r > 0:
+         if op_mul == 2:
+            if pos_mul + 2 == b and tok_k(ar, pos_mul + 1) == 2:
+               return l / r
+            return 0 - 1
+         if pos_mul + 2 == b and tok_k(ar, pos_mul + 1) == 2:
+            if l < r - 1:
+               return l
+            return r - 1
+      return 0 - 1
+   return 0 - 1
+
+# Fixed-point scan of function starting at IR index i
+fun nn_scan(ar, i, nir):
+   nn_reset(ar)
+   if opt_on(ar) == 0:
+      return 0
+   irb = ar + 2392064
+   # Seed parameters and typed float locals as unknown (-1)
+   j = i + 1
+   go = 1
+   cyc go == 1:
+      go = 0
+      if j < nir:
+         if load64(irb + j * 32) != 3:
+            go = 1
+      if go == 1:
+         op = load64(irb + j * 32)
+         ta = load64(irb + j * 32 + 8)
+         tb = load64(irb + j * 32 + 16)
+         tc = load64(irb + j * 32 + 24)
+         if op == 2:
+            nn_merge(ar, ta, tb, 0 - 1)
+         if op == 20:
+            tp = ty_plain(tc)
+            if tp == 1 or tp == 2:
+               nn_merge(ar, ta, tb, 0 - 1)
+         j = j + 1
+   # Up to 6 fixed-point iterations over plain scalar assignments (op == 10)
+   it = 0
+   changed = 1
+   cyc it < 6 and changed == 1:
+      changed = 0
+      j = i + 1
+      go = 1
+      cyc go == 1:
+         go = 0
+         if j < nir:
+            if load64(irb + j * 32) != 3:
+               go = 1
+         if go == 1:
+            op = load64(irb + j * 32)
+            ta = load64(irb + j * 32 + 8)
+            tb = load64(irb + j * 32 + 16)
+            tc = load64(irb + j * 32 + 24)
+            if op == 10:
+               eol = find_eol(ar, tc)
+               v = nn_eval(ar, tc, eol, 0)
+               if nn_merge(ar, ta, tb, v) == 1:
+                  changed = 1
+            j = j + 1
+      it = it + 1
+   return 0
+
+# 1 if pinned register rn holds a local proven non-negative by nn_scan
+fun nn_reg_ok(ar, rn):
+   o = ob(ar)
+   if rn >= 20 and rn < 20 + load64(o):
+      k = rn - 20
+      no = load64(o + 8 + k * 8)
+      nl = load64(o + 80 + k * 8)
+      if nn_get_val(ar, no, nl) >= 0:
+         return 1
+      return 0
+   if rn >= 11 and rn < 11 + load64(o + 1912):
+      k = rn - 11
+      no = load64(o + 1920 + k * 8)
+      nl = load64(o + 1968 + k * 8)
+      if nn_get_val(ar, no, nl) >= 0:
+         return 1
+      return 0
+   return 0
+
+# 1 when rn is proven non-negative (via nn_scan local range or last x0 instruction)
+fun ob_is_nonneg_x0(ar, rn):
+   if rn != 0:
+      return nn_reg_ok(ar, rn)
+   st = ar + 2134016
+   pos = load64(st + 0)
+   lo = load64(ob(ar) + 1536)
+   if pos - 4 < lo or ob_lands(ar, lo, pos) == 1:
+      return 0
+   w = ob_word(ar, pos - 4)
+   # and x0, xN, #(2^k - 1) with k <= 63
+   if (w & 4290773023) == 2453667840 and ((w >> 10) & 63) < 63:
+      return 1
+   # lsr x0, xN, #k with k >= 1
+   if (w & 4290837535) == 3544251392 and ((w >> 16) & 63) > 0:
+      return 1
+   # movz x0, #imm16
+   if (w & 4292870175) == 3531603968:
+      return 1
+   # mov x0, xR where xR is a proven non-negative pinned local
+   if (w & 4292935679) == 2852127712:
+      return nn_reg_ok(ar, (w >> 16) & 31)
+   return 0
+
+# signed division or remainder by 2^n, rounding toward zero (1 insn when known non-negative)
 fun ob_pow2(ar, rn, n, is_mod):
+   if ob_is_nonneg_x0(ar, rn) == 1:
+      if is_mod == 0:
+         emit32(ar, 3544186880 + n * 65536 + 63 * 1024 + rn * 32)                 # lsr x0, xn, #n
+         return 0
+      emit32(ar, 2453667840 + (n - 1) * 1024 + rn * 32)                           # and x0, xn, #(2^n - 1)
+      return 0
    emit32(ar, 2470445056 + 63 * 65536 + 63 * 1024 + rn * 32 + 2)                  # asr x2, xn, #63
    emit32(ar, 3544186880 + (64 - n) * 65536 + 63 * 1024 + 2 * 32 + 2)              # lsr x2, x2, #(64 - n)
    emit32(ar, 2332033024 + 2 * 65536 + rn * 32 + 2)                               # add x2, xn, x2
@@ -3354,16 +3673,28 @@ fun ob_assign(ar, li):
    if d > 0:
       if pos - 4 >= lo and pos - 4 >= load64(st + 328):
          w = ob_word(ar, pos - 4)
-         if (w & 4294966303) == 2657484800:
-            src = (w >> 5) & 31
-            if src == 0 and pos - 8 >= lo:
-               op = ob_word(ar, pos - 8) & 4292934687
-               if op == 509618176 or op == 509622272 or op == 509609984 or op == 509614080:
-                  put_u32(ar + 6602752, pos - 8, ob_word(ar, pos - 8) + d)
-                  store64(st + 0, pos - 4)
-                  return 0
-            put_u32(ar + 6602752, pos - 4, 509624320 + src * 32 + d)
-            return 0
+         if ty_local(ar, li) == 2:
+            if (w & 4294966303) == 505806848:
+               src = (w >> 5) & 31
+               if src == 0 and pos - 8 >= lo:
+                  op = ob_word(ar, pos - 8) & 4292934687
+                  if op == 505423872 or op == 505427968 or op == 505415680 or op == 505419776:
+                     put_u32(ar + 6602752, pos - 8, ob_word(ar, pos - 8) + d)
+                     store64(st + 0, pos - 4)
+                     return 0
+               put_u32(ar + 6602752, pos - 4, 505430016 + src * 32 + d)
+               return 0
+         else:
+            if (w & 4294966303) == 2657484800:
+               src = (w >> 5) & 31
+               if src == 0 and pos - 8 >= lo:
+                  op = ob_word(ar, pos - 8) & 4292934687
+                  if op == 509618176 or op == 509622272 or op == 509609984 or op == 509614080:
+                     put_u32(ar + 6602752, pos - 8, ob_word(ar, pos - 8) + d)
+                     store64(st + 0, pos - 4)
+                     return 0
+               put_u32(ar + 6602752, pos - 4, 509624320 + src * 32 + d)
+               return 0
       return emit_local_store(ar, 0, li)
    if pos - 4 >= lo and pos - 4 >= load64(st + 328):
       n = ob_const(ar, pos, lo)
@@ -3431,6 +3762,22 @@ fun ob_store(ar, plain, indexed, size):
    return emit32(ar, plain + 1)
 
 # the loop condition again at the bottom: jump back to the body while it holds
+# 1 if any instruction in [a, b) could modify x1 (conservative: rd==1, calls, svc, ldp)
+fun ob_writes_x1(ar, a, b):
+   q = a
+   cyc q < b:
+      w = ob_word(ar, q)
+      if (w & 31) == 1:
+         return 1
+      # bl, blr, svc
+      if (w >> 26) == 37 or (w & 4294966303) == 3594452992 or (w & 4292870175) == 3556769793:
+         return 1
+      # ldp (any form loading two GPRs/FPRs)
+      if (w & 1002438656) == 675282944:
+         return 1
+      q = q + 4
+   return 0
+
 fun ob_loop_back(ar, body):
    st = ar + 2134016
    pos = load64(st + 0)
@@ -3443,6 +3790,35 @@ fun ob_loop_back(ar, body):
          other = load64(st + 360)
          pos = pos - 4
          store64(st + 0, pos)
+   # Hoist constant movz/movk x1 loop bound when x1 is untouched inside the loop
+   if cc >= 0 and pos >= body + 8 and body >= 16:
+      cmpw = ob_word(ar, pos - 4)
+      if (cmpw & 4294966303) == 3942711327:
+         m = 0
+         ok_mov = 0
+         q = pos - 8
+         cyc q >= body and m < 4 and ok_mov == 0:
+            mw = ob_word(ar, q)
+            if (mw & 4286578719) == 4068474881:
+               m = m + 1
+               q = q - 4
+            else:
+               if (mw & 4292870175) == 3531603969:
+                  m = m + 1
+                  ok_mov = 1
+               else:
+                  q = body - 4
+         if ok_mov == 1 and body - 12 - m * 4 >= 0:
+            same = 1
+            j = 0
+            cyc j < m:
+               if ob_word(ar, pos - 4 - m * 4 + j * 4) != ob_word(ar, body - 12 - m * 4 + j * 4):
+                  same = 0
+               j = j + 1
+            if same == 1 and ob_word(ar, body - 12) == cmpw and ob_writes_x1(ar, body, pos - 4 - m * 4) == 0:
+               put_u32(ar + 6602752, pos - 4 - m * 4, cmpw)
+               pos = pos - m * 4
+               store64(st + 0, pos)
    back = (pos - body) / 4
    if back < 262000:
       if cc >= 0:
@@ -4112,7 +4488,7 @@ fun arena_call(ar, id):
    # bl to a helper; a zero name length marks it for patch_call_table
    from = load64(ar + 2134016 + 0)
    ra_around_call(ar, 0)
-   cpos = emit32(ar, 3573751839)
+   cpos = emit32(ar, 2483027968)                   # bl +0 placeholder (visible to ob_has_call)
    record_call_patch(ar, cpos, id, 0)
    ra_after_call(ar, from)
    return 0
@@ -4136,6 +4512,31 @@ fun emit_arena_builtin(ar, name_off, name_len):
    emit_movz(ar, 2, prot)
    arena_call(ar, 3)
    return 1
+
+# Pop a constant 0..15 vector register index pushed as movz x0,#imm; str x0,[sp,#-16]!
+fun ob_pop_imm(ar, maxv):
+   st = ar + 2134016
+   pos = load64(st + 0)
+   lo = load64(ob(ar) + 1536)
+   if pos - 8 < lo:
+      say("EMIT_FAIL vreg_expected_const")
+      syscall(93, 9)
+   if ob_lands(ar, pos - 8, pos) == 1:
+      say("EMIT_FAIL vreg_jump_target")
+      syscall(93, 9)
+   if ob_word(ar, pos - 4) != 4162785248:
+      say("EMIT_FAIL vreg_not_pushed_const")
+      syscall(93, 9)
+   w = ob_word(ar, pos - 8)
+   if (w & 4292870175) != 3531603968:
+      say("EMIT_FAIL vreg_not_movz_imm")
+      syscall(93, 9)
+   imm = (w >> 5) & 65535
+   if imm > maxv:
+      say("EMIT_FAIL vreg_index_range")
+      syscall(93, 9)
+   store64(st + 0, pos - 8)
+   return imm
 
 fun builtin_args(ar, no, nl):
    p = ar + no
@@ -4171,6 +4572,50 @@ fun builtin_args(ar, no, nl):
       return 2
    if match_kw(p, nl, "atomic_cas") == 1:
       return 3
+   if match_kw(p, nl, "v128_any") == 1 or match_kw(p, nl, "v_any") == 1:
+      return 1
+   if match_kw(p, nl, "v_f64x2_splat") == 1 or match_kw(p, nl, "v_f32x4_splat") == 1:
+      return 2
+   if match_kw(p, nl, "v_f64x2_lane") == 1 or match_kw(p, nl, "v_f32x4_lane") == 1:
+      return 2
+   if match_kw(p, nl, "v_f64x2_set") == 1:
+      return 3
+   if match_kw(p, nl, "v_f64x2_add") == 1 or match_kw(p, nl, "v_f64x2_sub") == 1 or match_kw(p, nl, "v_f64x2_mul") == 1:
+      return 3
+   if match_kw(p, nl, "v_f64x2_div") == 1 or match_kw(p, nl, "v_f64x2_cmple") == 1:
+      return 3
+   if match_kw(p, nl, "v_f32x4_add") == 1 or match_kw(p, nl, "v_f32x4_sub") == 1 or match_kw(p, nl, "v_f32x4_mul") == 1:
+      return 3
+   if match_kw(p, nl, "v_f32x4_div") == 1 or match_kw(p, nl, "v_f32x4_cmple") == 1:
+      return 3
+   if match_kw(p, nl, "v_and") == 1 or match_kw(p, nl, "v_or") == 1:
+      return 3
+   if match_kw(p, nl, "v_iadd2") == 1 or match_kw(p, nl, "v_iadd4") == 1:
+      return 3
+   if match_kw(p, nl, "v_f32x4_set") == 1:
+      return 5
+   if match_kw(p, nl, "f64x2_splat") == 1 or match_kw(p, nl, "f32x4_splat") == 1:
+      return 2
+   if match_kw(p, nl, "f64x2_lane") == 1 or match_kw(p, nl, "f32x4_lane") == 1:
+      return 2
+   if match_kw(p, nl, "f64x2_set") == 1:
+      return 3
+   if match_kw(p, nl, "f64x2_add") == 1 or match_kw(p, nl, "f64x2_sub") == 1 or match_kw(p, nl, "f64x2_mul") == 1:
+      return 3
+   if match_kw(p, nl, "f64x2_div") == 1 or match_kw(p, nl, "f64x2_cmple") == 1:
+      return 3
+   if match_kw(p, nl, "f32x4_add") == 1 or match_kw(p, nl, "f32x4_sub") == 1 or match_kw(p, nl, "f32x4_mul") == 1:
+      return 3
+   if match_kw(p, nl, "f32x4_div") == 1 or match_kw(p, nl, "f32x4_cmple") == 1:
+      return 3
+   if match_kw(p, nl, "v128_and") == 1 or match_kw(p, nl, "v128_or") == 1:
+      return 3
+   if match_kw(p, nl, "v128_iadd2") == 1 or match_kw(p, nl, "v128_iadd4") == 1:
+      return 3
+   if match_kw(p, nl, "v128_bsl") == 1:
+      return 4
+   if match_kw(p, nl, "f32x4_set") == 1:
+      return 5
    if match_kw(p, nl, "fence") == 1 or match_kw(p, nl, "tls_get") == 1:
       return 0
    if match_kw(p, nl, "thread_join") == 1:
@@ -4400,7 +4845,7 @@ fun emit_user_call(ar, name_off, name_len, nargs):
    if target >= 0:
       emit_bl(ar, target)
    else:
-      cpos = emit32(ar, 3573751839)
+      cpos = emit32(ar, 2483027968)                   # bl +0 placeholder (visible to ob_has_call)
       record_call_patch(ar, cpos, name_off, name_len)
    if clean == 0:
       ra_after_call(ar, from)
@@ -4533,6 +4978,201 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit32(ar, 2657550336)
       emit32(ar, 509755392)
       emit32(ar, 505806848)
+      return 0
+   if match_kw(ar + name_off, name_len, "f64x2_splat") == 1:
+      emit32(ar, 4165011425)         # pop x1 (f64 bits)
+      emit32(ar, 4165011424)         # pop x0 (dst ptr)
+      emit32(ar, 1309150240)         # dup v0.2d, x1
+      emit32(ar, 1031798784)         # str q0, [x0]
+      return 0
+   if match_kw(ar + name_off, name_len, "f64x2_set") == 1:
+      emit32(ar, 4165011426)         # pop x2 (lane 1)
+      emit32(ar, 4165011425)         # pop x1 (lane 0)
+      emit32(ar, 4165011424)         # pop x0 (dst ptr)
+      emit32(ar, 1309154336)         # ins v0.d[0], x1
+      emit32(ar, 1310202944)         # ins v0.d[1], x2
+      emit32(ar, 1031798784)         # str q0, [x0]
+      return 0
+   if match_kw(ar + name_off, name_len, "f64x2_lane") == 1:
+      emit32(ar, 4165011425)         # pop x1 (idx 0 or 1)
+      emit32(ar, 4165011424)         # pop x0 (src ptr)
+      emit32(ar, 1035993088)         # ldr q0, [x0]
+      emit32(ar, 4043309119)         # cmp x1, #0
+      emit32(ar, 1309162496)         # umov x0, v0.d[0]
+      emit32(ar, 1310211073)         # umov x1, v0.d[1]
+      emit32(ar, 2592145408)         # csel x0, x0, x1, eq
+      return 0
+   if match_kw(ar + name_off, name_len, "f32x4_splat") == 1:
+      emit32(ar, 4165011425)         # pop x1 (f32 bits)
+      emit32(ar, 4165011424)         # pop x0 (dst ptr)
+      emit32(ar, 1308888096)         # dup v0.4s, w1
+      emit32(ar, 1031798784)         # str q0, [x0]
+      return 0
+   if match_kw(ar + name_off, name_len, "f32x4_set") == 1:
+      emit32(ar, 4165011428)         # pop x4
+      emit32(ar, 4165011427)         # pop x3
+      emit32(ar, 4165011426)         # pop x2
+      emit32(ar, 4165011425)         # pop x1
+      emit32(ar, 4165011424)         # pop x0 (dst ptr)
+      emit32(ar, 1308892192)         # ins v0.s[0], w1
+      emit32(ar, 1309416512)         # ins v0.s[1], w2
+      emit32(ar, 1309940832)         # ins v0.s[2], w3
+      emit32(ar, 1310465152)         # ins v0.s[3], w4
+      emit32(ar, 1031798784)         # str q0, [x0]
+      return 0
+   if match_kw(ar + name_off, name_len, "f32x4_lane") == 1:
+      emit32(ar, 4165011425)         # pop x1 (idx 0..3)
+      emit32(ar, 4165011424)         # pop x0 (src ptr)
+      emit32(ar, 2332100610)         # add x2, x0, x1, lsl #2
+      emit32(ar, 3107979328)         # ldr w0, [x2]
+      return 0
+   vop = 0
+   if match_kw(ar + name_off, name_len, "f64x2_add") == 1:
+      vop = 1315034112               # fadd v0.2d, v0.2d, v1.2d
+   if match_kw(ar + name_off, name_len, "f64x2_sub") == 1:
+      vop = 1323422720               # fsub v0.2d, v0.2d, v1.2d
+   if match_kw(ar + name_off, name_len, "f64x2_mul") == 1:
+      vop = 1851907072               # fmul v0.2d, v0.2d, v1.2d
+   if match_kw(ar + name_off, name_len, "f64x2_div") == 1:
+      vop = 1851915264               # fdiv v0.2d, v0.2d, v1.2d
+   if match_kw(ar + name_off, name_len, "f64x2_cmple") == 1:
+      vop = 1851843616               # fcmge v0.2d, v1.2d, v0.2d
+   if match_kw(ar + name_off, name_len, "f32x4_add") == 1:
+      vop = 1310839808               # fadd v0.4s, v0.4s, v1.4s
+   if match_kw(ar + name_off, name_len, "f32x4_sub") == 1:
+      vop = 1319228416               # fsub v0.4s, v0.4s, v1.4s
+   if match_kw(ar + name_off, name_len, "f32x4_mul") == 1:
+      vop = 1847712768               # fmul v0.4s, v0.4s, v1.4s
+   if match_kw(ar + name_off, name_len, "f32x4_div") == 1:
+      vop = 1847720960               # fdiv v0.4s, v0.4s, v1.4s
+   if match_kw(ar + name_off, name_len, "f32x4_cmple") == 1:
+      vop = 1847649312               # fcmge v0.4s, v1.4s, v0.4s
+   if match_kw(ar + name_off, name_len, "v128_and") == 1:
+      vop = 1310792704               # and v0.16b, v0.16b, v1.16b
+   if match_kw(ar + name_off, name_len, "v128_or") == 1:
+      vop = 1319181312               # orr v0.16b, v0.16b, v1.16b
+   if match_kw(ar + name_off, name_len, "v128_iadd2") == 1:
+      vop = 1323402240               # add v0.2d, v0.2d, v1.2d
+   if match_kw(ar + name_off, name_len, "v128_iadd4") == 1:
+      vop = 1319207936               # add v0.4s, v0.4s, v1.4s
+   if vop > 0:
+      emit32(ar, 4165011426)         # pop x2 (b ptr)
+      emit32(ar, 4165011425)         # pop x1 (a ptr)
+      emit32(ar, 4165011424)         # pop x0 (dst ptr)
+      emit32(ar, 1035993120)         # ldr q0, [x1]
+      emit32(ar, 1035993153)         # ldr q1, [x2]
+      emit32(ar, vop)
+      emit32(ar, 1031798784)         # str q0, [x0]
+      return 0
+   if match_kw(ar + name_off, name_len, "v128_bsl") == 1:
+      emit32(ar, 4165011427)         # pop x3 (false ptr)
+      emit32(ar, 4165011426)         # pop x2 (true ptr)
+      emit32(ar, 4165011425)         # pop x1 (mask ptr)
+      emit32(ar, 4165011424)         # pop x0 (dst ptr)
+      emit32(ar, 1035993120)         # ldr q0, [x1]
+      emit32(ar, 1035993153)         # ldr q1, [x2]
+      emit32(ar, 1035993186)         # ldr q2, [x3]
+      emit32(ar, 1851923488)         # bsl v0.16b, v1.16b, v2.16b
+      emit32(ar, 1031798784)         # str q0, [x0]
+      return 0
+   if match_kw(ar + name_off, name_len, "v_f64x2_splat") == 1:
+      rd = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 4165011425)         # pop x1 (f64 bits)
+      emit32(ar, 1309150240 + rd)    # dup vd.2d, x1
+      return 0
+   if match_kw(ar + name_off, name_len, "v_f64x2_set") == 1:
+      rd = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 4165011426)         # pop x2 (lane 1)
+      emit32(ar, 4165011425)         # pop x1 (lane 0)
+      emit32(ar, 1309154336 + rd)    # ins vd.d[0], x1
+      emit32(ar, 1310202944 + rd)    # ins vd.d[1], x2
+      return 0
+   if match_kw(ar + name_off, name_len, "v_f64x2_lane") == 1:
+      idx = ob_pop_imm(ar, 1)
+      rn = 16 + ob_pop_imm(ar, 15)
+      if idx == 0:
+         emit32(ar, 1309162496 + rn * 32)  # umov x0, vn.d[0]
+      else:
+         emit32(ar, 1310211072 + rn * 32)  # umov x0, vn.d[1]
+      return 0
+   if match_kw(ar + name_off, name_len, "v_f32x4_splat") == 1:
+      rd = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 4165011425)         # pop x1 (f32 bits)
+      emit32(ar, 1308888096 + rd)    # dup vd.4s, w1
+      return 0
+   if match_kw(ar + name_off, name_len, "v_f32x4_set") == 1:
+      rd = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 4165011428)         # pop x4
+      emit32(ar, 4165011427)         # pop x3
+      emit32(ar, 4165011426)         # pop x2
+      emit32(ar, 4165011425)         # pop x1
+      emit32(ar, 1308892192 + rd)    # ins vd.s[0], w1
+      emit32(ar, 1309416512 + rd)    # ins vd.s[1], w2
+      emit32(ar, 1309940832 + rd)    # ins vd.s[2], w3
+      emit32(ar, 1310465152 + rd)    # ins vd.s[3], w4
+      return 0
+   if match_kw(ar + name_off, name_len, "v_f32x4_lane") == 1:
+      idx = ob_pop_imm(ar, 3)
+      rn = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 235158528 + idx * 524288 + rn * 32)  # umov w0, vn.s[idx]
+      return 0
+   if match_kw(ar + name_off, name_len, "v_any") == 1:
+      rn = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 1309162496 + rn * 32 + 1)  # umov x1, vn.d[0]
+      emit32(ar, 1310211072 + rn * 32 + 2)  # umov x2, vn.d[1]
+      emit32(ar, 2852257824)                # orr x0, x1, x2
+      emit32(ar, 4043309087)                # cmp x0, #0
+      emit32(ar, 2594113504)                # cset x0, ne
+      return 0
+   vr_op = 0
+   vr_swap = 0
+   if match_kw(ar + name_off, name_len, "v_f64x2_add") == 1:
+      vr_op = 1314968576           # 0x4e60d400 fadd.2d
+   if match_kw(ar + name_off, name_len, "v_f64x2_sub") == 1:
+      vr_op = 1323357184           # 0x4ee0d400 fsub.2d
+   if match_kw(ar + name_off, name_len, "v_f64x2_mul") == 1:
+      vr_op = 1851841536           # 0x6e60dc00 fmul.2d
+   if match_kw(ar + name_off, name_len, "v_f64x2_div") == 1:
+      vr_op = 1851849728           # 0x6e60fc00 fdiv.2d
+   if match_kw(ar + name_off, name_len, "v_f64x2_cmple") == 1:
+      vr_op = 1851843584           # 0x6e60e400 fcmge.2d (swap)
+      vr_swap = 1
+   if match_kw(ar + name_off, name_len, "v_f32x4_add") == 1:
+      vr_op = 1310774272           # 0x4e20d400 fadd.4s
+   if match_kw(ar + name_off, name_len, "v_f32x4_sub") == 1:
+      vr_op = 1319162880           # 0x4ea0d400 fsub.4s
+   if match_kw(ar + name_off, name_len, "v_f32x4_mul") == 1:
+      vr_op = 1847647232           # 0x6e20dc00 fmul.4s
+   if match_kw(ar + name_off, name_len, "v_f32x4_div") == 1:
+      vr_op = 1847655424           # 0x6e20fc00 fdiv.4s
+   if match_kw(ar + name_off, name_len, "v_f32x4_cmple") == 1:
+      vr_op = 1847649280           # 0x6e20e400 fcmge.4s (swap)
+      vr_swap = 1
+   if match_kw(ar + name_off, name_len, "v_and") == 1:
+      vr_op = 1310727168           # 0x4e201c00 and.16b
+   if match_kw(ar + name_off, name_len, "v_or") == 1:
+      vr_op = 1319115776           # 0x4ea01c00 orr.16b
+   if match_kw(ar + name_off, name_len, "v_iadd2") == 1:
+      vr_op = 1323336704           # 0x4ee08400 add.2d
+   if match_kw(ar + name_off, name_len, "v_iadd4") == 1:
+      vr_op = 1319142400           # 0x4ea08400 add.4s
+   if vr_op > 0:
+      rm = 16 + ob_pop_imm(ar, 15)
+      rn = 16 + ob_pop_imm(ar, 15)
+      rd = 16 + ob_pop_imm(ar, 15)
+      if vr_swap == 1:
+         emit32(ar, vr_op + rn * 65536 + rm * 32 + rd)
+      else:
+         emit32(ar, vr_op + rm * 65536 + rn * 32 + rd)
+      return 0
+   if match_kw(ar + name_off, name_len, "v128_any") == 1:
+      emit32(ar, 4165011424)         # pop x0 (src ptr)
+      emit32(ar, 1035993088)         # ldr q0, [x0]
+      emit32(ar, 1309162497)         # umov x1, v0.d[0]
+      emit32(ar, 1310211074)         # umov x2, v0.d[1]
+      emit32(ar, 2852257824)         # orr x0, x1, x2
+      emit32(ar, 4043309087)         # cmp x0, #0
+      emit32(ar, 2594113504)         # cset x0, ne
       return 0
    if match_kw(ar + name_off, name_len, "atomic_load") == 1:
       emit32(ar, 4165011424)
@@ -5094,6 +5734,22 @@ fun ty_builtin_want(ar, no, nl, idx):
       return 11
    if match_kw(p, nl, "fstore32") == 1 and idx == 1:
       return 11
+   if match_kw(p, nl, "f64x2_splat") == 1 and idx == 1:
+      return 10
+   if match_kw(p, nl, "f64x2_set") == 1 and idx >= 1:
+      return 10
+   if match_kw(p, nl, "f32x4_splat") == 1 and idx == 1:
+      return 11
+   if match_kw(p, nl, "f32x4_set") == 1 and idx >= 1:
+      return 11
+   if match_kw(p, nl, "v_f64x2_splat") == 1 and idx == 0:
+      return 10
+   if match_kw(p, nl, "v_f64x2_set") == 1 and idx < 2:
+      return 10
+   if match_kw(p, nl, "v_f32x4_splat") == 1 and idx == 0:
+      return 11
+   if match_kw(p, nl, "v_f32x4_set") == 1 and idx < 4:
+      return 11
    if builtin_args(ar, no, nl) != 0 - 1:
       return 0
    return 9
@@ -5339,10 +5995,59 @@ fun be_operand(ar, jt, t, xr, fr):
 # f32 operands stay in s registers: the left one moves to a free d16..d31 instead
 # of the stack. 0 when not possible
 fun ob_sbinop(ar, oid, lt, rt):
-   pos = load64(ar + 2134016 + 0)
+   st = ar + 2134016
+   pos = load64(st + 0)
    if opt_on(ar) == 0:
       return 0
-   push = ob_find_push(ar, pos, load64(ob(ar) + 1536))
+   lo = load64(ob(ar) + 1536)
+   if lt == 2 and rt == 2 and pos >= load64(st + 328) + 8 and pos - 8 >= lo:
+      w = ob_word(ar, pos - 4)
+      kind = 0
+      push = 0 - 1
+      rm = 0
+      k = 0
+      if ob_smovreg(w) > 0 and ob_word(ar, pos - 8) == 4162785248:
+         kind = 1
+         rm = ob_smovreg(w)
+         push = pos - 8
+      n = ob_const(ar, pos, lo)
+      if n > 0:
+         at = pos - n * 4 - 4
+         if at >= lo:
+            if ob_word(ar, at) == 4162785248:
+               kind = 2
+               push = at
+               k = load64(ob(ar) + 184)
+      if kind > 0:
+         before = 0
+         left = 0
+         if push - 4 >= lo and ob_lands(ar, lo, push) == 0:
+            before = ob_word(ar, push - 4)
+            left = ob_smovreg(before)
+         rn = 0
+         if left > 0:
+            rn = left
+            store64(st + 0, push - 4)
+         else:
+            if before == 505806848:
+               store64(st + 0, push - 4)             # left is already in s0
+            else:
+               store64(st + 0, push)
+               if ob_to_sreg(ar, 0) == 0:
+                  emit32(ar, 505872384)              # fmov s0, w0
+         if kind == 2:
+            ob_emit_const(ar, 1, k)
+            emit32(ar, 505872417)                    # fmov s1, w1
+            rm = 1
+         regs = rm * 65536 + rn * 32
+         if oid >= 6 and oid <= 11:
+            emit32(ar, 505421824 + regs)             # fcmp sN, sM
+            emit32(ar, float_cset(oid))
+            return 1
+         emit32(ar, float_op(oid) - 4194304 + regs)
+         emit32(ar, 505806848)                       # fmov w0, s0
+         return 1
+   push = ob_find_push(ar, pos, lo)
    if push < 0 or ob_has_call(ar, push, pos) == 1:
       return 0
    t = ob_next_dtemp(ar, push, pos)
@@ -5350,16 +6055,21 @@ fun ob_sbinop(ar, oid, lt, rt):
       return 0
    # a left operand that was just loaded or computed stays in the float registers
    lw = 0
-   if push - 4 >= load64(ob(ar) + 1536) and ob_lands(ar, load64(ob(ar) + 1536), push) == 0:
+   if push - 4 >= lo and ob_lands(ar, lo, push) == 0:
       lw = ob_word(ar, push - 4)
-   if ob_is_ldrw0(lw) == 1:
-      put_u32(ar + 6602752, push - 4, lw + 67108864 + t)   # ldr st
-      put_u32(ar + 6602752, push, 3573751839)
-   if lw == 505806848:
+   if ob_smovreg(lw) > 0:
       put_u32(ar + 6602752, push - 4, 3573751839)
-      put_u32(ar + 6602752, push, 509624320 + t)    # fmov dt, d0
-   if ob_is_ldrw0(lw) == 0 and lw != 505806848:
-      put_u32(ar + 6602752, push, 2657550336 + t)   # fmov dt, x0
+      put_u32(ar + 6602752, push, 3573751839)
+      t = ob_smovreg(lw)
+   else:
+      if ob_is_ldrw0(lw) == 1:
+         put_u32(ar + 6602752, push - 4, lw + 67108864 + t)   # ldr st
+         put_u32(ar + 6602752, push, 3573751839)
+      if lw == 505806848:
+         put_u32(ar + 6602752, push - 4, 3573751839)
+         put_u32(ar + 6602752, push, 505430016 + t)    # fmov st, s0
+      if ob_is_ldrw0(lw) == 0 and lw != 505806848:
+         put_u32(ar + 6602752, push, 505872384 + t)    # fmov st, w0
    be_operand(ar, 2, rt, 0, 1)
    if oid >= 6 and oid <= 11:
       emit32(ar, 505421824 + 65536 + t * 32)         # fcmp st, s1
@@ -5555,7 +6265,7 @@ fun ty_marshal(ar, no, nl, na, base):
    ty_marshal_walk(ar, na, base, area)
    from = load64(ar + 2134016 + 0)
    ra_around_call(ar, 0)
-   cpos = emit32(ar, 3573751839)                   # bl, patched to the import
+   cpos = emit32(ar, 2483027968)                   # bl +0 placeholder (visible to ob_has_call)
    record_call_patch(ar, cpos, no, nl)
    ra_after_call(ar, from)
    emit_drop_stack(ar, area + 16 * na)
@@ -7069,6 +7779,7 @@ fun compile_ir(ar):
             store64(st + 24, 0)
             store64(st + 112, 0)
             ra_scan(ar, i, nir)
+            nn_scan(ar, i, nir)
             store64(ob(ar) + 2032, fn_index(ar, ta, tb))
             store64(ty_base(ar) + 16, sig_ret(ar, fn_index(ar, ta, tb)))
             listed = 0
@@ -7140,7 +7851,31 @@ fun compile_ir(ar):
                         folded_flag = 0
                      if folded_flag == 0:
                         eol = find_eol(ar, tc)
-                        emit_expr(ar, tc, eol)
+                        nn_done = 0
+                        if opt_on(ar) == 1 and eol - tc >= 3:
+                           is_m = 0
+                           if tok_is(ar, eol - 2, 37) == 1:
+                              is_m = 1
+                           else:
+                              if tok_is(ar, eol - 2, 47) == 1:
+                                 is_m = 2
+                           if is_m > 0 and nn_is_factor(ar, tc, eol - 2) == 1:
+                              kv = nn_tok_u64(ar, eol - 1)
+                              if kv >= 2 and kv <= 4611686018427387904:
+                                 nl2 = opt_log2(kv)
+                                 if nl2 > 0 and nn_eval(ar, tc, eol - 2, 0) >= 0:
+                                    emit_expr(ar, tc, eol - 2)
+                                    if ty_cur(ar) != 1 and ty_cur(ar) != 2:
+                                       if is_m == 2:
+                                          emit32(ar, 3544186880 + nl2 * 65536 + 63 * 1024)
+                                       else:
+                                          emit32(ar, 2453667840 + (nl2 - 1) * 1024)
+                                       nn_done = 1
+                                    else:
+                                       emit_expr(ar, tc, eol)
+                                       nn_done = 1
+                        if nn_done == 0:
+                           emit_expr(ar, tc, eol)
                         lidx = add_local(ar, ta, tb)
                         mark_set(ar, lidx)
                         ty_assign(ar, lidx, ta, tb)

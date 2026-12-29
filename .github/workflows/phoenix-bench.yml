@@ -1,0 +1,112 @@
+name: Phoenix Bench (ARM64 NEON + Dense)
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Runs per benchmark (median)"
+        required: false
+        default: "5"
+  push:
+    branches:
+      - phoenix-prototype
+    paths:
+      - ".github/workflows/phoenix-bench.yml"
+      - "bench/phoenix_neon_v25/**"
+      - "bench/phoenix_dense_v1/**"
+      - "selfhost/inq_parse.inq"
+      - "selfhost/inq_arm64.inq"
+
+concurrency:
+  group: phoenix-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  phoenix-bench-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Checkout (SHA-256 repo)
+        run: git clone --depth 1 --branch "${{ github.ref_name }}" "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" .
+
+      - name: System info
+        run: |
+          uname -a
+          nproc
+          lscpu | head -n 20 || true
+
+      - name: Bootstrap toolchain from selfhost ARM64 artifact
+        id: tc
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/inq_tc" "$RUNNER_TEMP/rel"
+          RID="$(gh run list -R "${{ github.repository }}" --branch phoenix-prototype --workflow "Self-Host ARM64 + x86-64 (Zero-Cargo Fixed-Point)" --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          echo "Using Self-Host run: $RID"
+          gh run download "$RID" -R "${{ github.repository }}" -n inquisition-selfhost-arm64 -D "$RUNNER_TEMP/rel"
+          cp "$RUNNER_TEMP/rel/inq_arm64_s3" "$RUNNER_TEMP/inq_tc/inq-arm64-emit"
+          cp "$RUNNER_TEMP/rel/inq_parse_s2" "$RUNNER_TEMP/inq_tc/inq-arm64-parse"
+          cp "$RUNNER_TEMP/rel/inq_lex_s2" "$RUNNER_TEMP/inq_tc/inq-arm64-lex"
+          cp "$RUNNER_TEMP/rel/inq_driver_s2" "$RUNNER_TEMP/inq_tc/inq-arm64-driver"
+          gh release download --repo "${{ github.repository }}" --pattern "inq-arm64-checker" --dir "$RUNNER_TEMP/rel_chk"
+          cp "$RUNNER_TEMP/rel_chk/inq-arm64-checker" "$RUNNER_TEMP/inq_tc/inq-arm64-checker"
+          chmod +x "$RUNNER_TEMP/inq_tc"/inq-arm64-*
+          ls -la "$RUNNER_TEMP/inq_tc"
+          echo "tc=$RUNNER_TEMP/inq_tc" >> "$GITHUB_OUTPUT"
+
+      - name: Rebuild selfhost toolchain from branch
+        run: |
+          set -eu
+          TC="${{ steps.tc.outputs.tc }}"
+          for pair in "inq_check.inq:inq-arm64-checker" "inq_checker.inq:inq-arm64-checker" "inq_lex.inq:inq-arm64-lex" "inq_parse.inq:inq-arm64-parse" "inq_arm64.inq:inq-arm64-emit"; do
+            src="selfhost/${pair%%:*}"
+            dst="${pair##*:}"
+            if [ -f "$src" ]; then
+              echo "=== building $dst from $src ==="
+              cp "$src" "$TC/in.inq"
+              (cd "$TC" && ./inq-arm64-checker && ./inq-arm64-lex && ./inq-arm64-parse && ./inq-arm64-emit)
+              cp "$TC/out.elf" "$TC/$dst" && chmod +x "$TC/$dst"
+            fi
+          done
+
+          cp selfhost/inq_arm64.inq "$TC/in.inq"
+          (cd "$TC" && ./inq-arm64-checker && ./inq-arm64-lex && ./inq-arm64-parse && ./inq-arm64-emit)
+          cp "$TC/out.elf" "$TC/inq-arm64-emit" && chmod +x "$TC/inq-arm64-emit"
+
+      - name: Run Neon v2.5.2 (register-resident v16..v29)
+        run: |
+          set -eu
+          cd bench/phoenix_neon_v25
+          chmod +x run_neon_v25.sh
+          TOOLCHAIN="${{ steps.tc.outputs.tc }}" RUNS="${{ github.event.inputs.runs || '5' }}" sh run_neon_v25.sh "$RUNNER_TEMP/neon-v2.5-results.txt"
+
+      - name: Run Dense Bench v1 (less RAM, more CPU)
+        run: |
+          set -eu
+          cd bench/phoenix_dense_v1
+          chmod +x run_dense.sh
+          TOOLCHAIN="${{ steps.tc.outputs.tc }}" RUNS="${{ github.event.inputs.runs || '5' }}" sh run_dense.sh "$RUNNER_TEMP/dense-v1-results.txt"
+
+      - name: Write job summary
+        run: |
+          {
+            echo "## Phoenix Bench Results (\`phoenix-prototype\`)"
+            echo '```text'
+            cat "$RUNNER_TEMP/neon-v2.5-results.txt"
+            echo ""
+            cat "$RUNNER_TEMP/dense-v1-results.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: phoenix-bench-results
+          path: |
+            ${{ runner.temp }}/neon-v2.5-results.txt
+            ${{ runner.temp }}/dense-v1-results.txt

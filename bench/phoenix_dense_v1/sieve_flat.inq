@@ -1,0 +1,19 @@
+fun go():
+   n = 20000000
+   base = syscall(222, 0, n + 1, 3, 34, 0 - 1, 0)
+   i = 2
+   cyc i * i <= n:
+      if load8(base + i) == 0:
+         j = i * i
+         cyc j <= n:
+            store8(base + j, 1)
+            j = j + i
+      i = i + 1
+   cnt = 0
+   i = 2
+   cyc i <= n:
+      if load8(base + i) == 0:
+         cnt = cnt + 1
+      i = i + 1
+   return cnt % 256
+return go()
