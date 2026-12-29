@@ -1323,6 +1323,8 @@ fun check_call(ar, no, nl, nargs):
       if nargs == 0:
          emit_err(ar, no, "needs at least one argument", no, nl)
       return 0
+   if ty_import_index(ar, no, nl) >= 0:
+      return 0
    emit_err_hint(ar, no, "is not a function in this program", no, nl, "Check the spelling, or define it with 'fun'.")
    return 0
 fun check_no_colon(ar, a, b):
@@ -3819,6 +3821,7 @@ fun compile_ir(ar):
    st = ar + 2134016
    ir_base = ar + 2392064
    nir = load64(st + 80)
+   imp_n = load_externs_from_tokens(ar)
    check_program(ar)
    sx_build(ar)
    ctrl = ar + 31834112
@@ -3838,7 +3841,6 @@ fun compile_ir(ar):
    emit1(ar, 199)
    entry_dp = emit_jmp_ph(ar)
    store64(st + 88, 0)
-   imp_n = load_externs_from_tokens(ar)
    if imp_n > 0:
       emit_import_stubs(ar)
 
