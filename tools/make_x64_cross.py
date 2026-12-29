@@ -19,7 +19,7 @@ import re
 import sys
 from pathlib import Path
 
-DEFAULT_ROOT = Path("/storage/emulated/0/Download/result")
+DEFAULT_ROOT = Path(__file__).resolve().parent.parent / "selfhost"
 DEFAULT_ARM64_STEMS = ("inq_win64", "inq_mac_arm64")
 DEFAULT_X64_STEMS = ("inq_win64_x64", "inq_mac_arm64_x64")
 ALLOWED_SUFFIXES = (".inq", ".txt")
