@@ -1,0 +1,25 @@
+fun go():
+   n = 8388608
+   tile = 4096
+   buf = syscall(222, 0, tile * 8, 3, 34, 0 - 1, 0)
+   s = 0
+   bi = 0
+   cyc bi < n:
+      end_i = bi + tile
+      if end_i > n:
+         end_i = n
+      cnt = end_i - bi
+      j = 0
+      cyc j < cnt:
+         store64(buf + (j << 3), (bi + j) * 3 + 1)
+         j = j + 1
+      k = 0
+      cyc k < 8:
+         j = 0
+         cyc j < cnt:
+            s = s + load64(buf + (j << 3))
+            j = j + 1
+         k = k + 1
+      bi = bi + tile
+   return (s / 1000003) % 256
+return go()
