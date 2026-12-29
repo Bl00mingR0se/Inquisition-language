@@ -1,3 +1,5 @@
+# Made from inq_mac_arm64.inq by make_cross_emitters.py for an x86-64 Linux host. Do not edit.
+# Made from inq_mac_arm64_x64.inq.txt for an ARM64 Linux host. Do not edit.
 # Made from inq_mac_arm64.inq by tools/make_x64_cross.py for an x86-64 Linux host. Do not edit.
 # Copyright 2026 Bl00mingR0se
 # SPDX-License-Identifier: Apache-2.0
