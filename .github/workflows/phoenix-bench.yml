@@ -1,0 +1,110 @@
+name: Phoenix Bench (ARM64 NEON + Dense)
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Runs per benchmark (median)"
+        required: false
+        default: "5"
+  push:
+    branches:
+      - phoenix-prototype
+    paths:
+      - ".github/workflows/phoenix-bench.yml"
+      - "bench/phoenix_neon_v25/**"
+      - "bench/phoenix_dense_v1/**"
+      - "selfhost/inq_parse.inq"
+      - "selfhost/inq_arm64.inq"
+
+jobs:
+  phoenix-bench-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: System info
+        run: |
+          uname -a
+          nproc
+          lscpu | head -n 20 || true
+
+      - name: Bootstrap toolchain from selfhost release or repo binaries
+        id: tc
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/inq_tc"
+          if [ -f "bin/inq-arm64-emit" ]; then
+            cp bin/inq-arm64-* "$RUNNER_TEMP/inq_tc/"
+          else
+            gh release download --repo "${{ github.repository }}" --pattern "*arm64*" --dir "$RUNNER_TEMP/rel" || true
+            ls -la "$RUNNER_TEMP/rel" || true
+            for f in "$RUNNER_TEMP"/rel/*.tar.gz "$RUNNER_TEMP"/rel/*.tgz; do
+              [ -f "$f" ] && tar -xzf "$f" -C "$RUNNER_TEMP/inq_tc"
+            done
+            for f in "$RUNNER_TEMP"/rel/*.zip; do
+              [ -f "$f" ] && unzip -qo "$f" -d "$RUNNER_TEMP/inq_tc"
+            done
+            # Flatten if extracted into a subfolder
+            for b in inq-arm64-checker inq-arm64-lex inq-arm64-parse inq-arm64-emit; do
+              found="$(find "$RUNNER_TEMP/inq_tc" -name "$b" -type f | head -n 1 || true)"
+              if [ -n "$found" ] && [ "$found" != "$RUNNER_TEMP/inq_tc/$b" ]; then
+                cp "$found" "$RUNNER_TEMP/inq_tc/$b"
+              fi
+            done
+          fi
+          chmod +x "$RUNNER_TEMP/inq_tc"/inq-arm64-* || true
+          ls -la "$RUNNER_TEMP/inq_tc"
+          for b in inq-arm64-checker inq-arm64-lex inq-arm64-parse inq-arm64-emit; do
+            test -x "$RUNNER_TEMP/inq_tc/$b" || { echo "Missing $b in bootstrap toolchain"; exit 1; }
+          done
+          echo "tc=$RUNNER_TEMP/inq_tc" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Rebuild selfhost parser + arm64 emitter from branch
+        run: |
+          set -eu
+          TC="${{ steps.tc.outputs.tc }}"
+          cp selfhost/inq_parse.inq "$TC/in.inq"
+          (cd "$TC" && ./inq-arm64-checker && ./inq-arm64-lex && ./inq-arm64-parse && ./inq-arm64-emit)
+          cp "$TC/out.elf" "$TC/inq-arm64-parse" && chmod +x "$TC/inq-arm64-parse"
+
+          cp selfhost/inq_arm64.inq "$TC/in.inq"
+          (cd "$TC" && ./inq-arm64-checker && ./inq-arm64-lex && ./inq-arm64-parse && ./inq-arm64-emit)
+          cp "$TC/out.elf" "$TC/inq-arm64-emit" && chmod +x "$TC/inq-arm64-emit"
+
+      - name: Run Neon v2.5.2 (register-resident v16..v29)
+        run: |
+          set -eu
+          cd bench/phoenix_neon_v25
+          chmod +x run_neon_v25.sh
+          TOOLCHAIN="${{ steps.tc.outputs.tc }}" RUNS="${{ github.event.inputs.runs || '5' }}" sh run_neon_v25.sh "$RUNNER_TEMP/neon-v2.5-results.txt"
+
+      - name: Run Dense Bench v1 (less RAM, more CPU)
+        run: |
+          set -eu
+          cd bench/phoenix_dense_v1
+          chmod +x run_dense.sh
+          TOOLCHAIN="${{ steps.tc.outputs.tc }}" RUNS="${{ github.event.inputs.runs || '5' }}" sh run_dense.sh "$RUNNER_TEMP/dense-v1-results.txt"
+
+      - name: Write job summary
+        run: |
+          {
+            echo "## Phoenix Bench Results (\`phoenix-prototype\`)"
+            echo '```text'
+            cat "$RUNNER_TEMP/neon-v2.5-results.txt"
+            echo ""
+            cat "$RUNNER_TEMP/dense-v1-results.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: phoenix-bench-results
+          path: |
+            ${{ runner.temp }}/neon-v2.5-results.txt
+            ${{ runner.temp }}/dense-v1-results.txt
