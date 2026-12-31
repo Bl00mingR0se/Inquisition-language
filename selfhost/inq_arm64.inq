@@ -4574,6 +4574,8 @@ fun builtin_args(ar, no, nl):
       return 2
    if match_kw(p, nl, "fdiv") == 1 or match_kw(p, nl, "atomic_store") == 1 or match_kw(p, nl, "atomic_add") == 1:
       return 2
+   if match_kw(p, nl, "fmadd") == 1:
+      return 3
    if match_kw(p, nl, "atomic_xchg") == 1 or match_kw(p, nl, "fcmp") == 1:
       return 2
    if match_kw(p, nl, "atomic_cas") == 1:
@@ -4593,6 +4595,8 @@ fun builtin_args(ar, no, nl):
    if match_kw(p, nl, "v_f32x4_add") == 1 or match_kw(p, nl, "v_f32x4_sub") == 1 or match_kw(p, nl, "v_f32x4_mul") == 1:
       return 3
    if match_kw(p, nl, "v_f32x4_div") == 1 or match_kw(p, nl, "v_f32x4_cmple") == 1:
+      return 3
+   if match_kw(p, nl, "v_f32x4_fmla") == 1 or match_kw(p, nl, "v_f64x2_fmla") == 1:
       return 3
    if match_kw(p, nl, "v_and") == 1 or match_kw(p, nl, "v_or") == 1:
       return 3
@@ -4963,6 +4967,16 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       emit32(ar, float_op(fop) + 65536)
       emit32(ar, 2657484800)
       return 0
+   if match_kw(ar + name_off, name_len, "fmadd") == 1:
+      emit32(ar, 4165011426)         # pop x2 (c)
+      emit32(ar, 4165011425)         # pop x1 (b)
+      emit32(ar, 4165011424)         # pop x0 (a)
+      emit32(ar, 2657550336)         # fmov d0, x0
+      emit32(ar, 2657550369)         # fmov d1, x1
+      emit32(ar, 2657550402)         # fmov d2, x2
+      emit32(ar, 524355584)          # 0x1f410800 fmadd d0, d0, d1, d2
+      emit32(ar, 2657484800)         # fmov x0, d0
+      return 0
    if match_kw(ar + name_off, name_len, "fneg") == 1:
       emit32(ar, 4165011424)
       emit32(ar, 2657550336)
@@ -5198,6 +5212,10 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
    if match_kw(ar + name_off, name_len, "v_f32x4_cmple") == 1:
       vr_op = 1847649280           # 0x6e20e400 fcmge.4s (swap)
       vr_swap = 1
+   if match_kw(ar + name_off, name_len, "v_f32x4_fmla") == 1:
+      vr_op = 1310772224           # 0x4e20cc00 fmla.4s
+   if match_kw(ar + name_off, name_len, "v_f64x2_fmla") == 1:
+      vr_op = 1314966528           # 0x4e60cc00 fmla.2d
    if match_kw(ar + name_off, name_len, "v_and") == 1:
       vr_op = 1310727168           # 0x4e201c00 and.16b
    if match_kw(ar + name_off, name_len, "v_or") == 1:
@@ -5784,6 +5802,8 @@ fun ty_builtin_want(ar, no, nl, idx):
    if match_kw(p, nl, "fadd") == 1 or match_kw(p, nl, "fsub") == 1 or match_kw(p, nl, "fmul") == 1:
       return 10
    if match_kw(p, nl, "fdiv") == 1 or match_kw(p, nl, "fcmp") == 1 or match_kw(p, nl, "fneg") == 1:
+      return 10
+   if match_kw(p, nl, "fmadd") == 1:
       return 10
    if match_kw(p, nl, "f642i") == 1 or match_kw(p, nl, "f64_to_f32") == 1:
       return 10
