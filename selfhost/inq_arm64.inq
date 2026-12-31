@@ -4598,6 +4598,12 @@ fun builtin_args(ar, no, nl):
       return 3
    if match_kw(p, nl, "v_f32x4_set") == 1:
       return 5
+   if match_kw(p, nl, "ctz64") == 1 or match_kw(p, nl, "v_u8x16_umaxv") == 1 or match_kw(p, nl, "v_u8x16_addv") == 1:
+      return 1
+   if match_kw(p, nl, "v_u8x16_splat") == 1 or match_kw(p, nl, "v_u8x16_ld") == 1 or match_kw(p, nl, "v_u8x16_st") == 1 or match_kw(p, nl, "v_u8x16_lane_u64") == 1:
+      return 2
+   if match_kw(p, nl, "v_u8x16_add") == 1 or match_kw(p, nl, "v_u8x16_mul") == 1 or match_kw(p, nl, "v_u8x16_eor") == 1 or match_kw(p, nl, "v_u8x16_cmhi") == 1:
+      return 3
    if match_kw(p, nl, "f64x2_splat") == 1 or match_kw(p, nl, "f32x4_splat") == 1:
       return 2
    if match_kw(p, nl, "f64x2_lane") == 1 or match_kw(p, nl, "f32x4_lane") == 1:
@@ -5130,6 +5136,44 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       rn = 16 + ob_pop_imm(ar, 15)
       emit32(ar, 235158528 + idx * 524288 + rn * 32)  # umov w0, vn.s[idx]
       return 0
+   if match_kw(ar + name_off, name_len, "ctz64") == 1:
+      emit32(ar, 4165011424)
+      emit32(ar, 3670016000)
+      emit32(ar, 3670020096)
+      return 0
+   if match_kw(ar + name_off, name_len, "v_u8x16_splat") == 1:
+      rd = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 4165011425)
+      emit32(ar, 1308691488 + rd)
+      return 0
+   if match_kw(ar + name_off, name_len, "v_u8x16_ld") == 1:
+      rd = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 4165011424)
+      emit32(ar, 1035993088 + rd)
+      return 0
+   if match_kw(ar + name_off, name_len, "v_u8x16_st") == 1:
+      rn = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 4165011424)
+      emit32(ar, 1031798784 + rn)
+      return 0
+   if match_kw(ar + name_off, name_len, "v_u8x16_umaxv") == 1:
+      rn = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 1848682496 + rn * 32)
+      emit32(ar, 234961920)
+      return 0
+   if match_kw(ar + name_off, name_len, "v_u8x16_addv") == 1:
+      rn = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 1311881216 + rn * 32)
+      emit32(ar, 234961920)
+      return 0
+   if match_kw(ar + name_off, name_len, "v_u8x16_lane_u64") == 1:
+      idx = ob_pop_imm(ar, 1)
+      rn = 16 + ob_pop_imm(ar, 15)
+      if idx == 0:
+         emit32(ar, 1309162496 + rn * 32)
+      else:
+         emit32(ar, 1310211072 + rn * 32)
+      return 0
    if match_kw(ar + name_off, name_len, "v_any") == 1:
       rn = 16 + ob_pop_imm(ar, 15)
       emit32(ar, 1309162496 + rn * 32 + 1)  # umov x1, vn.d[0]
@@ -5174,6 +5218,14 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       vr_op = 1323336704           # 0x4ee08400 add.2d
    if match_kw(ar + name_off, name_len, "v_iadd4") == 1:
       vr_op = 1319142400           # 0x4ea08400 add.4s
+   if match_kw(ar + name_off, name_len, "v_u8x16_add") == 1:
+      vr_op = 1310753792
+   if match_kw(ar + name_off, name_len, "v_u8x16_mul") == 1:
+      vr_op = 1310759936
+   if match_kw(ar + name_off, name_len, "v_u8x16_eor") == 1:
+      vr_op = 1847598080
+   if match_kw(ar + name_off, name_len, "v_u8x16_cmhi") == 1:
+      vr_op = 1847604224
    if vr_op > 0:
       rm = 16 + ob_pop_imm(ar, 15)
       rn = 16 + ob_pop_imm(ar, 15)
