@@ -1,0 +1,26 @@
+# Verifies scalar fmadd and NEON v_f32x4_fmla / v_f64x2_fmla on ARM64 (returns 0 on PASS)
+fun main():
+   a = 4611686018427387904
+   b = 4613937818241073152
+   c = 4616189618054758400
+   r = fmadd(a, b, c)
+   if r != 4621819117588971520:
+      return 1
+   v_f32x4_splat(1065353216, 0)
+   v_f32x4_splat(1073741824, 1)
+   v_f32x4_splat(1077936128, 2)
+   v_f32x4_fmla(0, 1, 2)
+   if v_f32x4_lane(0, 0) != 1088421888:
+      return 2
+   if v_f32x4_lane(0, 3) != 1088421888:
+      return 3
+   v_f64x2_splat(4607182418800017408, 3)
+   v_f64x2_splat(4611686018427387904, 4)
+   v_f64x2_splat(4613937818241073152, 5)
+   v_f64x2_fmla(3, 4, 5)
+   if v_f64x2_lane(3, 0) != 4619567317775286272:
+      return 4
+   if v_f64x2_lane(3, 1) != 4619567317775286272:
+      return 5
+   return 0
+return main()
