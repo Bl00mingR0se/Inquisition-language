@@ -100,17 +100,25 @@
     "types": {
       "patterns": [
         {
-          "match": "(:|->)\\s*(f64|f32|int|i8|u8|i16|u16|i32|u32|i64|u64|bool|ptr)\\b",
+          "match": "(:|->)\\s*(f64|f32|int|i8|u8|i16|u16|i32|u32|i64|u64|bool|ptr|f32x4|f64x2)\\b",
           "captures": {
-            "1": { "name": "punctuation.separator.type.inquisition" },
-            "2": { "name": "storage.type.inquisition" }
+            "1": {
+              "name": "punctuation.separator.type.inquisition"
+            },
+            "2": {
+              "name": "storage.type.inquisition"
+            }
           }
         },
         {
           "match": "(:|->)\\s*([A-Za-z_][A-Za-z0-9_]*)\\b",
           "captures": {
-            "1": { "name": "punctuation.separator.type.inquisition" },
-            "2": { "name": "entity.name.type.inquisition" }
+            "1": {
+              "name": "punctuation.separator.type.inquisition"
+            },
+            "2": {
+              "name": "entity.name.type.inquisition"
+            }
           }
         }
       ]
@@ -119,7 +127,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.inquisition",
-          "match": "\\b(say|syscall|callp|fnaddr|load8|load16|load32|load64|loads8|loads16|loads32|store8|store16|store32|store64|arena_new|arena_free|arena_guard|arena_seal|arena_unseal|arena_exec|f64|f32|int|bits|as_f64|as_f32|fload32|fload64|fstore32|fstore64|sizeof|fadd|fsub|fmul|fdiv|fcmp|fneg|i2f64|f642i|f32_to_f64|f64_to_f32|atomic_load|atomic_store|atomic_add|atomic_xchg|atomic_cas|fence|thread_start|thread_join|tls_get|tls_set|win_virtual_alloc|win_virtual_free|win_open_r|win_open_w|win_read_file|win_write_file|win_close_handle|win_exit)\\b"
+          "match": "\\b(say|syscall|callp|fnaddr|load8|load16|load32|load64|loads8|loads16|loads32|store8|store16|store32|store64|arena_new|arena_free|arena_guard|arena_seal|arena_unseal|arena_exec|f64|f32|int|bits|as_f64|as_f32|fload32|fload64|fstore32|fstore64|sizeof|fadd|fsub|fmul|fdiv|fcmp|fneg|i2f64|f642i|f32_to_f64|f64_to_f32|atomic_load|atomic_store|atomic_add|atomic_xchg|atomic_cas|fence|thread_start|thread_join|tls_get|tls_set|win_virtual_alloc|win_virtual_free|win_open_r|win_open_w|win_read_file|win_write_file|win_close_handle|win_exit|f32x4_add|f32x4_cmple|f32x4_div|f32x4_lane|f32x4_mul|f32x4_set|f32x4_splat|f32x4_sub|f64x2_add|f64x2_cmple|f64x2_div|f64x2_lane|f64x2_mul|f64x2_set|f64x2_splat|f64x2_sub|v128_and|v128_any|v128_bsl|v128_iadd2|v128_iadd4|v128_or|v_and|v_any|v_f32x4_add|v_f32x4_cmple|v_f32x4_div|v_f32x4_lane|v_f32x4_mul|v_f32x4_set|v_f32x4_splat|v_f32x4_sub|v_f64x2_add|v_f64x2_cmple|v_f64x2_div|v_f64x2_lane|v_f64x2_mul|v_f64x2_set|v_f64x2_splat|v_f64x2_sub|v_iadd2|v_iadd4|v_or)\\b"
         }
       ]
     },
@@ -143,8 +151,12 @@
         {
           "match": "\\b(struct|iface|mod)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
-            "1": { "name": "keyword.control.inquisition" },
-            "2": { "name": "entity.name.type.inquisition" }
+            "1": {
+              "name": "keyword.control.inquisition"
+            },
+            "2": {
+              "name": "entity.name.type.inquisition"
+            }
           }
         }
       ]
@@ -154,15 +166,23 @@
         {
           "match": "(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
           "captures": {
-            "1": { "name": "punctuation.accessor.inquisition" },
-            "2": { "name": "entity.name.function.inquisition" }
+            "1": {
+              "name": "punctuation.accessor.inquisition"
+            },
+            "2": {
+              "name": "entity.name.function.inquisition"
+            }
           }
         },
         {
           "match": "(\\.)([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
-            "1": { "name": "punctuation.accessor.inquisition" },
-            "2": { "name": "variable.other.property.inquisition" }
+            "1": {
+              "name": "punctuation.accessor.inquisition"
+            },
+            "2": {
+              "name": "variable.other.property.inquisition"
+            }
           }
         }
       ]
