@@ -1815,15 +1815,20 @@ fun sig_word_dirty(code, q, a, b):
    if (w & 469762048) != 335544320:
       return 1
    to = 0 - 1
-   if (w & 4227858432) == 2483027968:          # bl
+   # bl
+   if (w & 4227858432) == 2483027968:
       return 0
-   if (w & 4227858432) == 335544320:           # b
+   # b
+   if (w & 4227858432) == 335544320:
       to = sig_target(q, w, 0, 26)
-   if (w & 4278190096) == 1409286144:          # b.cond
+   # b.cond
+   if (w & 4278190096) == 1409286144:
       to = sig_target(q, w, 5, 19)
-   if (w & 2113929216) == 872415232:           # cbz, cbnz
+   # cbz, cbnz
+   if (w & 2113929216) == 872415232:
       to = sig_target(q, w, 5, 19)
-   if (w & 2113929216) == 905969664:           # tbz, tbnz
+   # tbz, tbnz
+   if (w & 2113929216) == 905969664:
       to = sig_target(q, w, 5, 14)
    if to != 0 - 1:
       if to < a or to >= b:
@@ -3609,7 +3614,8 @@ fun ob_fold_sext32(ar):
    if opt_on(ar) == 0 or at < lo:
       return 0
    w = ob_word(ar, at)
-   if (w & 4294966303) != 2453699584:          # and x0, xN, #0xffffffff
+   # and x0, xN, #0xffffffff
+   if (w & 4294966303) != 2453699584:
       return 0
    if ob_word(ar, at + 4) != 3531603969 or ob_word(ar, at + 8) != 4071620609:
       return 0
@@ -4594,6 +4600,12 @@ fun builtin_args(ar, no, nl):
       return 3
    if match_kw(p, nl, "v_f32x4_set") == 1:
       return 5
+   if match_kw(p, nl, "ctz64") == 1 or match_kw(p, nl, "v_u8x16_umaxv") == 1 or match_kw(p, nl, "v_u8x16_addv") == 1:
+      return 1
+   if match_kw(p, nl, "v_u8x16_splat") == 1 or match_kw(p, nl, "v_u8x16_ld") == 1 or match_kw(p, nl, "v_u8x16_st") == 1 or match_kw(p, nl, "v_u8x16_lane_u64") == 1:
+      return 2
+   if match_kw(p, nl, "v_u8x16_add") == 1 or match_kw(p, nl, "v_u8x16_mul") == 1 or match_kw(p, nl, "v_u8x16_eor") == 1 or match_kw(p, nl, "v_u8x16_cmhi") == 1:
+      return 3
    if match_kw(p, nl, "f64x2_splat") == 1 or match_kw(p, nl, "f32x4_splat") == 1:
       return 2
    if match_kw(p, nl, "f64x2_lane") == 1 or match_kw(p, nl, "f32x4_lane") == 1:
@@ -5116,6 +5128,44 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       rn = 16 + ob_pop_imm(ar, 15)
       emit32(ar, 235158528 + idx * 524288 + rn * 32)  # umov w0, vn.s[idx]
       return 0
+   if match_kw(ar + name_off, name_len, "ctz64") == 1:
+      emit32(ar, 4165011424)         # pop x0
+      emit32(ar, 3670016000)         # rbit x0, x0
+      emit32(ar, 3670020096)         # clz x0, x0
+      return 0
+   if match_kw(ar + name_off, name_len, "v_u8x16_splat") == 1:
+      rd = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 4165011425)         # pop x1 (u8 byte)
+      emit32(ar, 1308691488 + rd)    # dup vd.16b, w1
+      return 0
+   if match_kw(ar + name_off, name_len, "v_u8x16_ld") == 1:
+      rd = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 4165011424)         # pop x0 (src ptr)
+      emit32(ar, 1035993088 + rd)    # ldr qd, [x0]
+      return 0
+   if match_kw(ar + name_off, name_len, "v_u8x16_st") == 1:
+      rn = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 4165011424)         # pop x0 (dst ptr)
+      emit32(ar, 1031798784 + rn)    # str qn, [x0]
+      return 0
+   if match_kw(ar + name_off, name_len, "v_u8x16_umaxv") == 1:
+      rn = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 1848682496 + rn * 32)  # umaxv b0, vn.16b
+      emit32(ar, 234961920)             # umov w0, v0.b[0]
+      return 0
+   if match_kw(ar + name_off, name_len, "v_u8x16_addv") == 1:
+      rn = 16 + ob_pop_imm(ar, 15)
+      emit32(ar, 1311881216 + rn * 32)  # addv b0, vn.16b
+      emit32(ar, 234961920)             # umov w0, v0.b[0]
+      return 0
+   if match_kw(ar + name_off, name_len, "v_u8x16_lane_u64") == 1:
+      idx = ob_pop_imm(ar, 1)
+      rn = 16 + ob_pop_imm(ar, 15)
+      if idx == 0:
+         emit32(ar, 1309162496 + rn * 32)  # umov x0, vn.d[0]
+      else:
+         emit32(ar, 1310211072 + rn * 32)  # umov x0, vn.d[1]
+      return 0
    if match_kw(ar + name_off, name_len, "v_any") == 1:
       rn = 16 + ob_pop_imm(ar, 15)
       emit32(ar, 1309162496 + rn * 32 + 1)  # umov x1, vn.d[0]
@@ -5156,6 +5206,14 @@ fun emit_call_finish(ar, name_off, name_len, nargs):
       vr_op = 1323336704           # 0x4ee08400 add.2d
    if match_kw(ar + name_off, name_len, "v_iadd4") == 1:
       vr_op = 1319142400           # 0x4ea08400 add.4s
+   if match_kw(ar + name_off, name_len, "v_u8x16_add") == 1:
+      vr_op = 1310753792           # 0x4e208400 add.16b
+   if match_kw(ar + name_off, name_len, "v_u8x16_mul") == 1:
+      vr_op = 1310759936           # 0x4e209c00 mul.16b
+   if match_kw(ar + name_off, name_len, "v_u8x16_eor") == 1:
+      vr_op = 1847598080           # 0x6e201c00 eor.16b
+   if match_kw(ar + name_off, name_len, "v_u8x16_cmhi") == 1:
+      vr_op = 1847604224           # 0x6e203400 cmhi.16b
    if vr_op > 0:
       rm = 16 + ob_pop_imm(ar, 15)
       rn = 16 + ob_pop_imm(ar, 15)
@@ -5505,7 +5563,8 @@ fun ty_is_float_text(ar, o, n):
 
 fun ty_number(ar, o, n):
    if ty_is_float_text(ar, o, n) == 1:
-      if load8(ar + o + n - 1) == 102:          # 1.5f
+      # 1.5f
+      if load8(ar + o + n - 1) == 102:
          ty_set(ar, 2)
          return fl_parse32(ar, o, n - 1)
       ty_set(ar, 4)
@@ -5952,10 +6011,12 @@ fun ob_to_sreg(ar, fr):
    if opt_on(ar) == 0 or pos - 4 < lo or ob_lands(ar, lo, pos) == 1:
       return 0
    w = ob_word(ar, pos - 4)
-   if ob_is_ldrw0(w) == 1:                      # ldr s, same address
+   # ldr s, same address
+   if ob_is_ldrw0(w) == 1:
       put_u32(ar + 6602752, pos - 4, w + 67108864 + fr)
       return 1
-   if w == 505806848:                           # fmov w0, s0
+   # fmov w0, s0
+   if w == 505806848:
       store64(st + 0, pos - 4)
       emit32(ar, 509624320 + fr)                # fmov d, d0
       return 1

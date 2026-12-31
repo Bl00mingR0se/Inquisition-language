@@ -1,0 +1,36 @@
+# Verifies integer NEON u8x16 builtins + ctz64 on ARM64 (returns 0 on PASS)
+fun main():
+   buf = syscall(222, 0, 4096, 3, 34, 0 - 1, 0)
+   kbuf = buf
+   lnbuf = buf + 16
+   tgbuf = buf + 32
+   wsbuf = buf + 48
+   i = 0
+   cyc i < 16:
+      store8(kbuf + i, (i % 5) + 1)
+      store8(lnbuf + i, i + 1)
+      store8(tgbuf + i, (i * 17 + 3) & 255)
+      store8(wsbuf + i, 32)
+      i = i + 1
+   store8(wsbuf + 5, 65)
+   v_u8x16_splat(131, 0)
+   v_u8x16_ld(kbuf, 1)
+   v_u8x16_ld(lnbuf, 2)
+   v_u8x16_ld(tgbuf, 3)
+   v_u8x16_mul(4, 1, 0)
+   v_u8x16_eor(4, 4, 2)
+   v_u8x16_eor(4, 4, 3)
+   s = v_u8x16_addv(4)
+   if s != 58:
+      return 1
+   v_u8x16_splat(32, 5)
+   v_u8x16_ld(wsbuf, 6)
+   v_u8x16_cmhi(7, 6, 5)
+   if v_u8x16_umaxv(7) == 0:
+      return 2
+   lo = v_u8x16_lane_u64(7, 0)
+   idx = ctz64(lo) >> 3
+   if idx != 5:
+      return 3
+   return 0
+return main()
